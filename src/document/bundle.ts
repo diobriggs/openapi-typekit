@@ -34,6 +34,18 @@ interface Source {
   readonly mimeType: string | undefined;
 }
 
+/** A header Redocly sends to URLs matching a glob, from `resolve.http.headers` in `redocly.yaml`. */
+export interface HeaderRule {
+  readonly matches: string;
+  readonly name: string;
+  readonly value: string;
+}
+
+/** Redocly's header matching: a glob, where a pattern without a protocol is for https URLs only. */
+function matchesHeaderRule(url: string, pattern: string): boolean {
+  return path.posix.matchesGlob(url, /^https?:\/\//.test(pattern) ? pattern : `https://${pattern}`);
+}
+
 function isAbsoluteUrl(ref: string): boolean {
   return ref.startsWith("http://") || ref.startsWith("https://");
 }
@@ -41,6 +53,11 @@ function isAbsoluteUrl(ref: string): boolean {
 /** Loads and caches documents by absolute path or URL, as Redocly's `BaseResolver` does. */
 export class DocumentLoader {
   readonly #cache = new Map<string, Promise<LoadedDocument>>();
+  readonly #headers: readonly HeaderRule[];
+
+  constructor(headers: readonly HeaderRule[] = []) {
+    this.#headers = headers;
+  }
 
   /** Where a reference points: a URL as is, relative to a URL base, otherwise a path relative to the base's folder. */
   resolveExternalRef(base: string | null, ref: string): string {
@@ -59,18 +76,40 @@ export class DocumentLoader {
   }
 
   async #load(absoluteRef: string): Promise<Source> {
-    if (isAbsoluteUrl(absoluteRef)) {
-      const response = await fetch(absoluteRef);
-      if (!response.ok)
-        throw new DocumentError(`Failed to load ${absoluteRef}: ${String(response.status)} ${response.statusText}`);
-      return { absoluteRef, body: await response.text(), mimeType: response.headers.get("content-type") ?? undefined };
+    if (!isAbsoluteUrl(absoluteRef)) return readSource(absoluteRef);
+    const matching = this.#headers.filter((rule) => matchesHeaderRule(absoluteRef, rule.matches));
+    let response: Response;
+    try {
+      response = await fetch(absoluteRef, {
+        headers: Object.fromEntries(matching.map((rule) => [rule.name, rule.value])),
+      });
+    } catch (error) {
+      // fetch reports network failures as "fetch failed", with the reason as the cause.
+      const reason = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+      throw new DocumentError(
+        `Failed to load ${absoluteRef}: ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
     }
-    if ((await stat(absoluteRef)).isDirectory()) {
-      throw new DocumentError(`Expected a file but received a folder at ${absoluteRef}.`);
+    if (!response.ok) {
+      throw new DocumentError(`Failed to load ${absoluteRef}: ${String(response.status)} ${response.statusText}`);
     }
-    const body = (await readFile(absoluteRef, "utf8")).replace(/\r\n/g, "\n");
-    return { absoluteRef, body, mimeType: undefined };
+    return { absoluteRef, body: await response.text(), mimeType: response.headers.get("content-type") ?? undefined };
   }
+}
+
+/** A file's text with CRLF line ends normalized, as Redocly reads files. */
+async function readSource(file: string): Promise<Source> {
+  let isFolder: boolean;
+  let body = "";
+  try {
+    isFolder = (await stat(file)).isDirectory();
+    if (!isFolder) body = await readFile(file, "utf8");
+  } catch (error) {
+    // Node's messages name the file, such as "ENOENT: no such file or directory, stat '/specs/pet.yaml'".
+    throw new DocumentError(error instanceof Error ? error.message : String(error));
+  }
+  if (isFolder) throw new DocumentError(`Expected a file but received a folder at ${file}.`);
+  return { absoluteRef: file, body: body.replace(/\r\n/g, "\n"), mimeType: undefined };
 }
 
 /** Parses JSON and YAML (and any document at the root); other files stay text, as Redocly's `parseDocument` does. */

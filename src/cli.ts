@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ArgumentError, type BooleanFlag, parseArguments } from "./cli/arguments.ts";
-import { parseJson, parseYaml } from "./document/parse.ts";
+import { ConfigError, findConfigFile, readConfig, type RedoclyConfig } from "./config/redocly.ts";
 import { DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
+import { parseJson, parseYaml } from "./document/parse.ts";
 import { generateDocument } from "./generate.ts";
 import { DocumentError } from "./generate/context.ts";
 import { type GenerateOptions, OPTION_NAMES } from "./generate/options.ts";
@@ -16,8 +16,8 @@ const HELP = `Usage
 Options
   --help                     Display this
   --version                  Display the version
-  --redocly [path], -c       Specify path to Redocly config (not supported yet)
-  --output, -o               Specify output file
+  --redocly [path], -c       Specify path to Redocly config (default: redocly.yaml)
+  --output, -o               Specify output file (if not specified in redocly.yaml)
   --enum                     Export true TS enums instead of unions
   --enum-values              Export enum values as arrays
   --conditional-enums        Only generate true TS enums when enum metadata is available (default: false)
@@ -50,8 +50,6 @@ const RETIRED_FLAGS: readonly (readonly [string, string])[] = [
   ["-it", 'The -it alias has been deprecated. Use "--immutable-types" instead.'],
   ["--redoc", 'The --redoc config flag has been renamed to "--redocly" (or -c as shorthand).'],
 ];
-
-const REDOCLY_CONFIG_FILES = ["redocly.yaml", "redocly.yml", ".redocly.yaml", ".redocly.yml"];
 
 /** A problem the CLI reports as a message and exit code 1, without a stack trace. */
 class CliError extends Error {
@@ -108,6 +106,87 @@ function generateOptions(booleans: ReadonlyMap<BooleanFlag, boolean>): Partial<G
   return options;
 }
 
+function warn(message: string): void {
+  console.warn(` ⚠  ${message}`);
+}
+
+/** CliError, ArgumentError, ConfigError and DocumentError explain themselves; anything else gets its stack. */
+function reportError(error: unknown, api?: string): void {
+  const where = api === undefined ? "" : `${api}: `;
+  const expected =
+    error instanceof CliError ||
+    error instanceof ArgumentError ||
+    error instanceof ConfigError ||
+    error instanceof DocumentError;
+  if (expected) console.error(` ✘  ${where}${error.message}`);
+  else if (api === undefined) console.error(error);
+  else console.error(` ✘  ${where}`, error);
+}
+
+/** Writes the types to a file, or with --check compares them with it; returns whether the file was current. */
+async function writeOrCheck(types: string, file: URL, check: boolean): Promise<boolean> {
+  if (check) {
+    try {
+      return (await readFile(file, "utf8")) === types;
+    } catch (error) {
+      // A file that doesn't exist yet isn't up to date (openapi-typescript stops with Node's error instead).
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+      throw error;
+    }
+  }
+  await mkdir(new URL(".", file), { recursive: true });
+  await writeFile(file, types, "utf8");
+  return true;
+}
+
+type ApiResult =
+  | { readonly api: RedoclyConfig["apis"][number]; readonly types: string; readonly warnings: readonly string[] }
+  | { readonly api: RedoclyConfig["apis"][number]; readonly error: unknown };
+
+/**
+ * Generates every API in `redocly.yaml`, as openapi-typescript does, in parallel. Unlike openapi-typescript, which
+ * exits as soon as the first API finishes under --check, it checks them all, and reports the APIs in the config's
+ * order. Each API has its own loader, since bundling changes the documents it loads.
+ */
+async function generateApis(
+  config: RedoclyConfig,
+  options: Partial<GenerateOptions>,
+  check: boolean,
+  started: number,
+): Promise<number> {
+  const base = pathToFileURL(config.file);
+  const results = await Promise.all(
+    config.apis.map(async (api): Promise<ApiResult> => {
+      try {
+        const loader = new DocumentLoader(config.headers);
+        const warnings: string[] = [];
+        const root = await loadFromLocation(new URL(api.root, base), loader);
+        const types = await generateDocument(root, loader, options, (warning) => warnings.push(warning));
+        return { api, types, warnings };
+      } catch (error) {
+        return { api, error };
+      }
+    }),
+  );
+  let failed = false;
+  for (const result of results) {
+    const { api } = result;
+    if ("error" in result) {
+      reportError(result.error, api.name);
+      failed = true;
+      continue;
+    }
+    for (const warning of result.warnings) warn(warning);
+    if (!(await writeOrCheck(result.types, new URL(api.output, base), check))) {
+      console.error(` ✘  Generated types are not up-to-date! (${api.name} → ${api.output})`);
+      failed = true;
+    } else if (!check) {
+      console.log(`🚀 ${api.name} → ${api.output} [${formatTime(performance.now() - started)}]`);
+    }
+  }
+  return failed ? 1 : 0;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   const started = performance.now();
   for (const [flag, message] of RETIRED_FLAGS) {
@@ -137,52 +216,49 @@ async function main(argv: readonly string[]): Promise<number> {
   const cwd = new URL(`file://${process.cwd()}/`);
   const output = parsed.strings.get("output");
   const check = parsed.booleans.get("check") === true;
-  if (parsed.strings.has("redocly")) throw new CliError("Redocly config files (--redocly) are not supported yet.");
-  const config = REDOCLY_CONFIG_FILES.find((name) => existsSync(path.join(process.cwd(), name)));
-  if (config !== undefined) {
-    throw new CliError(`Found ${config}. Redocly config files are not supported yet, so it can't be applied.`);
-  }
-  if (check && !output) throw new CliError("--check compares against an output file. Give one with --output (-o).");
+  const options = generateOptions(parsed.booleans);
   if (output) console.info(`✨ openapi-typekit ${version}`);
 
+  const configFile = findConfigFile(parsed.strings.get("redocly"), process.cwd());
+  const config = configFile === undefined ? undefined : await readConfig(configFile);
+  if (config !== undefined && config.ignoredLintSettings.length > 0) {
+    const settings = config.ignoredLintSettings.join(", ");
+    warn(
+      `openapi-typekit doesn't lint, so the lint settings in ${path.basename(config.file)} (${settings}) have no effect.`,
+    );
+  }
   const [input] = parsed.positionals;
+  if (config !== undefined && config.apis.length > 0) {
+    if (input !== undefined)
+      warn("APIs are specified both in Redocly Config and CLI argument. Only using Redocly config.");
+    return generateApis(config, options, check, started);
+  }
+
+  if (check && !output) throw new CliError("--check compares against an output file. Give one with --output (-o).");
   if (input?.includes("*")) {
     throw new CliError(
       "Globbing has been deprecated in favor of redocly.yaml’s `apis` keys. See https://openapi-ts.dev/cli/#multiple-schemas",
     );
   }
-  const loader = new DocumentLoader();
+  const loader = new DocumentLoader(config?.headers);
   const root = input === undefined ? await loadFromStdin(loader) : await loadFromLocation(new URL(input, cwd), loader);
   // Like openapi-typescript, it prints warnings only when the types go to a file.
-  const warn = output
-    ? (message: string) => {
-        console.warn(` ⚠  ${message}`);
-      }
-    : undefined;
-  const result = await generateDocument(root, loader, generateOptions(parsed.booleans), warn);
+  const result = await generateDocument(root, loader, options, output ? warn : undefined);
   if (!output) {
     process.stdout.write(result);
     return 0;
   }
-
-  const outFile = outputUrl(output, cwd);
-  if (check) {
-    const previous = await readFile(outFile, "utf8");
-    if (previous === result) return 0;
+  if (!(await writeOrCheck(result, outputUrl(output, cwd), check))) {
     console.error(" ✘  Generated types are not up-to-date!");
     return 1;
   }
-  await mkdir(new URL(".", outFile), { recursive: true });
-  await writeFile(outFile, result, "utf8");
-  console.log(`🚀 ${input ?? "stdin"} → ${output} [${formatTime(performance.now() - started)}]`);
+  if (!check) console.log(`🚀 ${input ?? "stdin"} → ${output} [${formatTime(performance.now() - started)}]`);
   return 0;
 }
 
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
-  // CliError, ArgumentError and DocumentError messages explain themselves; anything else gets its stack.
-  const expected = error instanceof CliError || error instanceof ArgumentError || error instanceof DocumentError;
-  console.error(expected ? ` ✘  ${error.message}` : error);
+  reportError(error);
   process.exitCode = 1;
 }

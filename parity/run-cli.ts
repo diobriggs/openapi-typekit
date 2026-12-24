@@ -25,6 +25,8 @@ export interface CliRun {
   readonly durationMs: number;
   /** Whether the run was stopped for passing the time limit. */
   readonly timedOut: boolean;
+  /** For a case that writes files, each file it was expected to write, `undefined` when it didn't. */
+  readonly files?: ReadonlyMap<string, Buffer | undefined>;
 }
 
 /** Runs a Node.js CLI script with color turned off and collects what it printed. */

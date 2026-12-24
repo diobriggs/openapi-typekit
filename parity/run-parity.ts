@@ -3,6 +3,7 @@ import { mapConcurrent } from "./concurrency.ts";
 import type { ParityCase } from "./corpus.ts";
 import { withIntendedDifferences } from "./intended-differences.ts";
 import { type CliRun, runCli } from "./run-cli.ts";
+import { runInWorkspace } from "./workspace.ts";
 
 export interface CaseResult {
   readonly parityCase: ParityCase;
@@ -23,6 +24,20 @@ export interface ParitySettings {
   readonly onResult?: (result: CaseResult) => void;
 }
 
+async function runCase(script: string, parityCase: ParityCase, timeoutMs: number): Promise<CliRun> {
+  return parityCase.workspace === undefined
+    ? runCli(script, parityCase, timeoutMs)
+    : runInWorkspace(script, parityCase, parityCase.workspace, timeoutMs);
+}
+
+/** The reference's run with the intended differences applied to its output and the files it wrote. */
+function withIntendedDifferencesIn(run: CliRun): CliRun {
+  const stdout = withIntendedDifferences(run.stdout);
+  if (run.files === undefined) return { ...run, stdout };
+  const files = new Map([...run.files].map(([file, content]) => [file, content && withIntendedDifferences(content)]));
+  return { ...run, stdout, files };
+}
+
 /**
  * Runs each case through the reference and then the candidate, and compares the two runs, after applying the intended
  * differences to the reference's output. The two run one after the other, so a case never holds two large documents in
@@ -30,9 +45,8 @@ export interface ParitySettings {
  */
 export async function runParity(cases: readonly ParityCase[], settings: ParitySettings): Promise<CaseResult[]> {
   return mapConcurrent(cases, settings.jobs, async (parityCase) => {
-    const referenceRun = await runCli(settings.referenceCli, parityCase, settings.timeoutMs);
-    const reference = { ...referenceRun, stdout: withIntendedDifferences(referenceRun.stdout) };
-    const candidate = await runCli(settings.candidateCli, parityCase, settings.timeoutMs);
+    const reference = withIntendedDifferencesIn(await runCase(settings.referenceCli, parityCase, settings.timeoutMs));
+    const candidate = await runCase(settings.candidateCli, parityCase, settings.timeoutMs);
     const result: CaseResult = { parityCase, reference, candidate, differences: compareRuns(reference, candidate) };
     settings.onResult?.(result);
     return result;

@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { Invocation } from "./run-cli.ts";
+import type { Workspace } from "./workspace.ts";
 
 /** One comparison: the same invocation of the reference and the candidate. */
 export interface ParityCase extends Invocation {
@@ -7,6 +8,8 @@ export interface ParityCase extends Invocation {
   readonly name: string;
   /** Why the output may differ from the reference on purpose: an openapi-typescript bug this tool fixes. */
   readonly intendedDifference?: string;
+  /** For a case that writes files, the folders it runs in and the files compared. */
+  readonly workspace?: Workspace;
 }
 
 /** Whether a result differs only as its case says it may: in output, for the stated reason, with the same exit code. */
@@ -14,7 +17,7 @@ export function differsAsIntended(parityCase: ParityCase, differences: readonly 
   return (
     parityCase.intendedDifference !== undefined &&
     differences.length > 0 &&
-    differences.every((difference) => difference.kind === "output")
+    differences.every((difference) => difference.kind === "output" || difference.kind === "file")
   );
 }
 
@@ -95,6 +98,42 @@ function withEachOption(parityCase: ParityCase): ParityCase[] {
   }));
 }
 
+/** The files upstream's `redocly.yaml` fixtures write, one per API. */
+function redoclyOutputs(folder: string): string[] {
+  return ["a", "b", "c"].map((api) => `${folder}/${api}.ts`);
+}
+
+/** Upstream's `redocly.yaml` CLI tests, which write each API's types to the file the config names. */
+const REDOCLY_CASES: readonly Omit<ParityCase, "cwd">[] = [
+  {
+    name: "redocly-automatic-config",
+    args: [],
+    workspace: {
+      copy: ["test/fixtures/redocly"],
+      runIn: "test/fixtures/redocly",
+      outputs: redoclyOutputs("test/fixtures/redocly/output"),
+    },
+  },
+  {
+    name: "redocly-flag",
+    args: ["--redocly", "test/fixtures/redocly-flag/redocly.yaml"],
+    workspace: {
+      copy: ["test/fixtures/redocly-flag"],
+      runIn: "",
+      outputs: redoclyOutputs("test/fixtures/redocly-flag/output"),
+    },
+  },
+  {
+    name: "redocly-flag-explicit-path",
+    args: ["--redocly", "test/fixtures/redocly-flag/redocly.alt.yaml"],
+    workspace: {
+      copy: ["test/fixtures/redocly-flag"],
+      runIn: "",
+      outputs: redoclyOutputs("test/fixtures/redocly-flag/output-alt"),
+    },
+  },
+];
+
 /** Upstream's examples whose output each option is also checked on. */
 const OPTION_EXAMPLES = new Set(["stripe-api", "simple-example"]);
 
@@ -112,6 +151,7 @@ export function upstreamCases(packageDir: string): ParityCase[] {
       args: [`./test/fixtures/${fixture}.yaml`],
       cwd: packageDir,
     })),
+    ...REDOCLY_CASES.map((parityCase) => ({ ...parityCase, cwd: packageDir })),
   ];
 }
 

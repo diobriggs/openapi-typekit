@@ -36,6 +36,20 @@ describe("upstreamCases", () => {
     expect(fixtureArgs.some((arg) => path.basename(arg).startsWith("_"))).toBe(false);
   });
 
+  test("runs upstream's redocly.yaml tests in a copy of their fixture, comparing each API's file", () => {
+    const redocly = cases.filter((parityCase) => parityCase.workspace !== undefined);
+    expect(redocly.map(({ name, args }) => ({ name, args }))).toEqual([
+      { name: "redocly-automatic-config", args: [] },
+      { name: "redocly-flag", args: ["--redocly", "test/fixtures/redocly-flag/redocly.yaml"] },
+      { name: "redocly-flag-explicit-path", args: ["--redocly", "test/fixtures/redocly-flag/redocly.alt.yaml"] },
+    ]);
+    expect(redocly[0]?.workspace).toEqual({
+      copy: ["test/fixtures/redocly"],
+      runIn: "test/fixtures/redocly",
+      outputs: ["a", "b", "c"].map((api) => `test/fixtures/redocly/output/${api}.ts`),
+    });
+  });
+
   test("gives every case a unique name", () => {
     expect(() => assertUniqueNames(cases)).not.toThrow();
   });

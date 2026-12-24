@@ -85,6 +85,21 @@ describe("compareRuns", () => {
     ]);
   });
 
+  test("compares the files a case writes instead of standard output, which holds timings", () => {
+    const files = (content: string | undefined) =>
+      new Map([["out/a.ts", content === undefined ? undefined : Buffer.from(content)]]);
+    expect(compareRuns(run("took 1s\n", { files: files("a\n") }), run("took 2s\n", { files: files("a\n") }))).toEqual(
+      [],
+    );
+    expect(compareRuns(run("", { files: files("a\n") }), run("", { files: files("b\n") }))).toEqual([
+      { kind: "file", path: "out/a.ts", line: 1, reference: "a\n", candidate: "b\n" },
+    ]);
+    expect(compareRuns(run("", { files: files("a\n") }), run("", { files: files(undefined) }))).toEqual([
+      { kind: "missing-file", path: "out/a.ts", missingFrom: "candidate" },
+    ]);
+    expect(compareRuns(run("", { files: files(undefined) }), run("", { files: files(undefined) }))).toEqual([]);
+  });
+
   test("reports only the timeout when a run was stopped", () => {
     expect(compareRuns(run("a\n"), run("", { exitCode: null, timedOut: true }))).toEqual([
       { kind: "timeout", reference: false, candidate: true },

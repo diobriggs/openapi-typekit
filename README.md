@@ -4,7 +4,7 @@ Generate TypeScript types from OpenAPI 3.0 and 3.1 documents.
 
 openapi-typekit is being built as a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. The aim is the same command and byte-identical output, with no TypeScript compiler or Redocly at runtime and almost no dependencies. It is not affiliated with openapi-typescript.
 
-**Status:** early development, nothing published yet. For OpenAPI 3.0 and 3.1 documents, in one file or spread over several files and URLs, the generator produces the same output as openapi-typescript 7.13.0 with every one of its options, byte for byte apart from its own name in the header, about 2 to 3 times faster. The command line reads options exactly as openapi-typescript does, and writes files and runs `--check` the same way. `redocly.yaml` and the Node API come next; until then the tool stops with a clear message on a `redocly.yaml`. See [the design](docs/design.md).
+**Status:** early development, nothing published yet. For OpenAPI 3.0 and 3.1 documents, in one file or spread over several files and URLs, the generator produces the same output as openapi-typescript 7.13.0 with every one of its options, byte for byte apart from its own name in the header, about 2 to 3 times faster. The command line reads options exactly as openapi-typescript does, writes files and runs `--check` the same way, and generates the `apis` in a `redocly.yaml` with its auth headers for remote specs. The Node API comes next. See [the design](docs/design.md).
 
 ## Development
 

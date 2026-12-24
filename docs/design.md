@@ -89,9 +89,9 @@ Redocly also rewrites a few things while bundling, and those are reproduced. A m
 
 Read for drop-in compatibility, limited to what openapi-typescript documents for generating several schemas. Public GitHub code on 2026-12-24: about 25,000 `package.json` files list openapi-typescript, and 144 repositories configure it through `redocly.yaml`. Of those 144, 75 list several specs, 59 fetch a spec from a URL, 5 send auth headers, 31 set lint rules and 28 extend a lint preset, 3 load plugins and 2 use decorators.
 
-- **Supported:** `apis` with `root` (path or URL) and `x-openapi-ts.output`; `resolve.http.headers` (auth headers for private remote specs, values from environment variables); the `--redocly`/`-c` flag and the default `redocly.yaml` lookup.
-- **Ignored, with a one-line notice:** `extends`, `rules` and the other lint settings. They never change the output.
-- **Stops with a clear message:** `decorators`, `plugins` and `preprocessors`. They change the output, and supporting them would mean rebuilding Redocly's bundler. 3 of the 144 repositories use them.
+- **Supported:** `apis` with `root` (path or URL) and `x-openapi-ts.output`, both relative to the config file; `resolve.http.headers` (auth headers for private remote specs, matched by glob with Node's `path.posix.matchesGlob`, which gives minimatch's results, values from environment variables); the `--redocly`/`-c` flag (a file, or a folder to look in) and the default lookup of `redocly.yaml`, `redocly.yml`, `.redocly.yaml` or `.redocly.yml`, with Redocly's messages for a missing config and for more than one. Each API is generated in parallel with its own loader, since bundling changes the documents it loads, and reported in the config's order.
+- **Ignored, with a one-line notice:** `extends` of Redocly's built-in rulesets, `rules` and the other lint settings at the root. They never change the output. Settings inside an API (its own rules or decorators) are ignored silently, as openapi-typescript ignores them: it lints and bundles with the root settings only.
+- **Stops with a clear message:** root `decorators`, `preprocessors` (including the `oas3_0`/`oas3_1` variants) and `plugins` that turn something on; `extends` of another config file or URL, which can bring them in; and `$ref`s inside `apis` or `resolve`. Decorators and preprocessors change the output, and supporting them would mean rebuilding Redocly's bundler. 3 of the 144 repositories use them.
 
 ### Node API
 
@@ -111,6 +111,7 @@ Upstream bugs are fixed, not copied, when the fix only changes a command or an o
 
 - `--check` with several `apis` in `redocly.yaml`: upstream exits as soon as the first finishes, so it can pass while others are stale.
 - `--check` without `-o`: upstream ignores it and exits 0. This tool stops with an error asking for the output file.
+- `--check` against an output file that doesn't exist yet: upstream stops with Node's file error. Here the file is reported as not up to date, with the same exit code.
 - A hyphenated flag without a short alias (such as `--root-types`) takes the next word as its value the first time it appears, so `--root-types spec.yaml` reads the document from standard input. Here every flag name is known from the start.
 - An unknown flag takes the next word as its value, so `--silent spec.yaml` loses the input too. Here unknown flags take no value; they are ignored with a warning on standard error.
 - `--flag=VALUE` is true only for exactly `true`, so `--immutable=1` and `--immutable=TRUE` mean false. Here a flag takes `true` or `false` in any case, and anything else is an error.
@@ -127,6 +128,7 @@ Everything else about the command line is read exactly as upstream reads it with
 - **Parity harness** (`parity/`, `npm run parity`). Runs openapi-typescript 7.13.0 and the new generator on the same input with the same flags, and compares the exit code and standard output byte for byte, with the header's tool name as the one intended difference.
   - The reference is installed on its own in `reference/` (openapi-typescript 7.13.0 on TypeScript 5.9.3, the versions it supports, locked by its own lockfile), so its output is what users of 7.13.0 get. It reproduces all 11 of upstream's committed example outputs byte for byte.
   - Inputs are upstream's CLI snapshot cases with their exact arguments, plus upstream's standalone test fixtures with default flags, all from the 7.13.0 release commit. They are downloaded on first run into `.cache/` (git checks them against the commit) and never committed, so each keeps its own license. Generated edge-case documents are added as the transform work needs them.
+  - Upstream's `redocly.yaml` tests write files instead of printing: each CLI runs in its own temporary copy of the fixture's folder, and the files the config names are compared instead of standard output.
   - Full outputs of differing cases go to a temporary directory outside the repository.
 - **The reference as the specification in unit tests.** The generator's tests feed documents to openapi-typescript 7.13.0's own Node API and to the generator, and require identical output: hand-written documents for each behavior, and 1,000 seeded random documents for their combinations. The printer's tests build the same trees with the TypeScript compiler's factory and require the TypeScript printer's exact text, on hand-picked and 6,000 seeded random declarations. Every option is tested the same way, alone, in combinations, and on 1,000 random documents with random options; documents spread over several files are written to a temporary folder (and served from a local HTTP server, for URLs) and generated from their root file by both, hand-written ones for each bundling rule and 150 random ones whose schemas reference each other across files with colliding names, requiring the same types and the same warnings; the command-line parser is tested against yargs-parser itself on thousands of random command lines; and file output and `--check` are tested against the reference CLI. Upstream's own unit tests are ported where they cover a behavior these don't, with credit.
 - **A private local check.** Specs that cannot be published, such as the author's production specs, are compared only on the author's machine (`--private <path>` or `TYPEKIT_PRIVATE_SPECS`), read from where they live outside the repository. They are never committed, never added as fixtures, and never sent anywhere.
@@ -134,7 +136,7 @@ Everything else about the command line is read exactly as upstream reads it with
 
 ### Supported runtimes
 
-Node 22, 24 and 26 (Node 20 left support in April 2026). ESM package with a CommonJS entry, like upstream.
+Node 22.20 or later, 24.8 or later, and 26 (Node 20 left support in April 2026). Those are the first releases where `path.matchesGlob`, used for `redocly.yaml` header rules, is stable. ESM package with a CommonJS entry, like upstream.
 
 ### Releases and security
 

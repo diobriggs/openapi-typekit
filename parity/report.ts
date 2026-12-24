@@ -46,6 +46,14 @@ function describeDifference(difference: Difference): string[] {
         `      reference: ${quote(difference.reference)}`,
         `      candidate: ${quote(difference.candidate)}`,
       ];
+    case "file":
+      return [
+        `    ${difference.path} differs at line ${String(difference.line)}:`,
+        `      reference: ${quote(difference.reference)}`,
+        `      candidate: ${quote(difference.candidate)}`,
+      ];
+    case "missing-file":
+      return [`    ${difference.path}: not written by the ${difference.missingFrom}`];
   }
 }
 

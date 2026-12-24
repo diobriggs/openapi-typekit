@@ -1,10 +1,11 @@
-import { access, mkdtemp, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { assertUniqueNames, differsAsIntended, filterCases, privateCases, upstreamCases } from "./corpus.ts";
 import { parseCommand, UsageError, USAGE } from "./options.ts";
 import { formatResult, formatSummary } from "./report.ts";
 import { type CaseResult, runParity } from "./run-parity.ts";
+import type { CliRun } from "./run-cli.ts";
 import { ensureUpstream } from "./upstream.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -53,13 +54,27 @@ async function main(argv: readonly string[]): Promise<number> {
   return different.every((result) => differsAsIntended(result.parityCase, result.differences)) ? 0 : 1;
 }
 
+/** Writes a run's output: its standard output, or the files a case that writes files wrote, in a folder of its own. */
+async function writeRun(directory: string, name: string, run: CliRun): Promise<void> {
+  if (run.files === undefined) {
+    await writeFile(path.join(directory, `${name}.ts`), run.stdout);
+    return;
+  }
+  for (const [file, content] of run.files) {
+    if (content === undefined) continue;
+    const target = path.join(directory, name, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, content);
+  }
+}
+
 /** Writes both outputs of each differing case to a new directory outside the repository, so private documents never land in it. */
 async function writeOutputs(results: readonly CaseResult[]): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "openapi-typekit-parity-"));
   await Promise.all(
     results.flatMap(({ parityCase, reference, candidate }) => [
-      writeFile(path.join(directory, `${parityCase.name}.reference.ts`), reference.stdout),
-      writeFile(path.join(directory, `${parityCase.name}.candidate.ts`), candidate.stdout),
+      writeRun(directory, `${parityCase.name}.reference`, reference),
+      writeRun(directory, `${parityCase.name}.candidate`, candidate),
     ]),
   );
   return directory;

@@ -53,6 +53,24 @@ describe("formatResult", () => {
     );
   });
 
+  test("shows a file that differs or that one run didn't write", () => {
+    const text = formatResult(
+      result([
+        { kind: "file", path: "output/a.ts", line: 3, reference: "a\n", candidate: "b\n" },
+        { kind: "missing-file", path: "output/b.ts", missingFrom: "candidate" },
+      ]),
+    );
+    expect(text).toBe(
+      [
+        "✗ github-api  (reference 1.3 s, candidate 0.3 s)",
+        "    output/a.ts differs at line 3:",
+        '      reference: "a\\n"',
+        '      candidate: "b\\n"',
+        "    output/b.ts: not written by the candidate",
+      ].join("\n"),
+    );
+  });
+
   test("shows which run timed out", () => {
     expect(formatResult(result([{ kind: "timeout", reference: false, candidate: true }], { exitCode: null }))).toBe(
       ["✗ github-api  (reference 1.3 s, candidate 0.3 s)", "    timed out: candidate"].join("\n"),

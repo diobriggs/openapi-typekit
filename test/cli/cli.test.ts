@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -7,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { withIntendedDifferences } from "../../parity/intended-differences.ts";
 
 /*
- * The command line's file handling, compared with openapi-typescript 7.13.0's: writing with --output, --check, and
- * the flags it retired. Standard output is compared by the parity harness; these cover what lands in files.
+ * The command line's file handling, compared with openapi-typescript 7.13.0's: writing with --output, --check,
+ * redocly.yaml, and the flags it retired. Standard output is compared by the parity harness; these cover what lands in
+ * files.
  */
 
 const run = promisify(execFile);
@@ -31,11 +34,16 @@ interface Outcome {
   readonly stderr: string;
 }
 
-async function cli(script: string, args: readonly string[], cwd: string): Promise<Outcome> {
+async function cli(
+  script: string,
+  args: readonly string[],
+  cwd: string,
+  env: Readonly<Record<string, string>> = {},
+): Promise<Outcome> {
   try {
     const { stdout, stderr } = await run(process.execPath, [script, ...args], {
       cwd,
-      env: { ...process.env, NO_COLOR: "1" },
+      env: { ...process.env, NO_COLOR: "1", ...env },
     });
     return { code: 0, stdout, stderr };
   } catch (error) {
@@ -108,16 +116,175 @@ describe("the command line", () => {
     },
   );
 
-  test("stops on a Redocly config it can't apply yet, instead of ignoring it", async () => {
-    await writeFile(path.join(workDir, "redocly.yaml"), "rules: {}\n");
-
-    const outcome = await cli(CANDIDATE, ["spec.yaml"], workDir);
-    expect(outcome.code).toBe(1);
-    expect(outcome.stderr).toContain("Found redocly.yaml");
-  });
-
   test("prints help and the version", async () => {
     expect((await cli(CANDIDATE, ["--help"], workDir)).stdout).toContain("$ openapi-typekit [input] [options]");
     expect((await cli(CANDIDATE, ["--version"], workDir)).stdout).toMatch(/^v\d+\.\d+\.\d+/);
+  });
+});
+
+/** Writes files into the work folder, creating folders. */
+async function writeFiles(files: Record<string, string>): Promise<void> {
+  for (const [name, content] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(workDir, name)), { recursive: true });
+    await writeFile(path.join(workDir, name), content);
+  }
+}
+
+async function readOutput(name: string): Promise<string> {
+  return readFile(path.join(workDir, name), "utf8");
+}
+
+const PET = "type: object\nproperties:\n  name: { type: string }\n";
+const PETS_SPEC = `openapi: 3.0.3
+info: { title: Pets, version: "1" }
+paths:
+  /pets:
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "./pet.yaml" } } } }
+`;
+
+function apisConfig(apis: Record<string, string>, extra = ""): string {
+  const entries = Object.entries(apis).map(
+    ([name, root]) => `  ${name}:\n    root: ${root}\n    x-openapi-ts:\n      output: ./types/${name}.ts\n`,
+  );
+  return `${extra}apis:\n${entries.join("")}`;
+}
+
+describe("redocly.yaml", () => {
+  test("generates each API to the file it names, relative to the config, as openapi-typescript does", async () => {
+    await writeFiles({
+      "api/specs/pets.yaml": PETS_SPEC,
+      "api/specs/pet.yaml": PET,
+      "api/specs/store.yaml": SPEC,
+      "api/redocly.yaml": apisConfig(
+        { pets: "./specs/pets.yaml", store: "./specs/store.yaml" },
+        "extends:\n  - minimal\n",
+      ),
+    });
+    const reference = await cli(REFERENCE, ["--redocly", "api/redocly.yaml"], workDir);
+    const expected = await Promise.all(["pets", "store"].map((name) => readOutput(`api/types/${name}.ts`)));
+    await rm(path.join(workDir, "api", "types"), { recursive: true });
+
+    const candidate = await cli(CANDIDATE, ["-c", "api/redocly.yaml"], workDir);
+    expect([reference.code, candidate.code]).toEqual([0, 0]);
+    for (const [index, name] of ["pets", "store"].entries()) {
+      const types = withIntendedDifferences(Buffer.from(expected[index] ?? "")).toString();
+      expect(await readOutput(`api/types/${name}.ts`)).toBe(types);
+    }
+    expect(candidate.stdout).toMatch(
+      /^🚀 pets → \.\/types\/pets\.ts \[.+\]\n🚀 store → \.\/types\/store\.ts \[.+\]\n$/u,
+    );
+    expect(candidate.stderr).toContain("the lint settings in redocly.yaml (extends) have no effect");
+  });
+
+  test("finds redocly.yaml in the working directory and prefers its APIs over an input", async () => {
+    await writeFiles({ "redocly.yaml": apisConfig({ store: "./spec.yaml" }) });
+
+    const outcome = await cli(CANDIDATE, ["spec.yaml"], workDir);
+    expect(outcome.code).toBe(0);
+    expect(outcome.stderr).toContain(
+      "APIs are specified both in Redocly Config and CLI argument. Only using Redocly config.",
+    );
+    expect(await readOutput("types/store.ts")).toContain("export interface paths");
+  });
+
+  test("--check checks every API, where openapi-typescript stops at the first to finish", async () => {
+    await writeFiles({ "redocly.yaml": apisConfig({ first: "./spec.yaml", second: "./spec.yaml" }) });
+    await cli(CANDIDATE, [], workDir);
+    expect((await cli(CANDIDATE, ["--check"], workDir)).code).toBe(0);
+
+    await writeFile(path.join(workDir, "types", "second.ts"), "export {};\n");
+    const stale = await cli(CANDIDATE, ["--check"], workDir);
+    expect(stale.code).toBe(1);
+    expect(stale.stderr).toContain("Generated types are not up-to-date! (second → ./types/second.ts)");
+    expect(stale.stderr).not.toContain("first →");
+    expect(await readOutput("types/second.ts")).toBe("export {};\n");
+  });
+
+  test.each([
+    [
+      "an API without an output",
+      "apis:\n  store:\n    root: ./spec.yaml\n",
+      [],
+      "API store is missing an `x-openapi-ts.output` key",
+    ],
+    ["a missing config", "", ["--redocly", "missing.yaml"], "Redocly config not found at: missing.yaml"],
+  ])("stops on %s with openapi-typescript's message", async (_, config, args, message) => {
+    if (config) await writeFiles({ "redocly.yaml": config });
+    const reference = await cli(REFERENCE, ["spec.yaml", ...args], workDir);
+    const candidate = await cli(CANDIDATE, ["spec.yaml", ...args], workDir);
+
+    expect([reference.code, candidate.code]).toEqual([1, 1]);
+    expect(reference.stderr).toContain(message);
+    expect(candidate.stderr).toContain(message);
+  });
+
+  test("stops on two config files, as Redocly does", async () => {
+    await writeFiles({ "redocly.yaml": "rules: {}\n", ".redocly.yml": "rules: {}\n" });
+    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
+
+    expect([reference.code, candidate.code]).toEqual([1, 1]);
+    expect(reference.stderr).toContain("Multiple configuration files are not allowed.");
+    expect(candidate.stderr).toContain("Multiple configuration files are not allowed.");
+  });
+
+  test.each([
+    ["decorators", "decorators:\n  remove-x-internal: on\n", "sets decorators, which change the document"],
+    ["plugins", "plugins:\n  - ./plugin.js\n", "sets plugins, which change the document"],
+    ["a config it extends", "extends:\n  - ./base.yaml\n", "extends ./base.yaml, which may change the document"],
+    ["references in apis", "apis:\n  $ref: ./apis.yaml\n", "References ($ref) in"],
+  ])("stops on %s instead of ignoring them", async (_, config, message) => {
+    await writeFiles({ "redocly.yaml": config });
+
+    const outcome = await cli(CANDIDATE, ["spec.yaml"], workDir);
+    expect(outcome.code).toBe(1);
+    expect(outcome.stderr).toContain(message);
+  });
+
+  test("ignores decorators that are off, and lint settings, generating what openapi-typescript refuses to lint", async () => {
+    // No servers: Redocly's recommended rules fail the document, which still has correct types.
+    await writeFiles({
+      "redocly.yaml":
+        "extends:\n  - recommended\nrules:\n  no-empty-servers: error\ndecorators:\n  remove-x-internal: off\n",
+    });
+    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
+
+    expect([reference.code, candidate.code]).toEqual([1, 0]);
+    expect(candidate.stdout).toContain("export interface paths");
+    expect(candidate.stderr).toContain("(extends, rules) have no effect");
+  });
+
+  test("sends the configured headers to matching URLs, with values from environment variables", async () => {
+    const server = createServer((request, response) => {
+      if (request.headers["x-api-key"] !== "secret") {
+        response.writeHead(401).end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/yaml" });
+      response.end(request.url === "/pet.yaml" ? PET : PETS_SPEC);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      await writeFiles({
+        "redocly.yaml":
+          "resolve:\n  http:\n    headers:\n      - matches: http://127.0.0.1:*/**\n        name: X-API-KEY\n        envVariable: TYPEKIT_TEST_KEY\n",
+      });
+      const url = `http://127.0.0.1:${String(port)}/pets.yaml`;
+      const env = { TYPEKIT_TEST_KEY: "secret" };
+      const reference = await cli(REFERENCE, [url], workDir, env);
+      const candidate = await cli(CANDIDATE, [url], workDir, env);
+
+      expect([reference.code, candidate.code]).toEqual([0, 0]);
+      expect(candidate.stdout).toBe(withIntendedDifferences(Buffer.from(reference.stdout)).toString());
+      const refused = await cli(CANDIDATE, [url], workDir, { TYPEKIT_TEST_KEY: "wrong" });
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain(`Failed to load ${url}: 401 Unauthorized`);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
