@@ -1,6 +1,7 @@
 import {
   arrayOf,
   BOOLEAN,
+  indexedAccess,
   indexSignature,
   intersection,
   isPrimitive,
@@ -9,7 +10,10 @@ import {
   NULL,
   NUMBER,
   property,
+  readonlyType,
   record,
+  reference,
+  rest,
   STRING,
   tuple,
   type TypeNode,
@@ -19,12 +23,25 @@ import {
   UNKNOWN,
 } from "../ast/nodes.ts";
 import { createRef, parseRef } from "../document/ref.ts";
-import { DocumentError, isRecord, type JsonObject, resolveRef, toText, type TransformOptions } from "./context.ts";
+import {
+  DocumentError,
+  entriesOf,
+  isRecord,
+  type JsonObject,
+  resolveRef,
+  toText,
+  type TransformOptions,
+} from "./context.ts";
 import { jsdoc } from "./jsdoc.ts";
-import { documentRefType, literal, omit, propertyName, withRequired } from "./literals.ts";
+import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
+import { documentRefType, literal, omit, propertyName, refType, withRequired } from "./literals.ts";
 
 /** The type of a schema object (`transformSchemaObject` with default options). */
-export function transformSchema(schema: unknown, options: TransformOptions): TypeNode {
+export function transformSchema(
+  schema: unknown,
+  options: TransformOptions,
+  fromAdditionalProperties = false,
+): TypeNode {
   if (!schema) return NEVER;
   if (schema === true) return UNKNOWN;
   if (Array.isArray(schema) || typeof schema !== "object") {
@@ -42,9 +59,7 @@ export function transformSchema(schema: unknown, options: TransformOptions): Typ
     !("properties" in object) &&
     !("additionalProperties" in object)
   ) {
-    const members = object.enum.map((value) => literal(value));
-    if ((Array.isArray(object.type) && object.type.includes("null")) || object.nullable) members.push(NULL);
-    return union(members);
+    return enumType(object, object.enum, options, fromAdditionalProperties);
   }
 
   let finalType: TypeNode | undefined;
@@ -64,9 +79,86 @@ export function transformSchema(schema: unknown, options: TransformOptions): Typ
       : intersection([...(finalType ? [finalType] : []), union(oneOfTypes)]);
   }
 
-  finalType ??= "type" in object ? record(STRING, NEVER) : UNKNOWN;
+  finalType ??= "type" in object ? record(STRING, options.ctx.options.emptyObjectsUnknown ? UNKNOWN : NEVER) : UNKNOWN;
   if (finalType !== UNKNOWN && object.nullable) finalType = unionNode([finalType, NULL]);
   return finalType;
+}
+
+/**
+ * An enum schema: a TypeScript enum with `enum`, otherwise a union of its values, plus an exported array of the values
+ * with `enumValues`.
+ */
+function enumType(
+  schema: JsonObject,
+  values: readonly unknown[],
+  options: TransformOptions,
+  fromAdditionalProperties: boolean,
+): TypeNode {
+  const { ctx } = options;
+  const enumPath = parseRef(options.path).pointer.join("/").replace("components/schemas", "");
+  if (usesTypeScriptEnum(schema, values, options)) {
+    const metadata = values.map((_, index) => ({
+      name: itemAt(schema["x-enum-varnames"], index) ?? itemAt(schema["x-enumNames"], index),
+      description: itemAt(schema["x-enum-descriptions"], index) ?? itemAt(schema["x-enumDescriptions"], index),
+    }));
+    // Values are strings and numbers here, so there is never a null to leave out.
+    const entry = enumDeclaration(enumPath, values as (string | number)[], metadata, ctx, ctx.options.dedupeEnums);
+    if (!ctx.footer.includes(entry)) ctx.footer.push(entry);
+    return reference(enumName(entry));
+  }
+  const members = values.map((value) => literal(value));
+  if ((Array.isArray(schema.type) && schema.type.includes("null")) || schema.nullable) members.push(NULL);
+  const unionType = union(members);
+  if (ctx.options.enumValues && values.every((value) => typeof value === "string" || typeof value === "number")) {
+    const { pointer, extractProperties } = enumValuesPointer(parseRef(options.path).pointer);
+    const target = refType(createRef(pointer), undefined, { deep: true, extractProperties });
+    const elementType = fromAdditionalProperties ? indexedAccess(target, reference("string")) : target;
+    ctx.footer.push(enumValuesDeclaration(`${enumPath}Values`, elementType, values, ctx));
+  }
+  return unionType;
+}
+
+/** Whether `enum` turns these values into a TypeScript enum: string and number values only, with metadata if required. */
+function usesTypeScriptEnum(schema: JsonObject, values: readonly unknown[], options: TransformOptions): boolean {
+  const { enum: enums, conditionalEnums } = options.ctx.options;
+  if (!enums) return false;
+  if (!values.every((value) => typeof value === "string" || typeof value === "number")) return false;
+  if (!conditionalEnums) return true;
+  return ["x-enum-varnames", "x-enumNames", "x-enum-descriptions", "x-enumDescriptions"].some((key) =>
+    Array.isArray(schema[key]),
+  );
+}
+
+/** `value?.[index]`, as JavaScript reads it from any value. */
+function itemAt(value: unknown, index: number): unknown {
+  if (value === undefined || value === null) return undefined;
+  return (Object(value) as Record<number, unknown>)[index];
+}
+
+/**
+ * The pointer an enum value array's type indexes, without `anyOf`/`oneOf` and their positions. The segments after such
+ * a pair are also narrowed with `Extract`, as openapi-typescript does, since a union member can't be indexed directly.
+ */
+function enumValuesPointer(pointer: readonly string[]): { pointer: string[]; extractProperties: string[] } {
+  const cleaned: string[] = [];
+  const extractProperties: string[] = [];
+  for (let index = 0; index < pointer.length; index += 1) {
+    const segment = pointer[index] ?? "";
+    if (
+      (segment === "anyOf" || segment === "oneOf") &&
+      index < pointer.length - 1 &&
+      /^\d+$/.test(pointer[index + 1] ?? "")
+    ) {
+      index += 1;
+      for (const remaining of pointer.slice(index + 1)) {
+        if (remaining !== "anyOf" && remaining !== "oneOf" && !/^\d+$/.test(remaining))
+          extractProperties.push(remaining);
+      }
+      continue;
+    }
+    cleaned.push(segment);
+  }
+  return { pointer: cleaned, extractProperties };
 }
 
 /** `oneOf`, or, as openapi-typescript reads it, the `enum` of an object schema without one. */
@@ -167,18 +259,18 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
       !ctx.discriminators.refsHandled.includes(options.path) &&
       ctx.discriminators.objects.get(options.path);
     if (discriminator) {
-      members.unshift(discriminatorProperty(discriminator, options.path));
+      members.unshift(discriminatorProperty(discriminator, options));
       break;
     }
   }
 
   if (
-    (schema.properties && entriesOf(schema.properties).length > 0) ||
+    (schema.properties && rawEntries(schema.properties).length > 0) ||
     ("additionalProperties" in schema && schema.additionalProperties) ||
     ("patternProperties" in schema && schema.patternProperties) ||
     ("$defs" in schema && schema.$defs)
   ) {
-    members.push(...propertyMembers(schema, entriesOf(schema.properties ?? {}), options));
+    members.push(...propertyMembers(schema, entriesOf(schema.properties ?? {}, ctx.options, "properties"), options));
     if (isRecord(schema.$defs) && Object.keys(schema.$defs).length > 0) {
       members.push(property(propertyName("$defs"), typeLiteral(defsMembers(schema.$defs, options))));
     }
@@ -186,22 +278,35 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
     const additionalKeys = objectKeyCount(schema.additionalProperties, "additionalProperties");
     const patternKeys = objectKeyCount(schema.patternProperties, "patternProperties");
     const indexTypes: TypeNode[] = [];
-    if (additionalKeys !== undefined && additionalKeys > 0)
-      indexTypes.push(transformSchema(schema.additionalProperties, options));
-    if (schema.additionalProperties === true || additionalKeys === 0) indexTypes.push(UNKNOWN);
+    if (additionalKeys !== undefined && additionalKeys > 0) {
+      indexTypes.push(transformSchema(schema.additionalProperties, options, true));
+    }
+    if (
+      schema.additionalProperties === true ||
+      additionalKeys === 0 ||
+      (!schema.additionalProperties && ctx.options.additionalProperties)
+    ) {
+      indexTypes.push(UNKNOWN);
+    }
     if (patternKeys !== undefined && patternKeys > 0) {
-      for (const [, value] of entriesOf(schema.patternProperties)) indexTypes.push(transformSchema(value, options));
+      for (const [, value] of entriesOf(schema.patternProperties, ctx.options, "patternProperties")) {
+        indexTypes.push(transformSchema(value, options));
+      }
     }
     if (indexTypes.length === 0) return members.length > 0 ? typeLiteral(members) : undefined;
     return intersection([
       ...(members.length > 0 ? [typeLiteral(members)] : []),
-      typeLiteral([indexSignature("key", union(indexTypes))]),
+      typeLiteral([indexSignature("key", union(indexTypes), ctx.options.immutable)]),
     ]);
   }
   return members.length > 0 ? typeLiteral(members) : undefined;
 }
 
+/** The longest output `arrayLength` writes tuples for, by openapi-typescript's estimate of their total size. */
+const MAX_TUPLE_CODE_SIZE = 30;
+
 function arrayType(schema: JsonObject, options: TransformOptions): TypeNode {
+  const { ctx } = options;
   let itemType = UNKNOWN;
   const { items } = schema;
   if (schema.prefixItems || Array.isArray(items)) {
@@ -210,7 +315,38 @@ function arrayType(schema: JsonObject, options: TransformOptions): TypeNode {
     const nestedArray = isRecord(items) && "type" in items && items.type === "array";
     itemType = nestedArray ? arrayOf(transformSchema(items, options)) : transformSchema(items, options);
   }
-  return itemType.kind === "tuple" || itemType.kind === "array" ? itemType : arrayOf(itemType);
+  if (ctx.options.arrayLength) {
+    const tuples = lengthTuples(schema, itemType);
+    if (tuples !== undefined) return tuples;
+  }
+  const finalType = itemType.kind === "tuple" || itemType.kind === "array" ? itemType : arrayOf(itemType);
+  return ctx.options.immutable ? readonlyType(finalType) : finalType;
+}
+
+/**
+ * Tuples for `minItems` and `maxItems` (`arrayLength`), or `undefined` when they don't apply. For a range, openapi-
+ * typescript builds tuples of length 0 to `maxItems - minItems` rather than `minItems` to `maxItems`; that output is
+ * kept as it is.
+ */
+function lengthTuples(schema: JsonObject, itemType: TypeNode): TypeNode | undefined {
+  const { minItems, maxItems } = schema;
+  const min = typeof minItems === "number" && minItems >= 0 ? minItems : 0;
+  const max = typeof maxItems === "number" && maxItems >= 0 && min <= maxItems ? maxItems : undefined;
+  const estimatedSize = max === undefined ? min : (max * (max + 1) - min * (min - 1)) / 2;
+  if ((min === 0 && max === undefined) || estimatedSize >= MAX_TUPLE_CODE_SIZE) return undefined;
+  // Counted with the same loops as openapi-typescript, so fractional lengths come out the same.
+  const repeat = (from: number, to: number): TypeNode[] => {
+    const elements: TypeNode[] = [];
+    for (let index = from; index < to; index += 1) elements.push(itemType);
+    return elements;
+  };
+  if (min === max) return union([tuple(repeat(0, min))]);
+  if (Number(maxItems) > 0) {
+    const tuples: TypeNode[] = [];
+    for (let length = 0; length <= (max ?? 0) - min; length += 1) tuples.push(tuple(repeat(min, length + min)));
+    return union(tuples);
+  }
+  return tuple([...repeat(0, min), rest(arrayOf(itemType))]);
 }
 
 const ONE_OF_COVERED_TYPES = new Set<unknown>(["boolean", "string", "number", "integer", "null"]);
@@ -240,7 +376,8 @@ function oneOfHasType(oneOf: readonly unknown[], type: unknown): boolean {
   });
 }
 
-function discriminatorProperty(discriminator: JsonObject, path: string): Member {
+function discriminatorProperty(discriminator: JsonObject, options: TransformOptions): Member {
+  const { path } = options;
   let value: string | undefined = parseRef(path).pointer.pop();
   const { mapping } = discriminator;
   if (isRecord(mapping)) {
@@ -251,11 +388,13 @@ function discriminatorProperty(discriminator: JsonObject, path: string): Member 
     });
     if (match) value = match[0];
   }
-  return property(propertyName(discriminator.propertyName), literal(value));
+  return property(propertyName(discriminator.propertyName), literal(value), {
+    readonly: options.ctx.options.immutable,
+  });
 }
 
 /** `Object.entries` as JavaScript applies it to any value: strings give their characters, other primitives nothing. */
-function entriesOf(value: unknown): [string, unknown][] {
+function rawEntries(value: unknown): [string, unknown][] {
   if (value === undefined || value === null) throw new DocumentError("Expected an object, got nothing");
   return Object.entries(Object(value) as JsonObject);
 }
@@ -269,46 +408,70 @@ function objectKeyCount(value: unknown, keyword: string): number | undefined {
 
 function propertyMembers(schema: JsonObject, properties: [string, unknown][], options: TransformOptions): Member[] {
   const { ctx } = options;
-  return properties.map(([key, value]) => {
+  const members: Member[] = [];
+  for (const [key, value] of properties) {
     if ((typeof value !== "object" && typeof value !== "boolean") || Array.isArray(value)) {
       throw new DocumentError(
         `${options.path}: invalid property ${key}. Expected Schema Object or boolean, got ${Array.isArray(value) ? "Array" : typeof value}`,
       );
     }
-    if (value === null)
+    if (value === null) {
       throw new DocumentError(`${options.path}: invalid property ${key}. Expected Schema Object or boolean, got null`);
+    }
     const object = typeof value === "object" ? value : undefined;
     const ref = object && "$ref" in object ? object.$ref : undefined;
-    const readOnly = object && "readOnly" in object ? object.readOnly : undefined;
+    const readOnly = Boolean(object && "readOnly" in object && object.readOnly);
+    const writeOnly = Boolean(object && "writeOnly" in object && object.writeOnly);
     const hasDefault = object !== undefined && "default" in object && object.default !== undefined;
-    const optional = !(
+    if (ctx.options.excludeDeprecated) {
+      const target = ref ? resolveRef(ctx.document, toText(ref)) : value;
+      if (isRecord(target) && target.deprecated) continue;
+    }
+    const required =
       requiredIncludes(schema.required, key) === true ||
+      (schema.required === undefined && ctx.options.propertiesRequiredByDefault) ||
       (hasDefault &&
+        ctx.options.defaultNonNullable &&
         !options.path.includes("parameters") &&
         !options.path.includes("requestBody") &&
-        !options.path.includes("requestBodies"))
-    );
+        !options.path.includes("requestBodies"));
     const type = ref
       ? documentRefType(ref, options)
       : transformSchema(value, { ...options, path: createRef([options.path, key]) });
-    return property(propertyName(key), type, {
-      optional,
-      readonly: Boolean(readOnly),
+    members.push(
+      property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
+        optional: !required,
+        readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
+        comment: jsdoc(value, "schema", ctx),
+      }),
+    );
+  }
+  return members;
+}
+
+function defsMembers(defs: JsonObject, options: TransformOptions): Member[] {
+  const { ctx } = options;
+  return Object.entries(defs).map(([key, value]) => {
+    if (!isRecord(value)) throw new DocumentError(`${options.path}: $defs entry ${key} must be a schema object`);
+    const readOnly = "readOnly" in value && Boolean(value.readOnly);
+    const writeOnly = "writeOnly" in value && Boolean(value.writeOnly);
+    const type = transformSchema(value, { ...options, path: createRef([options.path, "$defs", key]) });
+    return property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
+      readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
       comment: jsdoc(value, "schema", ctx),
     });
   });
 }
 
-function defsMembers(defs: JsonObject, options: TransformOptions): Member[] {
-  return Object.entries(defs).map(([key, value]) => {
-    if (!isRecord(value)) throw new DocumentError(`${options.path}: $defs entry ${key} must be a schema object`);
-    return property(
-      propertyName(key),
-      transformSchema(value, { ...options, path: createRef([options.path, "$defs", key]) }),
-      {
-        readonly: "readOnly" in value && Boolean(value.readOnly),
-        comment: jsdoc(value, "schema", options.ctx),
-      },
-    );
-  });
+/** `$Read<T>` or `$Write<T>` around a read-only or write-only property's type, with `readWriteMarkers`. */
+function withReadWriteMarker(
+  type: TypeNode,
+  readOnly: boolean,
+  writeOnly: boolean,
+  options: TransformOptions,
+): TypeNode {
+  if (!options.ctx.options.readWriteMarkers || (readOnly && writeOnly)) return type;
+  if (readOnly) return reference("$Read", [type]);
+  if (writeOnly) return reference("$Write", [type]);
+  return type;
 }

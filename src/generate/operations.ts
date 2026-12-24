@@ -10,7 +10,15 @@ import {
   UNKNOWN,
 } from "../ast/nodes.ts";
 import { createRef, escapePointer } from "../document/ref.ts";
-import { DocumentError, isRecord, type JsonObject, resolveRef, toText, type TransformOptions } from "./context.ts";
+import {
+  DocumentError,
+  entriesOf,
+  isRecord,
+  type JsonObject,
+  resolveRef,
+  toText,
+  type TransformOptions,
+} from "./context.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { documentRefType, propertyName, refType } from "./literals.ts";
 import { transformSchema } from "./schema.ts";
@@ -18,50 +26,99 @@ import { transformSchema } from "./schema.ts";
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
 const PARAMETER_LOCATIONS = ["query", "header", "path", "cookie"] as const;
 const HASH = /#/g;
-
-/** Object entries, refusing a value that is not an object, as `Object.entries` does for `null` and `undefined`. */
-function entries(value: unknown, what: string): [string, unknown][] {
-  if (value === undefined || value === null) throw new DocumentError(`${what} must be an object`);
-  return Object.entries(Object(value) as JsonObject);
-}
+const PATH_TEMPLATE = /\{[^}]+\}/g;
 
 function asObject(value: unknown, what: string): JsonObject {
-  if (!isRecord(value))
+  if (!isRecord(value)) {
     throw new DocumentError(`${what} must be an object, got ${value === null ? "null" : typeof value}`);
+  }
   return value;
 }
 
-/** The `paths` object (`transformPathsObject` with default options). */
+function listOf(value: unknown, what: string): readonly unknown[] {
+  if (!Array.isArray(value)) throw new DocumentError(`${what} must be an array`);
+  return value;
+}
+
+/** The `paths` object (`transformPathsObject`). */
 export function transformPaths(paths: JsonObject, options: TransformOptions): TypeNode {
+  const { ctx } = options;
+  const readonly = ctx.options.immutable;
   const members: Member[] = [];
-  for (const [url, pathItem] of entries(paths, "paths")) {
+  for (const [url, pathItem] of entriesOf(paths, ctx.options, "paths")) {
     if (!isRecord(pathItem)) continue;
     if ("$ref" in pathItem) {
       members.push(
         property(propertyName(url), documentRefType(pathItem.$ref, options), {
-          comment: jsdoc(pathItem, "other", options.ctx),
+          readonly,
+          comment: jsdoc(pathItem, "other", ctx),
         }),
       );
       continue;
     }
-    members.push(
-      property(propertyName(url), transformPathItem(pathItem, { ...options, path: createRef(["paths", url]) })),
-    );
+    const pathItemType = transformPathItem(pathItem, { ...options, path: createRef(["paths", url]) });
+    if (ctx.options.pathParamsAsTypes && url.includes("{")) {
+      const template = pathTemplateType(url, pathItem, options);
+      if (template !== undefined) {
+        members.push(indexSignature("path", pathItemType, readonly, { kind: "text", text: template }));
+        continue;
+      }
+    }
+    members.push(property(propertyName(url), pathItemType, { readonly }));
   }
   return typeLiteral(members);
+}
+
+/** A path as a template literal type, each parameter replaced by `${number}`, `${boolean}` or `${string}`. */
+function pathTemplateType(url: string, pathItem: JsonObject, options: TransformOptions): string | undefined {
+  const matches = url.match(PATH_TEMPLATE);
+  if (!matches) return undefined;
+  const parameters = pathParameters(pathItem, options);
+  let template = `\`${url}\``;
+  for (const match of matches) {
+    const schema = parameters.get(match.slice(1, -1))?.schema;
+    const type = isRecord(schema) ? schema.type : undefined;
+    const placeholder =
+      type === "number" || type === "integer" ? "${number}" : type === "boolean" ? "${boolean}" : "${string}";
+    template = template.replace(match, placeholder);
+  }
+  return template;
+}
+
+/** The path parameters a path item and its operations declare, by name, the last declaration winning. */
+function pathParameters(pathItem: JsonObject, options: TransformOptions): Map<string, JsonObject> {
+  const { document } = options.ctx;
+  const found = new Map<string, JsonObject>();
+  const collect = (parameters: unknown): void => {
+    if (!Array.isArray(parameters)) return;
+    for (const parameter of parameters) {
+      const object = asObject(parameter, `${options.path}/parameters`);
+      const resolved = "$ref" in object && typeof object.$ref === "string" ? resolveRef(document, object.$ref) : object;
+      if (isRecord(resolved) && resolved.in === "path") found.set(toText(resolved.name), resolved);
+    }
+  };
+  collect(pathItem.parameters);
+  for (const method of METHODS) {
+    if (!(method in pathItem)) continue;
+    const operation = asObject(pathItem[method], `${options.path}/${method}`);
+    const resolved = operation.$ref ? resolveRef(document, toText(operation.$ref)) : operation;
+    if (isRecord(resolved)) collect(resolved.parameters);
+  }
+  return found;
 }
 
 /** A path item: its shared parameters, then every method, `never` where the method is missing (`transformPathItemObject`). */
 export function transformPathItem(pathItem: JsonObject, options: TransformOptions): TypeNode {
   const { ctx } = options;
+  const readonly = ctx.options.immutable;
   const sharedParameters = listOf(pathItem.parameters ?? [], "parameters");
   const members: Member[] = [
     ...transformParameters(sharedParameters, { ...options, path: createRef([options.path, "parameters"]) }),
   ];
   for (const method of METHODS) {
     const operation = pathItem[method];
-    if (!operation) {
-      members.push(property(propertyName(method), NEVER, { optional: true }));
+    if (!operation || (ctx.options.excludeDeprecated && isDeprecatedOperation(operation, options))) {
+      members.push(property(propertyName(method), NEVER, { optional: true, readonly }));
       continue;
     }
     const operationObject = asObject(operation, `${options.path}/${method}`);
@@ -82,14 +139,17 @@ export function transformPathItem(pathItem: JsonObject, options: TransformOption
         operationType = typeLiteral(transformOperation(merged, { ...options, path: operationPath }));
       }
     }
-    members.push(property(propertyName(method), operationType, { comment: jsdoc(operationObject, "other", ctx) }));
+    members.push(
+      property(propertyName(method), operationType, { readonly, comment: jsdoc(operationObject, "other", ctx) }),
+    );
   }
   return typeLiteral(members);
 }
 
-function listOf(value: unknown, what: string): readonly unknown[] {
-  if (!Array.isArray(value)) throw new DocumentError(`${what} must be an array`);
-  return value;
+function isDeprecatedOperation(operation: unknown, options: TransformOptions): boolean {
+  const object = asObject(operation, options.path);
+  const target = "$ref" in object ? resolveRef(options.ctx.document, toText(object.$ref)) : object;
+  return isRecord(target) && Boolean(target.deprecated);
 }
 
 /** Path-level and operation-level parameters, the operation's replacing any with the same location and name. */
@@ -132,7 +192,9 @@ function addOperation(operationId: string, operation: JsonObject, options: Trans
       `Every operation must have a unique \`operationId\`: "${operationId}" appears more than once.`,
     );
   }
-  entry.members.push(property(name, typeLiteral(transformOperation(operation, options))));
+  entry.members.push(
+    property(name, typeLiteral(transformOperation(operation, options)), { readonly: options.ctx.options.immutable }),
+  );
 }
 
 function samePropertyName(a: PropertyName, b: PropertyName): boolean {
@@ -142,6 +204,7 @@ function samePropertyName(a: PropertyName, b: PropertyName): boolean {
 /** An operation's parameters, request body and responses (`transformOperationObject`). */
 function transformOperation(operation: JsonObject, options: TransformOptions): Member[] {
   const { ctx } = options;
+  const readonly = ctx.options.immutable;
   const members = transformParameters(listOf(operation.parameters ?? [], "parameters"), options);
   const { requestBody } = operation;
   if (requestBody) {
@@ -153,20 +216,49 @@ function transformOperation(operation: JsonObject, options: TransformOptions): M
     const target = isRef ? (typeof body.$ref === "string" ? resolveRef(ctx.document, body.$ref) : undefined) : body;
     const required = Boolean(isRecord(target) && target.required);
     members.push(
-      property(propertyName("requestBody"), bodyType, { optional: !required, comment: jsdoc(body, "other", ctx) }),
+      property(propertyName("requestBody"), bodyType, {
+        optional: !required,
+        readonly,
+        comment: jsdoc(body, "other", ctx),
+      }),
     );
   } else {
-    members.push(property(propertyName("requestBody"), NEVER, { optional: true }));
+    members.push(property(propertyName("requestBody"), NEVER, { optional: true, readonly }));
   }
-  members.push(property(propertyName("responses"), transformResponses(operation.responses ?? {}, options)));
+  members.push(
+    property(propertyName("responses"), transformResponses(operation.responses ?? {}, options), { readonly }),
+  );
   return members;
+}
+
+/** The path parameter openapi-typescript adds with `generatePathParams` when the path template has it undeclared. */
+function generatedPathParameter(name: string): JsonObject {
+  return { name, in: "path", required: true, schema: { type: "string" } };
 }
 
 /** The `parameters` member: one entry per location, each optional when all its parameters are (`transformParametersArray`). */
 function transformParameters(parameters: readonly unknown[], options: TransformOptions): Member[] {
   const { ctx } = options;
-  const resolvedParameters = parameters.map((parameter) => resolveParameter(parameter, options));
+  const readonly = ctx.options.immutable;
+  const working = [...parameters];
+  if (ctx.options.generatePathParams) {
+    for (const match of options.path.matchAll(/\{([^}]+)\}/g)) {
+      const name = match[1] ?? "";
+      const declared = working.some((parameter) => {
+        const { resolved } = resolveParameter(parameter, options);
+        return isRecord(resolved) && resolved.in === "path" && resolved.name === name;
+      });
+      if (!declared) working.push(generatedPathParameter(name));
+    }
+  }
   const locations = PARAMETER_LOCATIONS.map((location) => {
+    let resolvedParameters = working.map((parameter) => resolveParameter(parameter, options));
+    if (ctx.options.alphabetize) {
+      resolvedParameters.sort((a, b) => parameterName(a.resolved).localeCompare(parameterName(b.resolved)));
+    }
+    if (ctx.options.excludeDeprecated) {
+      resolvedParameters = resolvedParameters.filter(({ resolved }) => !isDeprecatedParameter(resolved));
+    }
     const members: Member[] = [];
     for (const { object, resolved } of resolvedParameters) {
       if (!isRecord(resolved) || resolved.in !== location) continue;
@@ -179,15 +271,33 @@ function transformParameters(parameters: readonly unknown[], options: TransformO
               path: createRef([options.path, "parameters", location, pointerPart(resolved.name, options.path)]),
             });
       members.push(
-        property(propertyName(resolved.name), type, { optional, comment: jsdoc(resolved, "parameter", ctx) }),
+        property(propertyName(resolved.name), type, {
+          optional,
+          readonly,
+          comment: jsdoc(resolved, "parameter", ctx),
+        }),
       );
     }
     const allOptional = members.every((member) => member.kind === "property" && member.optional);
     return property(propertyName(location), members.length > 0 ? typeLiteral(members) : NEVER, {
       optional: allOptional || members.length === 0,
+      readonly,
     });
   });
-  return [property(propertyName("parameters"), typeLiteral(locations))];
+  return [property(propertyName("parameters"), typeLiteral(locations), { readonly })];
+}
+
+/** A parameter's name for sorting, as `resolved?.name ?? ""` reads it. */
+function parameterName(resolved: unknown): string {
+  const name = isRecord(resolved) ? resolved.name : undefined;
+  if (name === undefined || name === null) return "";
+  if (typeof name !== "string") throw new DocumentError("Parameter names must be strings to sort them.");
+  return name;
+}
+
+function isDeprecatedParameter(resolved: unknown): boolean {
+  if (!isRecord(resolved)) return false;
+  return Boolean(resolved.deprecated) || (isRecord(resolved.schema) && Boolean(resolved.schema.deprecated));
 }
 
 function transformParameter(parameter: JsonObject, options: TransformOptions): TypeNode {
@@ -203,6 +313,7 @@ export function transformRequestBody(requestBody: JsonObject, options: Transform
     property(
       propertyName("content"),
       typeLiteral(members.length > 0 ? members : [property(propertyName("*/*"), NEVER, { optional: true })]),
+      { readonly: options.ctx.options.immutable },
     ),
   ]);
 }
@@ -212,11 +323,15 @@ function mediaTypeMembers(
   options: TransformOptions,
   pathOf: (contentType: string) => string,
 ): Member[] {
-  return entries(content, "content").map(([contentType, mediaType]) => {
+  const { ctx } = options;
+  return entriesOf(content, ctx.options, "content").map(([contentType, mediaType]) => {
     const media = asObject(mediaType, `${options.path}/content`);
     const nextOptions = { ...options, path: pathOf(contentType) };
     const type = "$ref" in media ? transformSchema(media, nextOptions) : transformMediaType(media, nextOptions);
-    return property(propertyName(contentType), type, { comment: jsdoc(media, "media-type", options.ctx) });
+    return property(propertyName(contentType), type, {
+      readonly: ctx.options.immutable,
+      comment: jsdoc(media, "media-type", ctx),
+    });
   });
 }
 
@@ -229,13 +344,17 @@ function transformMediaType(mediaType: unknown, options: TransformOptions): Type
 
 /** Responses keyed by status code, or `never` when there are none (`transformResponsesObject`). */
 function transformResponses(responses: unknown, options: TransformOptions): TypeNode {
-  const members = entries(responses, "responses").map(([code, response]) => {
+  const { ctx } = options;
+  const members = entriesOf(responses, ctx.options, "responses").map(([code, response]) => {
     const responseObject = asObject(response, `${options.path}/responses/${code}`);
     const type =
       "$ref" in responseObject
         ? documentRefType(responseObject.$ref, options)
         : transformResponse(responseObject, { ...options, path: createRef([options.path, "responses", code]) });
-    return property(propertyName(code), type, { comment: jsdoc(responseObject, "other", options.ctx) });
+    return property(propertyName(code), type, {
+      readonly: ctx.options.immutable,
+      comment: jsdoc(responseObject, "other", ctx),
+    });
   });
   return members.length > 0 ? typeLiteral(members) : NEVER;
 }
@@ -243,9 +362,10 @@ function transformResponses(responses: unknown, options: TransformOptions): Type
 /** A response's headers, always with an index signature, and its content (`transformResponseObject`). */
 export function transformResponse(response: JsonObject, options: TransformOptions): TypeNode {
   const { ctx } = options;
+  const readonly = ctx.options.immutable;
   const headers: Member[] = [];
   if (response.headers) {
-    for (const [name, header] of entries(response.headers, "headers")) {
+    for (const [name, header] of entriesOf(response.headers, ctx.options, "headers")) {
       const headerObject = asObject(header, `${options.path}/headers/${name}`);
       const isRef = "$ref" in headerObject;
       const type = isRef
@@ -254,19 +374,20 @@ export function transformResponse(response: JsonObject, options: TransformOption
       headers.push(
         property(propertyName(name), type, {
           optional: !(isRef || headerObject.required),
+          readonly,
           comment: jsdoc(headerObject, "header", ctx),
         }),
       );
     }
   }
-  headers.push(indexSignature("name", UNKNOWN));
+  headers.push(indexSignature("name", UNKNOWN, readonly));
   const members: Member[] = [property(propertyName("headers"), typeLiteral(headers))];
   const content = response.content
-    ? entries(response.content, "content").map(([contentType, mediaType]) =>
+    ? entriesOf(response.content, ctx.options, "content").map(([contentType, mediaType]) =>
         property(
           propertyName(contentType),
           transformMediaType(mediaType, { ...options, path: createRef([options.path, "content", contentType]) }),
-          { comment: jsdoc(mediaType, "media-type", ctx) },
+          { readonly, comment: jsdoc(mediaType, "media-type", ctx) },
         ),
       )
     : [];

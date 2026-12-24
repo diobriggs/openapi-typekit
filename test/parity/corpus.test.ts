@@ -42,18 +42,28 @@ describe("upstreamCases", () => {
 });
 
 describe("privateCases", () => {
-  test("runs each document by absolute path from its own directory", () => {
+  test("runs each document by absolute path from its own directory, then with each option after it", () => {
     const spec = path.resolve("/work/api/openapi.json");
+    const cases = privateCases([spec]);
 
-    expect(privateCases([spec])).toEqual([{ name: "private-openapi", args: [spec], cwd: path.dirname(spec) }]);
+    expect(cases[0]).toEqual({ name: "private-openapi", args: [spec], cwd: path.dirname(spec) });
+    expect(cases).toContainEqual({
+      name: "private-openapi-root-types-root-types-no-schema-prefix",
+      args: [spec, "--root-types", "--root-types-no-schema-prefix"],
+      cwd: path.dirname(spec),
+    });
+    expect(cases.every((parityCase) => parityCase.args[0] === spec)).toBe(true);
+    expect(() => assertUniqueNames(cases)).not.toThrow();
   });
 
   test("gives documents with the same file name distinct names", () => {
-    const names = privateCases([path.resolve("/a/openapi.json"), path.resolve("/b/openapi.yaml")]).map(
-      (parityCase) => parityCase.name,
-    );
+    const cases = privateCases([path.resolve("/a/openapi.json"), path.resolve("/b/openapi.yaml")]);
 
-    expect(names).toEqual(["private-openapi", "private-openapi-2"]);
+    expect(cases.filter((parityCase) => parityCase.args.length === 1).map((parityCase) => parityCase.name)).toEqual([
+      "private-openapi",
+      "private-openapi-2",
+    ]);
+    expect(() => assertUniqueNames(cases)).not.toThrow();
   });
 
   test("keeps names safe to use as file names", () => {

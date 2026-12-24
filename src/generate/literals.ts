@@ -65,17 +65,33 @@ function isParameterObject(value: unknown): value is Record<string, unknown> {
  * The type a reference points to, such as `components["schemas"]["Pet"]` (`oapiRef`). Under the root type and two
  * levels, `properties` segments are skipped; a reference to a parameter object ends in its location and name.
  */
-export function refType(path: string, resolved?: unknown): TypeNode {
+export interface RefTypeOptions {
+  /** Wrap the root in `FlattenedDeepRequired<...>`, as enum value arrays do. */
+  readonly deep?: boolean;
+  /** Segments to narrow with `Extract<..., { segment: unknown }>` before indexing, for enums inside a union. */
+  readonly extractProperties?: readonly string[];
+}
+
+export function refType(path: string, resolved?: unknown, refOptions: RefTypeOptions = {}): TypeNode {
   const { pointer } = parseRef(path);
   const [root, ...rest] = pointer;
   if (root === undefined) throw new DocumentError(`Error parsing $ref: ${path}. Is this a valid $ref?`);
-  let type = reference(root);
+  const extract = new Set(refOptions.extractProperties ?? []);
+  let type = reference(refOptions.deep ? `FlattenedDeepRequired<${root}>` : root);
   for (const segment of rest.slice(0, 2)) type = indexedAccess(type, indexType(segment));
   const tail = rest.slice(2);
   tail.forEach((segment, index) => {
     if (segment === "properties") return;
     if (isParameterObject(resolved) && index === tail.length - 1) {
       type = indexedAccess(indexedAccess(type, indexType(resolved.in)), indexType(resolved.name));
+      return;
+    }
+    if (extract.has(segment)) {
+      const narrowed = reference("Extract", [
+        type,
+        typeLiteral([property({ kind: "identifier", text: segment }, UNKNOWN)]),
+      ]);
+      type = indexedAccess(narrowed, indexType(segment));
       return;
     }
     type = indexedAccess(type, indexType(segment));

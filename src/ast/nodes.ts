@@ -21,7 +21,11 @@ export type TypeNode =
   | { readonly kind: "union"; readonly types: readonly TypeNode[] }
   | { readonly kind: "intersection"; readonly types: readonly TypeNode[] }
   | { readonly kind: "array"; readonly element: TypeNode }
-  | { readonly kind: "tuple"; readonly elements: readonly TypeNode[] };
+  | { readonly kind: "tuple"; readonly elements: readonly TypeNode[] }
+  /** `readonly T`, the type operator. */
+  | { readonly kind: "readonly"; readonly type: TypeNode }
+  /** `...T`, a rest element of a tuple. */
+  | { readonly kind: "rest"; readonly type: TypeNode };
 
 export type PropertyName =
   | { readonly kind: "identifier"; readonly text: string }
@@ -46,9 +50,25 @@ export type Member =
       readonly type: TypeNode;
     };
 
+export interface EnumMember {
+  /** The member name, printed as is: an identifier, or a quoted name openapi-typescript builds as text. */
+  readonly name: string;
+  readonly value: string | number;
+  /** Text of a leading line comment, after `//`, or `undefined` for none. */
+  readonly comment: string | undefined;
+}
+
 export type Statement =
   | { readonly kind: "interface"; readonly name: string; readonly members: readonly Member[] }
   | { readonly kind: "type-alias"; readonly name: string; readonly type: TypeNode }
+  | { readonly kind: "enum"; readonly name: string; readonly members: readonly EnumMember[] }
+  /** `export const name: type = [values];` */
+  | {
+      readonly kind: "const";
+      readonly name: string;
+      readonly type: TypeNode;
+      readonly values: readonly (string | number)[];
+    }
   /** A declaration already printed, such as a helper type. */
   | { readonly kind: "text"; readonly text: string };
 
@@ -85,6 +105,14 @@ export function tuple(elements: readonly TypeNode[]): TypeNode {
   return { kind: "tuple", elements };
 }
 
+export function readonlyType(type: TypeNode): TypeNode {
+  return { kind: "readonly", type };
+}
+
+export function rest(type: TypeNode): TypeNode {
+  return { kind: "rest", type };
+}
+
 /** A union node as given, without the single-member shortcut or deduplication of {@link union}. */
 export function unionNode(types: readonly TypeNode[]): TypeNode {
   return { kind: "union", types };
@@ -105,8 +133,13 @@ export function property(
   };
 }
 
-export function indexSignature(parameterName: string, type: TypeNode, readonly = false): Member {
-  return { kind: "index-signature", parameterName, parameterType: STRING, readonly, type };
+export function indexSignature(
+  parameterName: string,
+  type: TypeNode,
+  readonly = false,
+  parameterType: TypeNode = STRING,
+): Member {
+  return { kind: "index-signature", parameterName, parameterType, readonly, type };
 }
 
 /**

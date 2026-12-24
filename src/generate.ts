@@ -3,6 +3,7 @@ import { applyBundleDefaults } from "./document/bundle.ts";
 import { checkOpenApiVersion } from "./document/check.ts";
 import { checkLocalReferences } from "./document/references.ts";
 import { transformDocument } from "./generate/document.ts";
+import { DEFAULT_OPTIONS, type GenerateOptions } from "./generate/options.ts";
 
 /**
  * The header of every generated file. It is openapi-typescript's header with this tool's name, the one line that
@@ -20,9 +21,9 @@ export const HEADER = `/**
  * header's name. Like openapi-typescript, it changes the document while generating, so pass a copy to keep the
  * original.
  */
-export function generate(parsed: unknown): string {
+export function generate(parsed: unknown, options: Partial<GenerateOptions> = {}): string {
   const document = checkOpenApiVersion(parsed);
   checkLocalReferences(document);
   applyBundleDefaults(document);
-  return `${HEADER}${printStatements(transformDocument(document))}`;
+  return `${HEADER}${printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }))}`;
 }

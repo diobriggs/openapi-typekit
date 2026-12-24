@@ -1,4 +1,4 @@
-import type { Member, PropertyName, Statement, TypeNode } from "./nodes.ts";
+import type { EnumMember, Member, PropertyName, Statement, TypeNode } from "./nodes.ts";
 
 /*
  * Prints the syntax tree with the TypeScript printer's formatting, as openapi-typescript 7.13.0 gets it from
@@ -10,7 +10,7 @@ const INDENT = "    ";
 const INDENT_SIZE = INDENT.length;
 
 /** Where a type is printed, which decides whether it needs parentheses (TypeScript's parenthesizer rules). */
-type Position = "plain" | "union-member" | "intersection-member" | "postfix-operand";
+type Position = "plain" | "union-member" | "intersection-member" | "postfix-operand" | "type-operand";
 
 export function printStatements(statements: readonly Statement[]): string {
   const writer = new Writer();
@@ -33,10 +33,46 @@ function printStatement(writer: Writer, statement: Statement): void {
       printType(writer, statement.type, "plain");
       writer.write(";");
       return;
+    case "enum":
+      printEnum(writer, statement.name, statement.members);
+      return;
+    case "const":
+      writer.write(`export const ${statement.name}: `);
+      printType(writer, statement.type, "plain");
+      writer.write(` = [${statement.values.map(literalText).join(", ")}];`);
+      return;
     case "text":
       writer.write(statement.text);
       return;
   }
+}
+
+/** An enum, one member per line with commas between, each member's line comment on the line above it. */
+function printEnum(writer: Writer, name: string, members: readonly EnumMember[]): void {
+  writer.write(`export enum ${name} {`);
+  writer.writeLine();
+  writer.increaseIndent();
+  members.forEach((member, index) => {
+    if (index > 0) {
+      writer.write(",");
+      writer.writeLine();
+    }
+    if (member.comment !== undefined) {
+      writer.writeLine();
+      writer.write(`//${member.comment}`);
+      writer.writeLine();
+    }
+    writer.write(`${member.name} = ${literalText(member.value)}`);
+  });
+  writer.decreaseIndent();
+  writer.writeLine();
+  writer.write("}");
+}
+
+/** A string or number literal expression as TypeScript prints it. */
+function literalText(value: string | number): string {
+  if (typeof value === "string") return quoteString(value);
+  return value < 0 ? `-${String(Math.abs(value))}` : String(value);
 }
 
 /** Prints members one per line, indented, with the braces' line breaks; an empty list prints a single line break. */
@@ -85,8 +121,10 @@ function needsParentheses(type: TypeNode, position: Position): boolean {
       return false;
     case "union-member":
     case "intersection-member":
-    case "postfix-operand":
+    case "type-operand":
       return type.kind === "union" || type.kind === "intersection";
+    case "postfix-operand":
+      return type.kind === "union" || type.kind === "intersection" || type.kind === "readonly";
   }
 }
 
@@ -144,6 +182,14 @@ function printType(writer: Writer, type: TypeNode, position: Position): void {
     case "array":
       printType(writer, type.element, "postfix-operand");
       writer.write("[]");
+      return;
+    case "readonly":
+      writer.write("readonly ");
+      printType(writer, type.type, "type-operand");
+      return;
+    case "rest":
+      writer.write("...");
+      printType(writer, type.type, "plain");
       return;
     case "tuple":
       // The TypeScript printer puts each tuple element on its own line, and breaks the line even in an empty tuple.

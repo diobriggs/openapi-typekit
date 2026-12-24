@@ -1,5 +1,6 @@
-import type { Member } from "../ast/nodes.ts";
+import type { Member, Statement } from "../ast/nodes.ts";
 import { isRefObject, parseRef } from "../document/ref.ts";
+import type { GenerateOptions } from "./options.ts";
 
 export type JsonObject = Record<string, unknown>;
 
@@ -22,18 +23,36 @@ export interface Discriminators {
 /** A declaration printed after the root types, in the order it was first needed. */
 export type FooterEntry =
   | { readonly kind: "operations"; readonly members: Member[] }
-  | { readonly kind: "helper"; readonly name: string; readonly text: string };
+  | { readonly kind: "helper"; readonly name: string; readonly text: string }
+  | { readonly kind: "declaration"; readonly statement: Statement };
 
 export interface Context {
   readonly document: JsonObject;
+  readonly options: GenerateOptions;
   readonly discriminators: Discriminators;
   readonly footer: FooterEntry[];
+  /** Enum declarations by their values and metadata, for `dedupeEnums`. */
+  readonly enumCache: Map<string, FooterEntry>;
 }
 
 /** What every transform receives: where it is in the document, and the shared context. */
 export interface TransformOptions {
   readonly path: string;
   readonly ctx: Context;
+}
+
+/**
+ * An object's entries as openapi-typescript's `getEntries` reads them: sorted with `alphabetize`, and without
+ * deprecated values with `excludeDeprecated`. A non-object value gives its entries as `Object.entries` does.
+ */
+export function entriesOf(value: unknown, options: GenerateOptions, what: string): [string, unknown][] {
+  if (value === undefined || value === null) throw new DocumentError(`${what} must be an object`);
+  let entries = Object.entries(Object(value) as JsonObject);
+  if (options.alphabetize) entries.sort(([a], [b]) => a.localeCompare(b, "en-us", { numeric: true }));
+  if (options.excludeDeprecated) {
+    entries = entries.filter(([, item]) => !(isRecord(item) && "deprecated" in item && item.deprecated));
+  }
+  return entries;
 }
 
 /**

@@ -64,6 +64,10 @@ function toTsType(node: TypeNode): ts.TypeNode {
       return factory.createArrayTypeNode(toTsType(node.element));
     case "tuple":
       return factory.createTupleTypeNode(node.elements.map(toTsType));
+    case "readonly":
+      return factory.createTypeOperatorNode(ts.SyntaxKind.ReadonlyKeyword, toTsType(node.type));
+    case "rest":
+      return factory.createRestTypeNode(toTsType(node.type));
   }
 }
 
@@ -133,9 +137,43 @@ function toTsStatement(statement: Statement): ts.Statement {
       );
     case "type-alias":
       return factory.createTypeAliasDeclaration(EXPORT, statement.name, undefined, toTsType(statement.type));
+    case "enum":
+      return factory.createEnumDeclaration(
+        EXPORT,
+        statement.name,
+        statement.members.map((member) => {
+          const node = factory.createEnumMember(member.name, valueExpression(member.value));
+          if (member.comment !== undefined) {
+            ts.addSyntheticLeadingComment(node, ts.SyntaxKind.SingleLineCommentTrivia, member.comment, true);
+          }
+          return node;
+        }),
+      );
+    case "const":
+      return factory.createVariableStatement(
+        EXPORT,
+        factory.createVariableDeclarationList(
+          [
+            factory.createVariableDeclaration(
+              statement.name,
+              undefined,
+              toTsType(statement.type),
+              factory.createArrayLiteralExpression(statement.values.map(valueExpression)),
+            ),
+          ],
+          ts.NodeFlags.Const,
+        ),
+      );
     case "text":
       throw new Error("Printed declarations have no TypeScript equivalent to compare with.");
   }
+}
+
+function valueExpression(value: string | number): ts.Expression {
+  if (typeof value === "string") return factory.createStringLiteral(value);
+  return value < 0
+    ? factory.createPrefixUnaryExpression(ts.SyntaxKind.MinusToken, factory.createNumericLiteral(Math.abs(value)))
+    : factory.createNumericLiteral(value);
 }
 
 function printWithTypeScript(statements: readonly Statement[]): string {
@@ -237,6 +275,30 @@ describe("printStatements", () => {
     ]);
   });
 
+  test("prints enums and value arrays", () => {
+    expectSameAsTypeScript([
+      {
+        kind: "enum",
+        name: "UserStatus",
+        members: [
+          { name: "active", value: "active", comment: " Active one" },
+          { name: "in_review", value: "in-review", comment: undefined },
+          { name: '"weird name"', value: "caf\u00e9 \u2028", comment: " Two\nlines" },
+          { name: "ValueMinus2", value: -2, comment: undefined },
+          { name: "Value1_5", value: 1.5, comment: " last" },
+        ],
+      },
+      { kind: "enum", name: "Empty", members: [] },
+      {
+        kind: "const",
+        name: "statusValues",
+        type: { kind: "reference", name: "ReadonlyArray", typeArguments: [STRING] },
+        values: ["a", -1, 2, "\u00e9"],
+      },
+      { kind: "const", name: "none", type: STRING, values: [] },
+    ]);
+  });
+
   test("matches TypeScript on random trees", () => {
     const random = seededRandom(0x7e57);
     for (let round = 0; round < 3000; round += 1) {
@@ -306,6 +368,14 @@ function randomType(random: Random, depth: number): TypeNode {
     () => ({ kind: "intersection", types: children() }),
     () => ({ kind: "array", element: randomType(random, depth - 1) }),
     () => ({ kind: "tuple", elements: random() < 0.2 ? [] : children() }),
+    () => ({ kind: "readonly", type: { kind: "array", element: randomType(random, depth - 1) } }),
+    () => ({
+      kind: "tuple",
+      elements: [
+        randomType(random, depth - 1),
+        { kind: "rest", type: { kind: "array", element: randomType(random, depth - 1) } },
+      ],
+    }),
     () => ({
       kind: "indexed-access",
       object: randomType(random, depth - 1),

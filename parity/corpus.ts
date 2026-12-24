@@ -44,10 +44,54 @@ const FIXTURES = [
   "yaml-merge",
 ] as const;
 
-/** The cases built from upstream's examples and fixtures, run from upstream's package directory as its tests are. */
+/**
+ * Every option, alone or with the options it depends on. Flags come after the input: openapi-typescript reads a
+ * hyphenated flag before the input as taking the input as its value.
+ */
+const OPTION_VARIANTS: readonly (readonly string[])[] = [
+  ["--additional-properties"],
+  ["--alphabetize"],
+  ["--array-length"],
+  ["--default-non-nullable=false"],
+  ["--empty-objects-unknown"],
+  ["--enum"],
+  ["--enum", "--conditional-enums"],
+  ["--enum", "--dedupe-enums"],
+  ["--enum-values"],
+  ["--exclude-deprecated"],
+  ["--export-type"],
+  ["--generate-path-params"],
+  ["--immutable"],
+  ["--make-paths-enum"],
+  ["--path-params-as-types"],
+  ["--properties-required-by-default"],
+  ["--read-write-markers"],
+  ["--root-types"],
+  ["--root-types", "--root-types-keep-casing"],
+  ["--root-types", "--root-types-no-schema-prefix"],
+];
+
+/** The case run once with each option variant, named after the flags. */
+function withEachOption(parityCase: ParityCase): ParityCase[] {
+  return OPTION_VARIANTS.map((flags) => ({
+    ...parityCase,
+    name: `${parityCase.name}-${flags.map((flag) => flag.replace(/^--/, "").replace("=", "-")).join("-")}`,
+    args: [...parityCase.args, ...flags],
+  }));
+}
+
+/** Upstream's examples whose output each option is also checked on. */
+const OPTION_EXAMPLES = new Set(["stripe-api", "simple-example"]);
+
+/**
+ * The cases built from upstream's examples and fixtures, run from upstream's package directory as its tests are, and
+ * two of the examples with each option.
+ */
 export function upstreamCases(packageDir: string): ParityCase[] {
+  const snapshots = SNAPSHOT_CASES.map((parityCase) => ({ ...parityCase, cwd: packageDir }));
   return [
-    ...SNAPSHOT_CASES.map((parityCase) => ({ ...parityCase, cwd: packageDir })),
+    ...snapshots,
+    ...snapshots.filter((parityCase) => OPTION_EXAMPLES.has(parityCase.name)).flatMap(withEachOption),
     ...FIXTURES.map((fixture) => ({
       name: `fixture-${fixture}`,
       args: [`./test/fixtures/${fixture}.yaml`],
@@ -56,15 +100,22 @@ export function upstreamCases(packageDir: string): ParityCase[] {
   ];
 }
 
-/** One case per document the author passes in, run by absolute path from the document's own directory. */
+/** Cases for each document the author passes in, run by absolute path from its own directory, with each option too. */
 export function privateCases(absolutePaths: readonly string[]): ParityCase[] {
   const seen = new Map<string, number>();
-  return absolutePaths.map((spec) => {
-    const base = `private-${path.parse(spec).name.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
-    const count = (seen.get(base) ?? 0) + 1;
-    seen.set(base, count);
-    return { name: count === 1 ? base : `${base}-${String(count)}`, args: [spec], cwd: path.dirname(spec) };
-  });
+  return absolutePaths
+    .map((spec) => {
+      const base = `private-${path.parse(spec).name.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
+      const count = (seen.get(base) ?? 0) + 1;
+      seen.set(base, count);
+      const parityCase = {
+        name: count === 1 ? base : `${base}-${String(count)}`,
+        args: [spec],
+        cwd: path.dirname(spec),
+      };
+      return [parityCase, ...withEachOption(parityCase)];
+    })
+    .flat();
 }
 
 /** Throws when two cases share a name, since names identify cases and their result files. */

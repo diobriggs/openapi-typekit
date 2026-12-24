@@ -12,6 +12,7 @@ import { HEADER } from "../../src/generate.ts";
 interface ReferenceModule {
   readonly default: (source: unknown, options: Readonly<Record<string, unknown>>) => Promise<unknown>;
   readonly astToString: (nodes: unknown) => string;
+  readonly enumCache: Map<unknown, unknown>;
 }
 
 const entry = path.resolve(import.meta.dirname, "../../reference/node_modules/openapi-typescript/dist/index.mjs");
@@ -29,6 +30,8 @@ export async function generateWithReference(
   options: Readonly<Record<string, unknown>> = {},
 ): Promise<ReferenceResult> {
   const errorOutput = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  // openapi-typescript keeps deduplicated enums in a module-level cache; start each document without it.
+  reference.enumCache.clear();
   try {
     const nodes = await reference.default(structuredClone(document), { ...options, silent: true });
     return { ok: true, output: `${HEADER}${reference.astToString(nodes)}` };
