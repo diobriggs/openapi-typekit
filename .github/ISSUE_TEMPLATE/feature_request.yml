@@ -1,0 +1,16 @@
+name: Feature request
+description: Something openapi-typekit should do that it doesn't.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: What you're trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: Optional. Changes to the generated output are discussed before they're built, since output parity with openapi-typescript is the project's core promise.

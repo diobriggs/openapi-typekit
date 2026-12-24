@@ -1,0 +1,45 @@
+name: Bug report
+description: Output, a command or the Node API doesn't behave as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Report security problems privately instead, from the Security tab.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: openapi-typekit version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or Node API call
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: document
+    attributes:
+      label: The smallest document that shows it
+      render: yaml
+    validations:
+      required: true
+  - type: dropdown
+    id: upstream
+    attributes:
+      label: What does openapi-typescript 7.13.0 write for the same document?
+      options:
+        - The same as openapi-typekit
+        - Something different
+        - I haven't checked
+    validations:
+      required: true
