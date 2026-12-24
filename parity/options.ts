@@ -2,13 +2,13 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-export const USAGE = `Usage: npm run parity -- --candidate <cli.js> [options]
+export const USAGE = `Usage: npm run parity -- [options]
 
 Runs openapi-typescript 7.13.0 and a candidate CLI on the same documents with the
 same flags, and reports every difference in exit code or standard output.
 
 Options:
-  --candidate <path>   CLI script to compare with the reference (required)
+  --candidate <path>   CLI script to compare with the reference (default: src/cli.ts)
   --private <path>     Another OpenAPI document to compare; it stays where it is
                        and nothing from it is written to the repository (repeatable)
   --filter <text>      Run only the cases whose name contains this text (repeatable)
@@ -38,10 +38,14 @@ export interface ParityOptions {
 
 export type ParsedCommand = { readonly help: true } | { readonly help: false; readonly options: ParityOptions };
 
-export function parseCommand(argv: readonly string[], env: NodeJS.ProcessEnv, cwd: string): ParsedCommand {
+export function parseCommand(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  defaultCandidate: string,
+): ParsedCommand {
   const values = parseFlags(argv);
   if (values.help === true) return { help: true };
-  if (values.candidate === undefined) throw new UsageError("--candidate is required.");
 
   const fromEnvironment = (env.TYPEKIT_PRIVATE_SPECS ?? "").split(path.delimiter).filter((entry) => entry !== "");
   const privateSpecs = [...fromEnvironment, ...(values.private ?? [])].map((spec) => path.resolve(cwd, spec));
@@ -49,7 +53,7 @@ export function parseCommand(argv: readonly string[], env: NodeJS.ProcessEnv, cw
   return {
     help: false,
     options: {
-      candidate: path.resolve(cwd, values.candidate),
+      candidate: values.candidate === undefined ? defaultCandidate : path.resolve(cwd, values.candidate),
       privateSpecs: [...new Set(privateSpecs)],
       filters: values.filter ?? [],
       jobs: parseJobs(values.jobs) ?? Math.min(MAX_DEFAULT_JOBS, os.availableParallelism()),

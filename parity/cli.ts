@@ -16,7 +16,7 @@ class MissingFileError extends Error {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  const command = parseCommand(argv, process.env, process.cwd());
+  const command = parseCommand(argv, process.env, process.cwd(), path.join(repositoryRoot, "src", "cli.ts"));
   if (command.help) {
     console.log(USAGE);
     return 0;
