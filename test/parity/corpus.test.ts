@@ -1,0 +1,89 @@
+import path from "node:path";
+import { describe, expect, test } from "vitest";
+import { assertUniqueNames, filterCases, privateCases, upstreamCases } from "../../parity/corpus.ts";
+
+const upstreamDir = path.resolve("/upstream/packages/openapi-typescript");
+
+describe("upstreamCases", () => {
+  const cases = upstreamCases(upstreamDir);
+
+  test("runs every case in upstream's package directory, as upstream's own tests do", () => {
+    expect(cases.length).toBeGreaterThan(0);
+    expect(cases.every((parityCase) => parityCase.cwd === upstreamDir)).toBe(true);
+  });
+
+  test("keeps upstream's arguments exactly, including flag order and form", () => {
+    expect(cases.find((parityCase) => parityCase.name === "github-api-required")).toEqual({
+      name: "github-api-required",
+      args: ["--properties-required-by-default=true", "./examples/github-api.yaml"],
+      cwd: upstreamDir,
+    });
+  });
+
+  test("includes upstream's standard input case", () => {
+    expect(cases.find((parityCase) => parityCase.name === "stripe-api-stdin")).toEqual({
+      name: "stripe-api-stdin",
+      args: [],
+      stdin: "./examples/stripe-api.yaml",
+      cwd: upstreamDir,
+    });
+  });
+
+  test("runs standalone test fixtures with default flags, but not partial documents", () => {
+    const fixtureArgs = cases.flatMap((parityCase) => parityCase.args).filter((arg) => arg.includes("/fixtures/"));
+
+    expect(fixtureArgs).toContain("./test/fixtures/yaml-merge.yaml");
+    expect(fixtureArgs.some((arg) => path.basename(arg).startsWith("_"))).toBe(false);
+  });
+
+  test("gives every case a unique name", () => {
+    expect(() => assertUniqueNames(cases)).not.toThrow();
+  });
+});
+
+describe("privateCases", () => {
+  test("runs each document by absolute path from its own directory", () => {
+    const spec = path.resolve("/work/api/openapi.json");
+
+    expect(privateCases([spec])).toEqual([{ name: "private-openapi", args: [spec], cwd: path.dirname(spec) }]);
+  });
+
+  test("gives documents with the same file name distinct names", () => {
+    const names = privateCases([path.resolve("/a/openapi.json"), path.resolve("/b/openapi.yaml")]).map(
+      (parityCase) => parityCase.name,
+    );
+
+    expect(names).toEqual(["private-openapi", "private-openapi-2"]);
+  });
+
+  test("keeps names safe to use as file names", () => {
+    expect(privateCases([path.resolve("/a/my spec (v2).yaml")])[0]?.name).toBe("private-my-spec-v2-");
+  });
+});
+
+describe("assertUniqueNames", () => {
+  test("throws on a repeated name", () => {
+    const parityCase = { name: "twice", args: [], cwd: "/" };
+
+    expect(() => assertUniqueNames([parityCase, parityCase])).toThrow('Two parity cases are named "twice".');
+  });
+});
+
+describe("filterCases", () => {
+  const cases = [
+    { name: "github-api", args: [], cwd: "/" },
+    { name: "stripe-api", args: [], cwd: "/" },
+    { name: "yaml-merge", args: [], cwd: "/" },
+  ];
+
+  test("keeps every case without filters", () => {
+    expect(filterCases(cases, [])).toEqual(cases);
+  });
+
+  test("keeps cases whose name contains any filter", () => {
+    expect(filterCases(cases, ["api", "nothing"]).map((parityCase) => parityCase.name)).toEqual([
+      "github-api",
+      "stripe-api",
+    ]);
+  });
+});

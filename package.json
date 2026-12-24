@@ -1,0 +1,31 @@
+{
+  "name": "openapi-typekit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Generate TypeScript types from OpenAPI 3.0 and 3.1 documents. A maintained, drop-in successor to openapi-typescript.",
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "validate": "npm run typecheck && npm run lint && npm run format:check && npm run test",
+    "reference:install": "npm ci --prefix reference --ignore-scripts",
+    "parity": "node parity/cli.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}

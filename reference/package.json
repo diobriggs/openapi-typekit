@@ -1,0 +1,10 @@
+{
+  "name": "openapi-typekit-reference",
+  "private": true,
+  "description": "The openapi-typescript release whose output openapi-typekit must reproduce. Installed on its own, on the TypeScript version that release supports.",
+  "license": "MIT",
+  "dependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

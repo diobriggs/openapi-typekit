@@ -1,0 +1,145 @@
+# OpenAPI to TypeScript generator: design
+
+Name: `openapi-typekit` (free on npm as of 2026-12-24; reserved only when the author says to publish).
+Author and owner: Dio Briggs, personal open-source project, MIT license.
+Date: 2026-12-24.
+
+## Why
+
+openapi-typescript turns an OpenAPI 3.0 or 3.1 document into TypeScript types. It still gets about 20 million npm downloads a week, but its maintainer put it in maintenance mode on 2026-09-19 (openapi-ts/openapi-typescript#2874): no more releases, not even security fixes, and no hand-off, because of supply-chain risk. Its last release is 7.13.0 (2026-02-11). It never accepted TypeScript 6 as a peer, and users report it failing on TypeScript 7, because it builds its output with the TypeScript compiler's JavaScript API.
+
+The goal is the maintained replacement teams switch to: the same command and the same output, so switching is a one-line change, built cleaner and lighter than the original. A set of production apps the author works on are the first real users, which keeps the project honest about real-world specs, but nothing in the project is specific to them.
+
+## Measured starting point
+
+openapi-typescript 7.13.0 on a real 3.6 MB OpenAPI 3.1 spec (1,788 schemas, 861 operations, 66,808 lines of output), Node 24, Apple silicon:
+
+| What           | Result                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Run time       | about 0.9 s per run, 350 MB resident memory                                                                        |
+| CPU by package | Redocly 54%, Node internals 14%, GC and native 12%, TypeScript compiler 10%, openapi-typescript's own transform 8% |
+| Install        | 44 MB and 33 packages; TypeScript is 24 MB, Redocly 15 MB and 20 of the 33 packages                                |
+
+What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`), validating the document (`lintDocument`), and bundling multi-file and remote documents (`bundle`, `BaseResolver`). What it uses the TypeScript compiler for: building the output as a TypeScript AST and printing it.
+
+## Goals
+
+1. **CLI drop-in for openapi-typescript 7.13.0.** Same inputs (file path, URL, stdin, `redocly.yaml` `apis` with the `x-openapi-ts` key), same flags and `--check` behavior, and, for every document openapi-typescript generates, byte-identical output and the same exit code, across every flag combination upstream's examples and tests cover.
+2. **No TypeScript compiler at runtime.** The output is written as text by the project's own printer, which reproduces the formatting TypeScript's printer gives today. It works the same whether the consumer is on TypeScript 5, 6 or 7.
+3. **No Redocly, and almost no dependencies.** None of Redocly's packages are installed and none of its code runs. The target is one runtime dependency, a zero-dependency YAML parser. JSON, `$ref` resolution, bundling, remote fetches (Node's built-in `fetch`), argument parsing (`node:util` `parseArgs`) and colors are written in the project or come from Node itself.
+4. **Faster and lighter than the original** on the same specs, measured in CI against openapi-typescript 7.13.0 on every release (time and peak memory).
+5. **Releases anyone can verify.** Published only from CI with npm trusted publishing and provenance, no install scripts, 2FA on every account, protected main branch.
+
+## Non-goals (for 1.0)
+
+- Swagger 2.0 input (7.13.0 does not support it either).
+- Generating API clients, runtime validators or mocks.
+- Linting. The tool is a generator; linting is Redocly CLI's or Spectral's job. Redocly's lint rules, decorators and plugins are not reimplemented (see "Checks" and "`redocly.yaml`").
+- A successor to openapi-fetch. It is a candidate second package after 1.0.
+- New OpenAPI 3.2 features and output improvements beyond parity. They come after 1.0, behind options, so default output never drifts.
+
+## Anti-goals
+
+- Becoming the supply-chain risk that ended the original: a deep dependency tree, install scripts, or releases built on a laptop.
+- Output drift. A team that switches must see an empty diff in its generated file. Any change to default output is a major release.
+- A one-person bus factor on publishing. Publishing runs from CI, not from a person's machine, and the release process is written down.
+
+## Approaches considered
+
+| Approach                                          | Trade-off                                                                                                                                                                                        | Decision   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| Fork openapi-typescript and modernize it          | Fastest start, but keeps Redocly and the TypeScript compiler, which are 64% of run time and most of the install. openapi-typesafe already took this route.                                       | Rejected   |
+| Clean rewrite in TypeScript, drop-in compatible   | Removes the heavy dependencies, keeps the ecosystem's language for contributors and for JavaScript hooks. Parity must be proven, not assumed.                                                    | **Chosen** |
+| Rewrite in Rust or Go, shipped as native binaries | Saves a few hundred more milliseconds on a step that runs once per install. Needs 6 to 8 platform packages per release, each to build, sign and secure, and a bridge layer for JavaScript hooks. | Rejected   |
+
+## Design
+
+### Pipeline
+
+1. **Load.** Accepts the same sources as upstream: a path, a URL, a string, a `Buffer`, a readable stream or a parsed object; JSON or YAML.
+2. **Resolve and bundle.** The project's own resolver follows local and remote `$ref`s, handles circular references, and bundles external documents into one document. It must name and place external components exactly as Redocly's `bundle` does, because that naming shows up in the output (upstream's DigitalOcean example, about 2,000 files, is the test).
+3. **Check.** See "Checks" below.
+4. **Transform.** Schema objects, paths, operations, parameters, request bodies, responses, headers, webhooks and components become type text, following upstream's transform rules (composition, discriminators, nullable in 3.0 and 3.1, enums, read and write markers, path parameters as types, root types, and the rest).
+5. **Print.** A small printer writes the final text with TypeScript's printer formatting: indentation, quoting and escaping of property names and literals, JSDoc comments, and line breaks.
+
+### CLI
+
+Same flags as 7.13.0. The package ships its own binary name; whether it also ships an `openapi-typescript` alias is decided before 1.0 (an alias makes switching one line in `package.json`, but clashes if both packages are installed).
+
+### Never silently differ
+
+When the tool cannot reproduce what openapi-typescript 7.13.0 would produce for a given input and configuration, it stops with a clear message naming the unsupported feature. It never writes output that quietly differs. This rule settles every "unsupported" case below.
+
+### Checks
+
+The tool is a generator, not a linter. It refuses a document only when it cannot turn it into correct types:
+
+- it is not valid JSON or YAML, or not OpenAPI 3.0 or 3.1 (same messages as upstream for Swagger 2 and other versions);
+- a `$ref` does not resolve;
+- a part the generator reads has the wrong shape (a schema that is not an object, a `paths` entry that is not a path item, and so on), reported with its location in the document;
+- two operations share an `operationId`, which would collide in the generated `operations` type.
+
+Upstream also runs Redocly's lint rules before generating. Without a `redocly.yaml` it fails on two that never affect the types (a server URL ending in `/`, a server variable with an empty `enum`); with one, on whatever rules the team set. Those are not run. No team that switches sees a change: every document upstream generates still generates the same output, and a few documents upstream refuses for lint reasons now generate. Warnings printed to stderr are not part of parity; exit codes and the generated output are.
+
+### `redocly.yaml`
+
+Read for drop-in compatibility, limited to what openapi-typescript documents for generating several schemas. Public GitHub code on 2026-12-24: about 25,000 `package.json` files list openapi-typescript, and 144 repositories configure it through `redocly.yaml`. Of those 144, 75 list several specs, 59 fetch a spec from a URL, 5 send auth headers, 31 set lint rules and 28 extend a lint preset, 3 load plugins and 2 use decorators.
+
+- **Supported:** `apis` with `root` (path or URL) and `x-openapi-ts.output`; `resolve.http.headers` (auth headers for private remote specs, values from environment variables); the `--redocly`/`-c` flag and the default `redocly.yaml` lookup.
+- **Ignored, with a one-line notice:** `extends`, `rules` and the other lint settings. They never change the output.
+- **Stops with a clear message:** `decorators`, `plugins` and `preprocessors`. They change the output, and supporting them would mean rebuilding Redocly's bundler. 3 of the 144 repositories use them.
+
+### Node API
+
+Upstream's Node API returns TypeScript AST nodes (`openapiTS(): Promise<ts.Node[]>`), its documented usage is `astToString(await openapiTS(source))`, and its hooks (`transform`, `postTransform`, `transformProperty`) take and return AST nodes. Without the compiler, the AST cannot be kept, so:
+
+- `openapiTS` returns a result object, and `astToString` accepts it and returns the text. The documented `astToString(await openapiTS(source))` keeps working unchanged, so Node API users without hooks change nothing but the package name.
+- The `redocly` option accepts the plain config object, with the same supported subset as `redocly.yaml`. A Redocly `Config` instance stops with a message explaining the change.
+- Hooks keep their names but take and return type text. Their context argument is a documented, stable subset of upstream's (the schema's path, the schema object, the options).
+- Hook results and the `inject` string are inserted as written. Where a hook result lands inside a union, intersection or array, it is wrapped in parentheses unless it is a single name or literal. Byte parity is not promised for hook output, since hook users rewrite their hooks anyway.
+- The roughly 60 exports that build TypeScript syntax trees (`tsUnion`, `tsLiteral`, `oapiRef`, `NULL`, `transformSchemaObject` and the other `transform*Object` functions) are not carried over. Internals stay private so they can change without breaking anyone.
+
+The README carries a migration guide for hook users with the common recipes (dates as `Date`, binary as `Blob`, branded IDs). This is the one deliberate break from drop-in compatibility.
+
+### Known upstream bugs
+
+Two `--check` bugs are fixed, not copied, and listed in a "Differences from openapi-typescript" page. With several `apis` in `redocly.yaml`, upstream exits as soon as the first finishes, so it can pass while others are stale. Without `-o`, upstream ignores `--check` and exits 0. Output bugs, by contrast, are kept until a major release, under the empty-diff rule. The same page lists the lint checks the tool does not run (see "Checks") and the `redocly.yaml` settings it ignores or refuses.
+
+### Testing
+
+- **Parity harness** (`parity/`, `npm run parity`). Runs openapi-typescript 7.13.0 and the new generator on the same input with the same flags, and compares the exit code and standard output byte for byte.
+  - The reference is installed on its own in `reference/` (openapi-typescript 7.13.0 on TypeScript 5.9.3, the versions it supports, locked by its own lockfile), so its output is what users of 7.13.0 get. It reproduces all 11 of upstream's committed example outputs byte for byte.
+  - Inputs are upstream's CLI snapshot cases with their exact arguments, plus upstream's standalone test fixtures with default flags, all from the 7.13.0 release commit. They are downloaded on first run into `.cache/` (git checks them against the commit) and never committed, so each keeps its own license. Generated edge-case documents are added as the transform work needs them.
+  - Full outputs of differing cases go to a temporary directory outside the repository.
+- **Unit tests** for each transform and for the printer, ported from upstream's test suite where they cover behavior, with credit.
+- **A private local check.** Specs that cannot be published, such as the author's production specs, are compared only on the author's machine (`--private <path>` or `TYPEKIT_PRIVATE_SPECS`), read from where they live outside the repository. They are never committed, never added as fixtures, and never sent anywhere.
+- **Benchmarks** in CI against 7.13.0 on the largest examples.
+
+### Supported runtimes
+
+Node 22, 24 and 26 (Node 20 left support in April 2026). ESM package with a CommonJS entry, like upstream.
+
+### Releases and security
+
+GitHub Actions builds, tests and publishes. npm trusted publishing (OIDC, no long-lived token) with provenance. Changesets for versioning and changelog. CodeQL and dependency review on pull requests. No `postinstall` or other install scripts.
+
+## Milestones
+
+| #   | Milestone                                         | Done when                                                                                                           |
+| --- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 0   | Repository, tooling, parity harness, this design  | Harness compares the reference with any candidate CLI and reports diffs; the reference matches itself on every case |
+| 1   | Default output parity, single-file JSON and YAML  | Byte-identical on upstream's single-file examples with default flags, and on the private local check                |
+| 2   | Every CLI flag                                    | Byte-identical on every flag variant in upstream's examples and tests                                               |
+| 3   | Multi-file, remote `$ref`s, `redocly.yaml` `apis` | Byte-identical on the DigitalOcean example and upstream's multi-schema tests                                        |
+| 4   | Node API with text hooks, migration guide         | Upstream's Node API tests ported to text hooks pass                                                                 |
+| 5   | 1.0                                               | Release pipeline live, docs written, published; the first production users switch                                   |
+
+After 1.0: an openapi-fetch successor, OpenAPI 3.2, and output improvements behind options.
+
+## Left to the builder
+
+Module layout, the resolver's internal data structures, the printer's implementation, test organization, and the benchmark format, as long as the goals and anti-goals above hold.
+
+## Open
+
+- Whether the package also ships an `openapi-typescript` binary alias (before 1.0).
