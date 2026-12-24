@@ -5,7 +5,8 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { ArgumentError, type BooleanFlag, parseArguments } from "./cli/arguments.ts";
 import { parseJson, parseYaml } from "./document/parse.ts";
-import { generate } from "./generate.ts";
+import { DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
+import { generateDocument } from "./generate.ts";
 import { DocumentError } from "./generate/context.ts";
 import { type GenerateOptions, OPTION_NAMES } from "./generate/options.ts";
 
@@ -68,23 +69,23 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Reads and parses a document from a path or URL resolved against the working directory, as openapi-typescript does. */
-async function loadFromLocation(location: URL): Promise<unknown> {
-  if (location.protocol !== "file:") {
-    throw new CliError(`Reading documents from URLs is not supported yet: ${location.href}`);
-  }
-  const file = fileURLToPath(location);
-  return parseYaml(await readFile(file, "utf8"), file);
+/** Loads the document at a file path or URL resolved against the working directory, as openapi-typescript does. */
+async function loadFromLocation(location: URL, loader: DocumentLoader): Promise<LoadedDocument> {
+  return loader.resolveDocument(null, location.protocol === "file:" ? fileURLToPath(location) : location.href, true);
 }
 
-/** Parses piped text: a URL is followed, text starting with "{" is JSON, anything else is YAML. */
-async function loadFromStdin(cwd: URL): Promise<unknown> {
+/**
+ * Parses piped text: a URL is followed, text starting with "{" is JSON, anything else is YAML. References in it resolve
+ * against the working directory (openapi-typescript resolves them against its parent, a bug this tool fixes).
+ */
+async function loadFromStdin(loader: DocumentLoader): Promise<LoadedDocument> {
   const text = (await readStdin()).trim();
   if (text === "") throw new CliError("Can’t parse empty schema");
   if (text.startsWith("http://") || text.startsWith("https://") || text.startsWith("file://")) {
-    return loadFromLocation(new URL(text));
+    return loadFromLocation(new URL(text), loader);
   }
-  return text.startsWith("{") ? parseJson(text) : parseYaml(text, fileURLToPath(cwd));
+  const absoluteRef = path.join(process.cwd(), "(stdin)");
+  return { absoluteRef, parsed: text.startsWith("{") ? parseJson(text) : parseYaml(text, absoluteRef) };
 }
 
 /** The output file as openapi-typescript resolves it: an absolute path as is, anything else against the cwd. */
@@ -150,8 +151,15 @@ async function main(argv: readonly string[]): Promise<number> {
       "Globbing has been deprecated in favor of redocly.yaml’s `apis` keys. See https://openapi-ts.dev/cli/#multiple-schemas",
     );
   }
-  const document = input === undefined ? await loadFromStdin(cwd) : await loadFromLocation(new URL(input, cwd));
-  const result = generate(document, generateOptions(parsed.booleans));
+  const loader = new DocumentLoader();
+  const root = input === undefined ? await loadFromStdin(loader) : await loadFromLocation(new URL(input, cwd), loader);
+  // Like openapi-typescript, it prints warnings only when the types go to a file.
+  const warn = output
+    ? (message: string) => {
+        console.warn(` ⚠  ${message}`);
+      }
+    : undefined;
+  const result = await generateDocument(root, loader, generateOptions(parsed.booleans), warn);
   if (!output) {
     process.stdout.write(result);
     return 0;

@@ -51,7 +51,7 @@ export function transformPaths(paths: JsonObject, options: TransformOptions): Ty
       members.push(
         property(propertyName(url), documentRefType(pathItem.$ref, options), {
           readonly,
-          comment: jsdoc(pathItem, "other", ctx),
+          comment: jsdoc(pathItem),
         }),
       );
       continue;
@@ -139,9 +139,7 @@ export function transformPathItem(pathItem: JsonObject, options: TransformOption
         operationType = typeLiteral(transformOperation(merged, { ...options, path: operationPath }));
       }
     }
-    members.push(
-      property(propertyName(method), operationType, { readonly, comment: jsdoc(operationObject, "other", ctx) }),
-    );
+    members.push(property(propertyName(method), operationType, { readonly, comment: jsdoc(operationObject) }));
   }
   return typeLiteral(members);
 }
@@ -219,7 +217,7 @@ function transformOperation(operation: JsonObject, options: TransformOptions): M
       property(propertyName("requestBody"), bodyType, {
         optional: !required,
         readonly,
-        comment: jsdoc(body, "other", ctx),
+        comment: jsdoc(body),
       }),
     );
   } else {
@@ -274,7 +272,7 @@ function transformParameters(parameters: readonly unknown[], options: TransformO
         property(propertyName(resolved.name), type, {
           optional,
           readonly,
-          comment: jsdoc(resolved, "parameter", ctx),
+          comment: jsdoc(resolved),
         }),
       );
     }
@@ -330,7 +328,7 @@ function mediaTypeMembers(
     const type = "$ref" in media ? transformSchema(media, nextOptions) : transformMediaType(media, nextOptions);
     return property(propertyName(contentType), type, {
       readonly: ctx.options.immutable,
-      comment: jsdoc(media, "media-type", ctx),
+      comment: jsdoc(media),
     });
   });
 }
@@ -353,7 +351,7 @@ function transformResponses(responses: unknown, options: TransformOptions): Type
         : transformResponse(responseObject, { ...options, path: createRef([options.path, "responses", code]) });
     return property(propertyName(code), type, {
       readonly: ctx.options.immutable,
-      comment: jsdoc(responseObject, "other", ctx),
+      comment: jsdoc(responseObject),
     });
   });
   return members.length > 0 ? typeLiteral(members) : NEVER;
@@ -375,7 +373,7 @@ export function transformResponse(response: JsonObject, options: TransformOption
         property(propertyName(name), type, {
           optional: !(isRef || headerObject.required),
           readonly,
-          comment: jsdoc(headerObject, "header", ctx),
+          comment: jsdoc(headerObject),
         }),
       );
     }
@@ -387,7 +385,7 @@ export function transformResponse(response: JsonObject, options: TransformOption
         property(
           propertyName(contentType),
           transformMediaType(mediaType, { ...options, path: createRef([options.path, "content", contentType]) }),
-          { readonly, comment: jsdoc(mediaType, "media-type", ctx) },
+          { readonly, comment: jsdoc(mediaType) },
         ),
       )
     : [];

@@ -1,7 +1,7 @@
+import path from "node:path";
 import { printStatements } from "./ast/print.ts";
-import { applyBundleDefaults } from "./document/bundle.ts";
+import { bundleDocument, DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
 import { checkOpenApiVersion } from "./document/check.ts";
-import { checkLocalReferences } from "./document/references.ts";
 import { transformDocument } from "./generate/document.ts";
 import { DEFAULT_OPTIONS, type GenerateOptions } from "./generate/options.ts";
 
@@ -17,13 +17,26 @@ export const HEADER = `/**
 `;
 
 /**
- * The TypeScript file for a parsed OpenAPI document, as openapi-typescript 7.13.0 writes it by default apart from the
- * header's name. Like openapi-typescript, it changes the document while generating, so pass a copy to keep the
- * original.
+ * The TypeScript file for a loaded OpenAPI document, as openapi-typescript 7.13.0 writes it apart from the header's
+ * name: the document is checked, bundled (loading what its references to other files and URLs point to), and
+ * transformed. Like openapi-typescript, it changes the document while generating. Warnings openapi-typescript prints
+ * go to `onWarning`.
  */
-export function generate(parsed: unknown, options: Partial<GenerateOptions> = {}): string {
-  const document = checkOpenApiVersion(parsed);
-  checkLocalReferences(document);
-  applyBundleDefaults(document);
+export async function generateDocument(
+  root: LoadedDocument,
+  loader: DocumentLoader,
+  options: Partial<GenerateOptions> = {},
+  onWarning: (message: string) => void = () => undefined,
+): Promise<string> {
+  const document = checkOpenApiVersion(root.parsed);
+  for (const warning of await bundleDocument(root, loader)) onWarning(warning);
   return `${HEADER}${printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }))}`;
+}
+
+/**
+ * The TypeScript file for a parsed document, as if read from a file in the working directory: references to other
+ * files resolve against it.
+ */
+export async function generate(parsed: unknown, options: Partial<GenerateOptions> = {}): Promise<string> {
+  return generateDocument({ absoluteRef: path.join(process.cwd(), "document"), parsed }, new DocumentLoader(), options);
 }

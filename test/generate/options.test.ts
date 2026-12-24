@@ -11,7 +11,7 @@ import { generateWithReference } from "./reference.ts";
 async function expectSameAsReference(document: Json, options: Partial<GenerateOptions>): Promise<void> {
   const expected = await generateWithReference(document, options);
   if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
-  expect(generate(structuredClone(document), options), JSON.stringify(options)).toBe(expected.output);
+  expect(await generate(structuredClone(document), options), JSON.stringify(options)).toBe(expected.output);
 }
 
 const ok = { description: "OK" };
@@ -143,9 +143,10 @@ describe("options", () => {
       const expected = await generateWithReference(document, options);
       if (!expected.ok) continue;
       compared += 1;
-      expect(generate(structuredClone(document), options), `round ${String(round)} ${JSON.stringify(options)}`).toBe(
-        expected.output,
-      );
+      expect(
+        await generate(structuredClone(document), options),
+        `round ${String(round)} ${JSON.stringify(options)}`,
+      ).toBe(expected.output);
     }
     expect(compared).toBeGreaterThanOrEqual(950);
   });
@@ -174,8 +175,8 @@ describe("arrayLength, where openapi-typescript's bugs are fixed", () => {
     },
   };
 
-  test("writes one tuple per length from minItems to maxItems", () => {
-    expect(generate(structuredClone(document), { arrayLength: true })).toContain(
+  test("writes one tuple per length from minItems to maxItems", async () => {
+    expect(await generate(structuredClone(document), { arrayLength: true })).toContain(
       [
         "        Range: [",
         "            string",
@@ -191,8 +192,8 @@ describe("arrayLength, where openapi-typescript's bugs are fixed", () => {
     );
   });
 
-  test("writes never for a maximum below the minimum, and ignores a maximum that isn't a number", () => {
-    const output = generate(structuredClone(document), { arrayLength: true });
+  test("writes never for a maximum below the minimum, and ignores a maximum that isn't a number", async () => {
+    const output = await generate(structuredClone(document), { arrayLength: true });
 
     expect(output).toContain("        Impossible: never;");
     expect(output).toContain(

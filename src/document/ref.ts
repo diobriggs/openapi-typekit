@@ -20,7 +20,7 @@ export function escapePointer(fragment: string | number): string {
   return fragment.replace(/~/g, "~0").replace(/\//g, "~1");
 }
 
-export function parsePointer(pointer: string): string[] {
+function parsePointer(pointer: string): string[] {
   return pointer
     .split("/")
     .map(unescapePointer)

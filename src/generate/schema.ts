@@ -448,7 +448,7 @@ function propertyMembers(schema: JsonObject, properties: [string, unknown][], op
       property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
         optional: !required,
         readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
-        comment: jsdoc(value, "schema", ctx),
+        comment: jsdoc(value),
       }),
     );
   }
@@ -464,7 +464,7 @@ function defsMembers(defs: JsonObject, options: TransformOptions): Member[] {
     const type = transformSchema(value, { ...options, path: createRef([options.path, "$defs", key]) });
     return property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
       readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
-      comment: jsdoc(value, "schema", ctx),
+      comment: jsdoc(value),
     });
   });
 }

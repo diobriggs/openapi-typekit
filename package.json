@@ -17,7 +17,8 @@
     "test": "vitest run",
     "validate": "npm run typecheck && npm run lint && npm run format:check && npm run test",
     "reference:install": "npm ci --prefix reference --ignore-scripts",
-    "parity": "node parity/cli.ts"
+    "parity": "node parity/cli.ts",
+    "generate:oas-types": "node scripts/generate-oas-types.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

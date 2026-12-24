@@ -11,13 +11,13 @@ import { generateWithReference } from "./reference.ts";
 async function expectSameAsReference(document: Json): Promise<void> {
   const expected = await generateWithReference(document);
   if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
-  expect(generate(structuredClone(document))).toBe(expected.output);
+  expect(await generate(structuredClone(document))).toBe(expected.output);
 }
 
 async function expectBothToReject(document: Json): Promise<void> {
   const expected = await generateWithReference(document);
   expect(expected.ok).toBe(false);
-  expect(() => generate(structuredClone(document))).toThrow();
+  await expect(generate(structuredClone(document))).rejects.toThrow();
 }
 
 const info = { title: "Test", version: "1.0.0" };
@@ -354,46 +354,10 @@ describe("refusals", () => {
     );
   });
 
-  test("refuses references it cannot follow yet, wherever Redocly would follow them", () => {
-    const external = "./other.yaml#/components/schemas/B";
-    const refused = `References to other files or URLs are not supported yet: ${external}`;
-    const cases: Json[] = [
-      withSchemas({ A: { $ref: external } }),
-      // A schema property may be named like a keyword; it is still a schema.
-      withSchemas({ A: { type: "object", properties: { example: { $ref: external } } } }),
-      withSchemas({ example: { $ref: external } }),
-      // Redocly replaces a reference in `example` with the target's content, which reaches the comments.
-      withSchemas({ A: { type: "string", example: { $ref: external } } }),
-      // Bundling a callback's schemas adds them to components.schemas.
-      withPaths({
-        "/a": {
-          post: {
-            responses: { "200": ok },
-            callbacks: {
-              done: {
-                "{$request.body#/url}": {
-                  post: {
-                    requestBody: { content: { "application/json": { schema: { $ref: external } } } },
-                    responses: { "200": ok },
-                  },
-                },
-              },
-            },
-          },
-        },
-      }),
-      withSchemas({
-        Pet: {
-          oneOf: [{ $ref: "#/components/schemas/Cat" }],
-          discriminator: { propertyName: "kind", mapping: { dog: external } },
-        },
-        Cat: { type: "object" },
-      }),
-    ];
-    for (const document of cases) expect(() => generate(document)).toThrow(refused);
-    expect(() => generate(withSchemas({ A: { $ref: "#anchor" } }))).toThrow(
-      "References to $anchor names are not supported yet: #anchor",
-    );
+  test("refuses references to $anchor names, which openapi-typescript fails on too", async () => {
+    const document = withSchemas({ A: { $ref: "#anchor" }, B: { $anchor: "anchor", type: "string" } });
+    expect((await generateWithReference(document)).ok).toBe(false);
+    await expect(generate(document)).rejects.toThrow("References to $anchor names are not supported: #anchor");
   });
 
   test("leaves `$ref` keys that are data alone, as Redocly does", async () => {
@@ -421,7 +385,7 @@ describe("refusals", () => {
       Dog: { allOf: [{ $ref: "#/components/schemas/Pet" }, { type: "object" }] },
     });
     expect((await generateWithReference(document)).ok).toBe(false);
-    expect(generate(document)).toContain('kind: "dog";');
+    expect(await generate(document)).toContain('kind: "dog";');
   });
 });
 
@@ -434,7 +398,7 @@ describe("random documents", () => {
       const expected = await generateWithReference(document);
       if (!expected.ok) continue;
       compared += 1;
-      expect(generate(structuredClone(document)), `random document ${String(round)}`).toBe(expected.output);
+      expect(await generate(structuredClone(document)), `random document ${String(round)}`).toBe(expected.output);
     }
     expect(compared).toBeGreaterThanOrEqual(960);
   });

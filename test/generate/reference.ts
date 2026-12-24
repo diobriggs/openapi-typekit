@@ -1,5 +1,6 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { vi } from "vitest";
 import { HEADER } from "../../src/generate.ts";
 
@@ -39,5 +40,39 @@ export async function generateWithReference(
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
     errorOutput.mockRestore();
+  }
+}
+
+export type FileReferenceResult =
+  | { readonly ok: true; readonly output: string; readonly warnings: readonly string[] }
+  | { readonly ok: false; readonly error: string };
+
+/** The only warnings openapi-typescript prints while bundling; the rest come from linting, which this tool leaves out. */
+const BUNDLE_WARNING = "Two schemas are referenced with the same name but different content.";
+
+/**
+ * The reference's output for a document file or URL, which may reference other files and URLs, with the bundling
+ * warnings it prints when writing to a file.
+ */
+export async function generateFileWithReference(
+  file: string | URL,
+  options: Readonly<Record<string, unknown>> = {},
+): Promise<FileReferenceResult> {
+  const errorOutput = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const warnings: string[] = [];
+  const warningOutput = vi.spyOn(console, "warn").mockImplementation((message: unknown) => {
+    const text = stripVTControlCharacters(String(message)).replace(/^ \u26A0 {2}/, "");
+    if (text.startsWith(BUNDLE_WARNING)) warnings.push(text);
+  });
+  reference.enumCache.clear();
+  try {
+    const source = typeof file === "string" ? pathToFileURL(file) : file;
+    const nodes = await reference.default(source, { ...options, silent: false });
+    return { ok: true, output: `${HEADER}${reference.astToString(nodes)}`, warnings };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    errorOutput.mockRestore();
+    warningOutput.mockRestore();
   }
 }

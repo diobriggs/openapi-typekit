@@ -22,7 +22,7 @@ import {
 } from "./context.ts";
 import { scanDiscriminators } from "./discriminators.ts";
 import { pathsEnum } from "./enums.ts";
-import { type ExampleOwner, jsdoc } from "./jsdoc.ts";
+import { jsdoc } from "./jsdoc.ts";
 import { propertyName } from "./literals.ts";
 import type { GenerateOptions } from "./options.ts";
 import {
@@ -36,28 +36,24 @@ import { transformSchema } from "./schema.ts";
 
 const ROOTS = ["paths", "webhooks", "components", "$defs"] as const;
 
-/** Component groups in output order, with how each is transformed and how Redocly treats its objects' examples. */
+/** Component groups in output order, with how each is transformed. */
 const COMPONENTS: readonly {
   readonly key: string;
-  readonly owner: ExampleOwner;
   readonly transform: (item: unknown, options: TransformOptions) => TypeNode;
 }[] = [
-  { key: "schemas", owner: "schema", transform: transformSchema },
+  { key: "schemas", transform: transformSchema },
   {
     key: "responses",
-    owner: "other",
     transform: (item, options) => transformResponse(objectOf(item, options), options),
   },
-  { key: "parameters", owner: "parameter", transform: (item, options) => transformParameterComponent(item, options) },
+  { key: "parameters", transform: (item, options) => transformParameterComponent(item, options) },
   {
     key: "requestBodies",
-    owner: "other",
     transform: (item, options) => transformRequestBody(objectOf(item, options), options),
   },
-  { key: "headers", owner: "header", transform: (item, options) => transformHeader(objectOf(item, options), options) },
+  { key: "headers", transform: (item, options) => transformHeader(objectOf(item, options), options) },
   {
     key: "pathItems",
-    owner: "other",
     transform: (item, options) => transformPathItem(objectOf(item, options), options),
   },
 ];
@@ -98,14 +94,12 @@ function transformComponents(components: JsonObject, ctx: Context): { type: Type
   // A null-prototype object keeps the key order of the plain object openapi-typescript collects aliases in.
   const aliases = Object.create(null) as Record<string, Statement>;
   const type = typeLiteral(
-    COMPONENTS.map(({ key, owner, transform }) => {
+    COMPONENTS.map(({ key, transform }) => {
       const items: Member[] = [];
       if (components[key]) {
         for (const [name, item] of entriesOf(components[key], options, `components.${key}`)) {
           const itemType = transform(item, { path: createRef(["components", key, name]), ctx });
-          items.push(
-            property(propertyName(name), itemType, { readonly: options.immutable, comment: jsdoc(item, owner, ctx) }),
-          );
+          items.push(property(propertyName(name), itemType, { readonly: options.immutable, comment: jsdoc(item) }));
           if (options.rootTypes && !(options.enum && key === "schemas" && isEnumSchema(item))) {
             addRootTypeAlias(aliases, key, name, options);
           }
