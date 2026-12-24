@@ -1,7 +1,7 @@
 import { access, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { assertUniqueNames, filterCases, privateCases, upstreamCases } from "./corpus.ts";
+import { assertUniqueNames, differsAsIntended, filterCases, privateCases, upstreamCases } from "./corpus.ts";
 import { parseCommand, UsageError, USAGE } from "./options.ts";
 import { formatResult, formatSummary } from "./report.ts";
 import { type CaseResult, runParity } from "./run-parity.ts";
@@ -50,7 +50,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const different = results.filter((result) => result.differences.length > 0);
   if (different.length === 0) return 0;
   console.log(`Full outputs of the differing cases: ${await writeOutputs(different)}`);
-  return 1;
+  return different.every((result) => differsAsIntended(result.parityCase, result.differences)) ? 0 : 1;
 }
 
 /** Writes both outputs of each differing case to a new directory outside the repository, so private documents never land in it. */

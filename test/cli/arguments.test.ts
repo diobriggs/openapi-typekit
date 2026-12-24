@@ -4,8 +4,9 @@ import { describe, expect, test } from "vitest";
 import { ArgumentError, BOOLEAN_FLAGS, parseArguments } from "../../src/cli/arguments.ts";
 
 /*
- * yargs-parser, with openapi-typescript 7.13.0's configuration, is the specification: for any command line, the
- * parser must find the same input, flag values and output path.
+ * yargs-parser, with openapi-typescript 7.13.0's configuration, is the specification, apart from the four behaviors
+ * the parser fixes (see src/cli/arguments.ts). For the comparison, yargs-parser also knows every flag's kebab-case
+ * name from the start, which is the first fix; the other three have their own tests below.
  */
 
 type YargsParser = (argv: string[], options: unknown) => Record<string, unknown> & { _: unknown[] };
@@ -13,10 +14,17 @@ type YargsParser = (argv: string[], options: unknown) => Record<string, unknown>
 const require = createRequire(path.resolve(import.meta.dirname, "../../reference/package.json"));
 const yargsParser = require("yargs-parser") as YargsParser;
 
-const UPSTREAM_CONFIGURATION = {
+const kebabCase = (name: string): string => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+const CONFIGURATION_WITH_KEBAB_NAMES = {
   boolean: BOOLEAN_FLAGS,
   string: ["output", "redocly"],
-  alias: { redocly: ["c"], exportType: ["t"], output: ["o"] },
+  alias: {
+    ...Object.fromEntries(BOOLEAN_FLAGS.map((flag) => [flag, [kebabCase(flag)]])),
+    redocly: ["c"],
+    exportType: ["t", "export-type"],
+    output: ["o"],
+  },
 };
 
 interface Reading {
@@ -24,11 +32,10 @@ interface Reading {
   readonly booleans: Record<string, boolean>;
   readonly output: unknown;
   readonly redocly: unknown;
-  readonly version: boolean;
 }
 
 function readWithYargs(argv: string[]): Reading {
-  const result = yargsParser(argv, UPSTREAM_CONFIGURATION);
+  const result = yargsParser(argv, CONFIGURATION_WITH_KEBAB_NAMES);
   const booleans: Record<string, boolean> = {};
   for (const flag of BOOLEAN_FLAGS) {
     const value = result[flag];
@@ -39,7 +46,6 @@ function readWithYargs(argv: string[]): Reading {
     booleans,
     output: result.output,
     redocly: result.redocly,
-    version: "version" in result,
   };
 }
 
@@ -50,18 +56,35 @@ function readWithParser(argv: string[]): Reading {
     booleans: Object.fromEntries(parsed.booleans),
     output: parsed.strings.get("output"),
     redocly: parsed.strings.get("redocly"),
-    version: parsed.version,
   };
 }
 
+/**
+ * The parser either reads the command line as yargs-parser does, or refuses it for a reason yargs-parser's reading
+ * confirms: a path given twice (which crashes openapi-typescript), an output flag yargs-parser leaves empty, or a
+ * `--flag=VALUE` whose VALUE isn't true or false.
+ */
 function expectSameAsYargs(argv: string[]): void {
   const expected = readWithYargs(argv);
-  if (Array.isArray(expected.output) || Array.isArray(expected.redocly)) {
-    // openapi-typescript crashes on a repeated path; the parser refuses it instead.
-    expect(() => parseArguments(argv), JSON.stringify(argv)).toThrow(ArgumentError);
+  let parsed: Reading;
+  try {
+    parsed = readWithParser(argv);
+  } catch (error) {
+    if (!(error instanceof ArgumentError)) throw error;
+    const invalidValue = /^--(\S+) takes true or false, not "(.*)"\.$/.exec(error.message);
+    if (invalidValue) {
+      const [, name = "", value = ""] = invalidValue;
+      expect(argv, error.message).toContain(`--${name}=${value}`);
+      expect(["true", "false"], error.message).not.toContain(value.toLowerCase());
+    } else if (error.message.includes("needs a file path")) {
+      // yargs-parser leaves the output empty, or collects it in a list when the flag also appears again.
+      expect(expected.output === "" || Array.isArray(expected.output), JSON.stringify(argv)).toBe(true);
+    } else {
+      expect(Array.isArray(expected.output) || Array.isArray(expected.redocly), error.message).toBe(true);
+    }
     return;
   }
-  expect(readWithParser(argv), JSON.stringify(argv)).toEqual(expected);
+  expect(parsed, JSON.stringify(argv)).toEqual(expected);
 }
 
 describe("parseArguments", () => {
@@ -69,7 +92,6 @@ describe("parseArguments", () => {
     [["spec.yaml"]],
     [["--immutable", "spec.yaml"]],
     [["--immutable=true"]],
-    [["--immutable=yes"]],
     [["--immutable", "false", "spec.yaml"]],
     [["--no-immutable"]],
     [["--export-type"]],
@@ -79,31 +101,60 @@ describe("parseArguments", () => {
     [["--properties-required-by-default=true", "spec.yaml"]],
     [["-o", "out.ts"]],
     [["-o=out.ts"]],
-    [["--output"]],
     [["--no-output"]],
-    [["--output", "--immutable"]],
-    [["--unknown", "spec.yaml"]],
-    [["--root-types", "spec.yaml"]],
-    [["--root-types", "--root-types", "spec.yaml"]],
     [["--rootTypes", "spec.yaml"]],
-    [["--no-root-types", "--root-types", "spec.yaml"]],
-    [["--unknown=5", "spec.yaml"]],
-    [["-x", "y", "spec.yaml"]],
-    [["-ti", "false"]],
     [["--", "--immutable"]],
-    [["--version"]],
-    [["--IMMUTABLE"]],
-    [["--no-immutable=true"]],
     [["-o", "a.ts", "-o", "b.ts"]],
   ])("reads %j as openapi-typescript does", (argv) => {
     expectSameAsYargs(argv);
+  });
+
+  test("reads a hyphenated flag before the input as a flag, not as taking the input", () => {
+    for (const argv of [
+      ["--root-types", "spec.yaml"],
+      ["--array-length", "spec.yaml"],
+    ]) {
+      expect(readWithParser(argv).positionals).toEqual(["spec.yaml"]);
+    }
+    expect(readWithParser(["--root-types", "spec.yaml"]).booleans).toEqual({ rootTypes: true });
+  });
+
+  test("ignores unknown flags without taking the next word", () => {
+    const parsed = parseArguments(["--silent", "spec.yaml", "-x", "-ti", "false", "--unknown=5"]);
+
+    expect(parsed.positionals).toEqual(["spec.yaml", "false"]);
+    expect(parsed.unknown).toEqual(["silent", "x", "i", "unknown"]);
+    expect(parsed.booleans).toEqual(new Map([["exportType", true]]));
+    const withVersion = parseArguments(["--version", "spec.yaml"]);
+    expect([withVersion.version, withVersion.positionals]).toEqual([true, ["spec.yaml"]]);
+  });
+
+  test("takes true or false in any case, and refuses any other value", () => {
+    expect(readWithParser(["--immutable=TRUE"]).booleans).toEqual({ immutable: true });
+    expect(readWithParser(["--immutable=False"]).booleans).toEqual({ immutable: false });
+    expect(readWithParser(["--immutable", "TRUE", "spec.yaml"])).toMatchObject({
+      booleans: { immutable: true },
+      positionals: ["spec.yaml"],
+    });
+    for (const value of ["1", "0", "yes", ""]) {
+      expect(() => parseArguments([`--immutable=${value}`])).toThrow(
+        `--immutable takes true or false, not "${value}".`,
+      );
+    }
+  });
+
+  test("refuses an output flag without a path, and allows --redocly without one", () => {
+    for (const argv of [["-o"], ["--output"], ["--output", "--immutable"], ["--output="], ["-o="]]) {
+      expect(() => parseArguments(argv), JSON.stringify(argv)).toThrow("needs a file path");
+    }
+    expect(readWithParser(["--redocly"]).redocly).toBe("");
   });
 
   test("refuses short options with a value attached without =", () => {
     expect(() => parseArguments(["-oout.ts"])).toThrow(ArgumentError);
   });
 
-  test("reads random command lines as openapi-typescript does", () => {
+  test("reads random command lines as openapi-typescript does, apart from the fixes", () => {
     const words = [
       "spec.yaml",
       "other.yaml",
@@ -120,13 +171,9 @@ describe("parseArguments", () => {
       "--immutable=yes",
       "--immutable=",
       "--no-immutable",
-      "--no-immutable=true",
-      "--IMMUTABLE",
       "--export-type",
       "--exportType",
-      "--Export-Type",
       "-t",
-      "-ti",
       "-o",
       "-o=x.ts",
       "--output",
@@ -134,27 +181,23 @@ describe("parseArguments", () => {
       "--no-output",
       "-c",
       "--redocly",
-      "--unknown",
-      "--unknown=1",
-      "--no-unknown",
-      "-x",
       "--default-non-nullable",
       "--default-non-nullable=false",
       "--properties-required-by-default",
       "--root-types",
       "--rootTypes",
       "--array-length",
+      "--array-length=true",
       "--no-array-length",
       "--check",
       "--help",
-      "--version",
     ];
     let seed = 0x5eed;
     const random = (): number => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed / 2147483648;
     };
-    for (let round = 0; round < 5000; round += 1) {
+    for (let round = 0; round < 10_000; round += 1) {
       const argv = Array.from(
         { length: Math.floor(random() * 7) },
         () => words[Math.floor(random() * words.length)] ?? "",

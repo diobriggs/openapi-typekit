@@ -89,3 +89,31 @@ describe("formatSummary", () => {
     expect(formatSummary([result([])])).toBe("1 case: 1 identical, 0 different.");
   });
 });
+
+describe("intended differences", () => {
+  const intendedCase = { name: "spec-array-length", args: [], cwd: "/", intendedDifference: "a fixed upstream bug" };
+  const outputDifference: Difference = { kind: "output", line: 3, reference: "a\n", candidate: "b\n" };
+
+  test("shows a case that differs only in output, as its case allows, with the reason", () => {
+    const text = formatResult({ ...result([outputDifference]), parityCase: intendedCase });
+
+    expect(text.split("\n").slice(0, 3)).toEqual([
+      "≈ spec-array-length  (reference 1.3 s, candidate 0.3 s)",
+      "    intended: a fixed upstream bug",
+      "    output differs at line 3:",
+    ]);
+  });
+
+  test("still counts a different exit code as a difference", () => {
+    const failing = { ...result([{ kind: "exit-code", reference: 0, candidate: 1 }]), parityCase: intendedCase };
+
+    expect(formatResult(failing)).toMatch(/^✗ /);
+    expect(formatSummary([failing])).toBe("1 case: 0 identical, 1 different.");
+  });
+
+  test("counts intended differences on their own", () => {
+    expect(formatSummary([result([]), { ...result([outputDifference]), parityCase: intendedCase }])).toBe(
+      "2 cases: 1 identical, 1 different as intended, 0 different.",
+    );
+  });
+});

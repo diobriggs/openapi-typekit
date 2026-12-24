@@ -1,4 +1,5 @@
 import type { Difference } from "./compare.ts";
+import { differsAsIntended } from "./corpus.ts";
 import type { CaseResult } from "./run-parity.ts";
 import type { CliRun } from "./run-cli.ts";
 
@@ -9,8 +10,10 @@ const MAX_STDERR_LINES = 10;
 export function formatResult({ parityCase, reference, candidate, differences }: CaseResult): string {
   const heading = `${parityCase.name}  (reference ${seconds(reference.durationMs)}, candidate ${seconds(candidate.durationMs)})`;
   if (differences.length === 0) return `✓ ${heading}`;
+  const intended = differsAsIntended(parityCase, differences);
   return [
-    `✗ ${heading}`,
+    intended ? `≈ ${heading}` : `✗ ${heading}`,
+    ...(intended ? [`    intended: ${parityCase.intendedDifference ?? ""}`] : []),
     ...differences.flatMap(describeDifference),
     ...stderrOfFailedRun("reference", reference),
     ...stderrOfFailedRun("candidate", candidate),
@@ -18,9 +21,13 @@ export function formatResult({ parityCase, reference, candidate, differences }: 
 }
 
 export function formatSummary(results: readonly CaseResult[]): string {
-  const different = results.filter((result) => result.differences.length > 0).length;
+  const differing = results.filter((result) => result.differences.length > 0);
+  const intended = differing.filter((result) => differsAsIntended(result.parityCase, result.differences)).length;
   const total = results.length;
-  return `${String(total)} ${total === 1 ? "case" : "cases"}: ${String(total - different)} identical, ${String(different)} different.`;
+  const counts = [`${String(total - differing.length)} identical`];
+  if (intended > 0) counts.push(`${String(intended)} different as intended`);
+  counts.push(`${String(differing.length - intended)} different`);
+  return `${String(total)} ${total === 1 ? "case" : "cases"}: ${counts.join(", ")}.`;
 }
 
 function describeDifference(difference: Difference): string[] {

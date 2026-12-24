@@ -5,7 +5,21 @@ import type { Invocation } from "./run-cli.ts";
 export interface ParityCase extends Invocation {
   /** Unique name, used to filter cases and to name result files. */
   readonly name: string;
+  /** Why the output may differ from the reference on purpose: an openapi-typescript bug this tool fixes. */
+  readonly intendedDifference?: string;
 }
+
+/** Whether a result differs only as its case says it may: in output, for the stated reason, with the same exit code. */
+export function differsAsIntended(parityCase: ParityCase, differences: readonly { readonly kind: string }[]): boolean {
+  return (
+    parityCase.intendedDifference !== undefined &&
+    differences.length > 0 &&
+    differences.every((difference) => difference.kind === "output")
+  );
+}
+
+const ARRAY_LENGTH_FIX =
+  "openapi-typescript writes the wrong tuple lengths for minItems/maxItems ranges, fixed here (see docs/design.md)";
 
 const GITHUB_API = "./examples/github-api.yaml";
 
@@ -77,6 +91,7 @@ function withEachOption(parityCase: ParityCase): ParityCase[] {
     ...parityCase,
     name: `${parityCase.name}-${flags.map((flag) => flag.replace(/^--/, "").replace("=", "-")).join("-")}`,
     args: [...parityCase.args, ...flags],
+    ...(flags.includes("--array-length") ? { intendedDifference: ARRAY_LENGTH_FIX } : {}),
   }));
 }
 

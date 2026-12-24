@@ -24,7 +24,7 @@ What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`),
 
 ## Goals
 
-1. **CLI drop-in for openapi-typescript 7.13.0.** Same inputs (file path, URL, stdin, `redocly.yaml` `apis` with the `x-openapi-ts` key), same flags and `--check` behavior, and, for every document openapi-typescript generates, the same exit code and the same output apart from the header naming this tool, across every flag combination upstream's examples and tests cover.
+1. **CLI drop-in for openapi-typescript 7.13.0.** Same inputs (file path, URL, stdin, `redocly.yaml` `apis` with the `x-openapi-ts` key), same flags and `--check` behavior, and, for every document openapi-typescript generates, the same exit code and the same output apart from the header naming this tool and the upstream bugs it fixes (see "Known upstream bugs"), across every flag combination upstream's examples and tests cover.
 2. **No TypeScript compiler at runtime.** The output is written as text by the project's own printer, which reproduces the formatting TypeScript's printer gives today. It works the same whether the consumer is on TypeScript 5, 6 or 7.
 3. **No Redocly, and almost no dependencies.** None of Redocly's packages are installed and none of its code runs. The one runtime dependency is js-yaml, the parser Redocly uses, configured with Redocly's exact schema (JSON schema plus merge keys and the binary, omap, pairs and set tags, no timestamps), so every document parses exactly as it does today; it brings argparse, which only its own command line uses. A different YAML parser would have been zero-dependency but parses edge cases differently. JSON, `$ref` resolution, bundling, remote fetches (Node's built-in `fetch`), argument parsing (`node:util` `parseArgs`) and colors are written in the project or come from Node itself.
 4. **Faster and lighter than the original** on the same specs, measured in CI against openapi-typescript 7.13.0 on every release (time and peak memory).
@@ -41,7 +41,7 @@ What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`),
 ## Anti-goals
 
 - Becoming the supply-chain risk that ended the original: a deep dependency tree, install scripts, or releases built on a laptop.
-- Output drift. A team that switches sees one changed line in each generated file, the tool name in the header, and nothing else. Any other change to default output is a major release.
+- Output drift. A team that switches sees one changed line in each generated file, the tool name in the header, and nothing else unless its document hits an upstream bug this tool fixes. Any other change to default output is a major release.
 - A one-person bus factor on publishing. Publishing runs from CI, not from a person's machine, and the release process is written down.
 
 ## Approaches considered
@@ -107,9 +107,17 @@ The README carries a migration guide for hook users with the common recipes (dat
 
 ### Known upstream bugs
 
-Two `--check` bugs are fixed, not copied, and listed in a "Differences from openapi-typescript" page. With several `apis` in `redocly.yaml`, upstream exits as soon as the first finishes, so it can pass while others are stale. Without `-o`, upstream ignores `--check` and exits 0; this tool stops with an error asking for the output file. Output bugs, by contrast, are kept until a major release, under the empty-diff rule: for example, with `--array-length` and a range such as `minItems: 1, maxItems: 3`, upstream writes tuples of length 0 to 2, and so does this tool.
+Upstream bugs are fixed, not copied, when the fix only changes a command or an output that upstream gets wrong. A team whose commands and documents work today sees no change beyond the header, so switching stays easy for nearly everyone (the author's rule, 2026-12-24). Each fix is listed in a "Differences from openapi-typescript" page and has its own tests; the parity harness reports a case that differs because of one as an intended difference, with its reason. The fixes so far:
 
-The command line is read exactly as upstream reads it with yargs-parser, quirks included, since teams' scripts depend on it: `--flag=VALUE` is true only for `true`, an unknown flag takes the next word as its value, and a hyphenated flag that has no short alias (such as `--root-types`) takes the next word as its value the first time it appears, so `--root-types spec.yaml` reads the document from standard input. Unknown flags are ignored as upstream ignores them, with a warning on standard error. The same page lists the lint checks the tool does not run (see "Checks") and the `redocly.yaml` settings it ignores or refuses.
+- `--check` with several `apis` in `redocly.yaml`: upstream exits as soon as the first finishes, so it can pass while others are stale.
+- `--check` without `-o`: upstream ignores it and exits 0. This tool stops with an error asking for the output file.
+- A hyphenated flag without a short alias (such as `--root-types`) takes the next word as its value the first time it appears, so `--root-types spec.yaml` reads the document from standard input. Here every flag name is known from the start.
+- An unknown flag takes the next word as its value, so `--silent spec.yaml` loses the input too. Here unknown flags take no value; they are ignored with a warning on standard error.
+- `--flag=VALUE` is true only for exactly `true`, so `--immutable=1` and `--immutable=TRUE` mean false. Here a flag takes `true` or `false` in any case, and anything else is an error.
+- `--output` without a path writes to standard output. Here it is an error.
+- With `--array-length`, a range such as `minItems: 1, maxItems: 3` gives tuples of length 0 to 2 instead of 1 to 3 (upstream's own size estimate counts 1 to 3); a range whose maximum is below its minimum gives `never` only when the maximum is above 0; and a `maxItems` that isn't a number gives `never` instead of being ignored. Ranges starting at 0 came out right and still do.
+
+Everything else about the command line is read exactly as upstream reads it with yargs-parser: flag names in kebab-case or camelCase, `--flag true`, `--no-flag`, the short aliases, and the rest.
 
 ### Testing
 

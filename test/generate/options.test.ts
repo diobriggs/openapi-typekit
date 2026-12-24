@@ -72,7 +72,6 @@ const DOCUMENT: Json = {
           named: { type: "string", enum: ["x", "y"], "x-enum-varnames": ["Ex", "Why"] },
           tags: { type: "array", items: { type: "string", enum: ["a", "b"] } },
           pair: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
-          some: { type: "array", items: { type: "number" }, minItems: 1, maxItems: 3 },
           many: { type: "array", items: { type: "number" }, minItems: 2 },
           nested: { type: "array", items: { type: "array", items: { type: "string" } } },
           meta: { type: "object", additionalProperties: { type: "string", enum: ["on", "off"] } },
@@ -135,10 +134,12 @@ describe("options", () => {
     const random = seededRandom(0x0b75);
     let compared = 0;
     for (let round = 0; round < 1000; round += 1) {
-      const document = randomDocument(random, round);
       const options = Object.fromEntries(
         BOOLEAN_OPTIONS.filter(() => random() < 0.25).map((name) => [name, name !== "defaultNonNullable"]),
       );
+      const generated = randomDocument(random, round);
+      // Length ranges are an intended difference with arrayLength, tested on their own below.
+      const document = options.arrayLength ? withoutLengthRanges(generated) : generated;
       const expected = await generateWithReference(document, options);
       if (!expected.ok) continue;
       compared += 1;
@@ -147,5 +148,64 @@ describe("options", () => {
       );
     }
     expect(compared).toBeGreaterThanOrEqual(950);
+  });
+});
+
+/** A copy without `maxItems` wherever it differs from `minItems`, so arrayLength writes no length ranges. */
+function withoutLengthRanges(value: Json): Json {
+  if (Array.isArray(value)) return value.map(withoutLengthRanges);
+  if (value === null || typeof value !== "object") return value;
+  const copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutLengthRanges(item)]));
+  if ("maxItems" in copy && copy.maxItems !== copy.minItems) delete copy.maxItems;
+  return copy;
+}
+
+describe("arrayLength, where openapi-typescript's bugs are fixed", () => {
+  const document: Json = {
+    openapi: "3.1.0",
+    info: { title: "Test", version: "1.0.0" },
+    paths: {},
+    components: {
+      schemas: {
+        Range: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
+        Impossible: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 0 },
+        TextMaximum: { type: "array", items: { type: "string" }, minItems: 1, maxItems: "5" },
+      },
+    },
+  };
+
+  test("writes one tuple per length from minItems to maxItems", () => {
+    expect(generate(structuredClone(document), { arrayLength: true })).toContain(
+      [
+        "        Range: [",
+        "            string",
+        "        ] | [",
+        "            string,",
+        "            string",
+        "        ] | [",
+        "            string,",
+        "            string,",
+        "            string",
+        "        ];",
+      ].join("\n"),
+    );
+  });
+
+  test("writes never for a maximum below the minimum, and ignores a maximum that isn't a number", () => {
+    const output = generate(structuredClone(document), { arrayLength: true });
+
+    expect(output).toContain("        Impossible: never;");
+    expect(output).toContain(
+      ["        TextMaximum: [", "            string,", "            ...string[]", "        ];"].join("\n"),
+    );
+  });
+
+  test("differs from openapi-typescript, which writes lengths 0 to maxItems - minItems", async () => {
+    const expected = await generateWithReference(document, { arrayLength: true });
+
+    expect(expected.ok && expected.output).toContain(
+      "        Range: [\n        ] | [\n            string\n        ] | [",
+    );
+    expect(expected.ok && expected.output).toContain("        TextMaximum: never;");
   });
 });

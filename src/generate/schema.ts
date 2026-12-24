@@ -323,30 +323,36 @@ function arrayType(schema: JsonObject, options: TransformOptions): TypeNode {
   return ctx.options.immutable ? readonlyType(finalType) : finalType;
 }
 
+/** A length limit: a number of at least 0, or `undefined` when the schema gives none or an invalid one. */
+function lengthLimit(value: unknown): number | undefined {
+  return typeof value === "number" && value >= 0 ? value : undefined;
+}
+
 /**
- * Tuples for `minItems` and `maxItems` (`arrayLength`), or `undefined` when they don't apply. For a range, openapi-
- * typescript builds tuples of length 0 to `maxItems - minItems` rather than `minItems` to `maxItems`; that output is
- * kept as it is.
+ * Tuples for `minItems` and `maxItems` (`arrayLength`), or `undefined` when they don't apply: one tuple per allowed
+ * length, a rest element when there is no maximum, and `never` when the maximum is below the minimum.
+ *
+ * Three openapi-typescript bugs are fixed here rather than copied (see "Differences from openapi-typescript"): for a
+ * range it writes tuples of length 0 to `maxItems - minItems` instead of `minItems` to `maxItems`; an impossible range
+ * gives `never` only when `maxItems` is above 0; and a `maxItems` that isn't a number gives `never` instead of being
+ * ignored. Its size estimate already counts the lengths `minItems` to `maxItems`, which is what this builds.
  */
 function lengthTuples(schema: JsonObject, itemType: TypeNode): TypeNode | undefined {
-  const { minItems, maxItems } = schema;
-  const min = typeof minItems === "number" && minItems >= 0 ? minItems : 0;
-  const max = typeof maxItems === "number" && maxItems >= 0 && min <= maxItems ? maxItems : undefined;
+  const min = lengthLimit(schema.minItems) ?? 0;
+  const max = lengthLimit(schema.maxItems);
+  if (min === 0 && max === undefined) return undefined;
+  if (max !== undefined && max < min) return NEVER;
   const estimatedSize = max === undefined ? min : (max * (max + 1) - min * (min - 1)) / 2;
-  if ((min === 0 && max === undefined) || estimatedSize >= MAX_TUPLE_CODE_SIZE) return undefined;
-  // Counted with the same loops as openapi-typescript, so fractional lengths come out the same.
-  const repeat = (from: number, to: number): TypeNode[] => {
+  if (estimatedSize >= MAX_TUPLE_CODE_SIZE) return undefined;
+  const repeat = (count: number): TypeNode[] => {
     const elements: TypeNode[] = [];
-    for (let index = from; index < to; index += 1) elements.push(itemType);
+    for (let index = 0; index < count; index += 1) elements.push(itemType);
     return elements;
   };
-  if (min === max) return union([tuple(repeat(0, min))]);
-  if (Number(maxItems) > 0) {
-    const tuples: TypeNode[] = [];
-    for (let length = 0; length <= (max ?? 0) - min; length += 1) tuples.push(tuple(repeat(min, length + min)));
-    return union(tuples);
-  }
-  return tuple([...repeat(0, min), rest(arrayOf(itemType))]);
+  if (max === undefined) return tuple([...repeat(min), rest(arrayOf(itemType))]);
+  const tuples: TypeNode[] = [];
+  for (let length = min; length <= max; length += 1) tuples.push(tuple(repeat(length)));
+  return union(tuples);
 }
 
 const ONE_OF_COVERED_TYPES = new Set<unknown>(["boolean", "string", "number", "integer", "null"]);

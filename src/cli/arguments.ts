@@ -1,7 +1,17 @@
 /*
- * The command line, read exactly as openapi-typescript 7.13.0 reads it with yargs-parser and its configuration: the
- * same flag names in kebab-case or camelCase, `--flag`, `--flag=true`, `--flag false` and `--no-flag`, the short
- * aliases, and unknown flags that take the next word as their value. A test compares this parser with yargs-parser.
+ * The command line, read as openapi-typescript 7.13.0 reads it with yargs-parser and its configuration: the same flag
+ * names in kebab-case or camelCase, `--flag`, `--flag true`, `--flag=false` and `--no-flag`, and the short aliases.
+ * A test compares this parser with yargs-parser.
+ *
+ * Four of yargs-parser's behaviors are fixed rather than copied, because each silently misreads a command:
+ * - A hyphenated flag without a short alias, such as `--root-types`, takes the next word as its value the first time
+ *   it appears, so `--root-types spec.yaml` reads the document from standard input. Here every flag name is known
+ *   from the start.
+ * - An unknown flag takes the next word as its value, so `--silent spec.yaml` also loses the input. Here unknown flags
+ *   take no value; they are reported and ignored.
+ * - `--flag=VALUE` is true only for exactly `true`, so `--immutable=1` and `--immutable=TRUE` mean false. Here a flag
+ *   takes `true` or `false` in any case, and anything else is an error.
+ * - `--output` without a path writes to standard output. Here it is an error.
  */
 
 export const BOOLEAN_FLAGS = [
@@ -45,15 +55,15 @@ export interface ParsedArguments {
   readonly positionals: readonly string[];
   /** Boolean flags that were given, with their values. A flag not given is absent. */
   readonly booleans: ReadonlyMap<BooleanFlag, boolean>;
-  /** String flags that were given: `false` after `--no-flag`, `""` without a value. */
+  /** String flags that were given: `false` after `--no-flag`, `""` for `--redocly` without a path. */
   readonly strings: ReadonlyMap<StringFlag, string | false>;
   /** Whether `--version` was given, which openapi-typescript checks as an unknown flag's presence. */
   readonly version: boolean;
-  /** Flags this tool doesn't know, which openapi-typescript ignores. */
+  /** Flags this tool doesn't know, which are ignored. */
   readonly unknown: readonly string[];
 }
 
-/** A command line that openapi-typescript can't handle either (it crashes on these). */
+/** A command line that can't be read: a misspelled value, a missing path, or a flag given twice. */
 export class ArgumentError extends Error {
   override readonly name = "ArgumentError";
 }
@@ -101,52 +111,55 @@ function isValue(word: string | undefined, short: boolean): word is string {
   return short ? !/^(-|--)[^-]/.test(word) : !word.startsWith("-");
 }
 
+/** `true` or `false` in any case, or `undefined` for anything else. */
+function booleanWord(word: string | undefined): boolean | undefined {
+  const lower = word?.toLowerCase();
+  return lower === "true" ? true : lower === "false" ? false : undefined;
+}
+
 export function parseArguments(argv: readonly string[]): ParsedArguments {
   const positionals: string[] = [];
   const booleans = new Map<BooleanFlag, boolean>();
   const strings = new Map<StringFlag, string | false>();
   const unknown: string[] = [];
   let version = false;
-  /**
-   * Hyphenated names yargs-parser knows as aliases of a declared flag: those of flags with a short alias from the start,
-   * and any other once it has been used.
-   */
-  const registered = new Set(["export-type"]);
 
   const setString = (flag: StringFlag, value: string | false): void => {
     if (strings.has(flag)) throw new ArgumentError(`--${flag} was given more than once.`);
     strings.set(flag, value);
   };
-  /** Sets a known flag from an explicit value, or reads its value from the next word. Returns words consumed. */
-  const setFlag = (flag: string, explicit: string | undefined, next: string | undefined, short: boolean): number => {
+  /** Sets a known flag from an explicit value or from the next word. Returns the number of words consumed. */
+  const setFlag = (
+    flag: string,
+    written: string,
+    explicit: string | undefined,
+    next: string | undefined,
+    short: boolean,
+  ): number => {
     if (BOOLEAN_SET.has(flag)) {
       if (explicit !== undefined) {
-        booleans.set(flag as BooleanFlag, explicit === "true");
+        const value = booleanWord(explicit);
+        if (value === undefined) throw new ArgumentError(`${written} takes true or false, not "${explicit}".`);
+        booleans.set(flag as BooleanFlag, value);
         return 0;
       }
-      if (next === "true" || next === "false") {
-        booleans.set(flag as BooleanFlag, next === "true");
-        return 1;
-      }
-      booleans.set(flag as BooleanFlag, true);
-      return 0;
+      const value = booleanWord(next);
+      booleans.set(flag as BooleanFlag, value ?? true);
+      return value === undefined ? 0 : 1;
     }
-    if (explicit !== undefined) {
-      setString(flag as StringFlag, explicit);
-      return 0;
+    let consumed = 0;
+    let value = explicit;
+    if (value === undefined && isValue(next, short)) {
+      value = next;
+      consumed = 1;
     }
-    if (isValue(next, short)) {
-      setString(flag as StringFlag, next);
-      return 1;
-    }
-    setString(flag as StringFlag, "");
-    return 0;
+    if (flag === "output" && !value) throw new ArgumentError(`${written} needs a file path.`);
+    setString(flag as StringFlag, value ?? "");
+    return consumed;
   };
-  /** Records an unknown flag; without an explicit value it takes the next word, as yargs-parser does. */
-  const setUnknown = (name: string, explicit: string | undefined, next: string | undefined, short: boolean): number => {
+  const setUnknown = (name: string): void => {
     if (name === "version") version = true;
     else unknown.push(name);
-    return explicit === undefined && isValue(next, short) ? 1 : 0;
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -161,32 +174,15 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
       const name = equals === -1 ? word.slice(2) : word.slice(2, equals);
       const explicit = equals === -1 ? undefined : word.slice(equals + 1);
       if (explicit === undefined && name.startsWith("no-") && name.length > 3) {
-        const negated = name.slice(3);
-        const flag = knownFlag(negated);
-        registered.add(negated);
-        if (flag === undefined) unknown.push(negated);
-        else if (BOOLEAN_SET.has(flag)) booleans.set(flag as BooleanFlag, false);
-        else setString(flag as StringFlag, false);
+        const negated = knownFlag(name.slice(3));
+        if (negated === undefined) setUnknown(name.slice(3));
+        else if (BOOLEAN_SET.has(negated)) booleans.set(negated as BooleanFlag, false);
+        else setString(negated as StringFlag, false);
         continue;
       }
       const flag = knownFlag(name);
-      if (
-        flag !== undefined &&
-        BOOLEAN_SET.has(flag) &&
-        explicit === undefined &&
-        name.includes("-") &&
-        !registered.has(name)
-      ) {
-        // yargs-parser doesn't yet know this hyphenated name as a boolean, so it takes the next word as the value
-        // ("--root-types spec.yaml" reads "spec.yaml" as false). Once used, the name is known for the rest of the line.
-        const takesNext = isValue(next, false);
-        booleans.set(flag as BooleanFlag, takesNext ? next === "true" : true);
-        registered.add(name);
-        index += takesNext ? 1 : 0;
-        continue;
-      }
-      if (name.includes("-")) registered.add(name);
-      index += flag === undefined ? setUnknown(name, explicit, next, false) : setFlag(flag, explicit, next, false);
+      if (flag === undefined) setUnknown(name);
+      else index += setFlag(flag, `--${name}`, explicit, next, false);
       continue;
     }
     if (word.length > 1 && word.startsWith("-") && !NEGATIVE_NUMBER.test(word)) {
@@ -206,8 +202,14 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
 function parseShortGroup(
   word: string,
   next: string | undefined,
-  setFlag: (flag: string, explicit: string | undefined, next: string | undefined, short: boolean) => number,
-  setUnknown: (name: string, explicit: string | undefined, next: string | undefined, short: boolean) => number,
+  setFlag: (
+    flag: string,
+    written: string,
+    explicit: string | undefined,
+    next: string | undefined,
+    short: boolean,
+  ) => number,
+  setUnknown: (name: string) => void,
 ): number {
   const equals = word.indexOf("=");
   const letters = equals === -1 ? word.slice(1) : word.slice(1, equals);
@@ -221,10 +223,8 @@ function parseShortGroup(
     if (!/[A-Za-z]/.test(letter) || (!isLast && flag !== undefined && STRING_SET.has(flag))) {
       throw new ArgumentError(`Can't read the short options in "${word}". Give each its own word, as in "-o out.ts".`);
     }
-    consumed =
-      flag === undefined
-        ? setUnknown(letter, isLast ? explicit : "", isLast ? next : undefined, true)
-        : setFlag(flag, isLast ? explicit : undefined, isLast ? next : undefined, true);
+    if (flag === undefined) setUnknown(letter);
+    else consumed = setFlag(flag, `-${letter}`, isLast ? explicit : undefined, isLast ? next : undefined, true);
   }
   return consumed;
 }
