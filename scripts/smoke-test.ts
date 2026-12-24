@@ -6,7 +6,8 @@ import path from "node:path";
 /*
  * Installs the package as users get it, from a packed tarball into an empty project, and checks what they use: the
  * command, `import`, `require()` (Node's require(esm), with no warning) and the TypeScript types under `nodenext` and
- * `bundler` resolution. Pass a tarball to check that one (the release does), or none to pack the working tree.
+ * `bundler` resolution. Pass a tarball to check that one (the release does), or none to build and pack the working
+ * tree. The build is explicit because the project's .npmrc sets ignore-scripts, which also skips `prepack`.
  *
  *   npm run smoke [-- package.tgz]
  */
@@ -20,6 +21,10 @@ const typeRoots = path.join(repository, "node_modules", "@types");
 // without a shell.
 const npmEntry = process.env.npm_execpath;
 if (npmEntry === undefined) throw new Error("Run the smoke test through npm: npm run smoke");
+
+// The processes it starts get the environment without the npm_* variables `npm run` sets for its script, so they behave
+// as they would in a fresh project.
+const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
 
 const SPEC = `openapi: 3.1.0
 info: { title: Smoke, version: "1" }
@@ -57,7 +62,7 @@ const { default: openapiTS, astToString, COMMENT_HEADER } = require("openapi-typ
 
 /** Runs Node with the arguments, and returns standard output; fails on an exit code or any standard error output. */
 function node(args: readonly string[], cwd: string): string {
-  const result = spawnSync(process.execPath, args, { cwd, encoding: "utf8" });
+  const result = spawnSync(process.execPath, args, { cwd, encoding: "utf8", env: environment });
   if (result.status !== 0 || result.stderr !== "") {
     throw new Error(`node ${args.join(" ")} failed (exit ${String(result.status)}):\n${result.stdout}${result.stderr}`);
   }
@@ -65,7 +70,7 @@ function node(args: readonly string[], cwd: string): string {
 }
 
 function npm(args: readonly string[], cwd: string): string {
-  const result = spawnSync(process.execPath, [npmEntry ?? "", ...args], { cwd, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [npmEntry ?? "", ...args], { cwd, encoding: "utf8", env: environment });
   if (result.status !== 0) {
     throw new Error(`npm ${args.join(" ")} failed (exit ${String(result.status)}):\n${result.stdout}${result.stderr}`);
   }
@@ -79,10 +84,13 @@ function check(condition: boolean, message: string): void {
 
 const project = mkdtempSync(path.join(os.tmpdir(), "typekit-smoke-"));
 try {
-  const tarball =
-    process.argv[2] === undefined
-      ? path.join(project, npm(["pack", "--silent", "--pack-destination", project], repository).trim())
-      : path.resolve(process.argv[2]);
+  let tarball: string;
+  if (process.argv[2] === undefined) {
+    npm(["run", "build", "--silent"], repository);
+    tarball = path.join(project, npm(["pack", "--silent", "--pack-destination", project], repository).trim());
+  } else {
+    tarball = path.resolve(process.argv[2]);
+  }
   writeFileSync(path.join(project, "package.json"), JSON.stringify({ name: "smoke", private: true, type: "module" }));
   writeFileSync(path.join(project, "spec.yaml"), SPEC);
   writeFileSync(path.join(project, "imported.mjs"), ESM);

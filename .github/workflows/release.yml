@@ -40,6 +40,8 @@ jobs:
       - run: npm run reference:install
       - run: npm run validate
       - run: npm run parity
+      # The build is explicit: the project's .npmrc sets ignore-scripts, which also skips prepack.
+      - run: npm run build
       - name: Pack
         id: pack
         run: echo "tarball=$(npm pack --silent)" >> "$GITHUB_OUTPUT"
