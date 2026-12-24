@@ -3,10 +3,10 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ArgumentError, type BooleanFlag, parseArguments } from "./cli/arguments.ts";
-import { ConfigError, findConfigFile, readConfig, type RedoclyConfig } from "./config/redocly.ts";
+import { type ApiConfig, ConfigError, findConfigFile, readConfig, type RedoclyConfig } from "./config/redocly.ts";
 import { DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
 import { parseJson, parseYaml } from "./document/parse.ts";
-import { generateDocument } from "./generate.ts";
+import { generateTypes, HEADER } from "./generate.ts";
 import { DocumentError } from "./generate/context.ts";
 import { type GenerateOptions, OPTION_NAMES } from "./generate/options.ts";
 
@@ -140,8 +140,8 @@ async function writeOrCheck(types: string, file: URL, check: boolean): Promise<b
 }
 
 type ApiResult =
-  | { readonly api: RedoclyConfig["apis"][number]; readonly types: string; readonly warnings: readonly string[] }
-  | { readonly api: RedoclyConfig["apis"][number]; readonly error: unknown };
+  | { readonly api: ApiConfig; readonly types: string; readonly warnings: readonly string[] }
+  | { readonly api: ApiConfig; readonly error: unknown };
 
 /**
  * Generates every API in `redocly.yaml`, as openapi-typescript does, in parallel. Unlike openapi-typescript, which
@@ -161,7 +161,8 @@ async function generateApis(
         const loader = new DocumentLoader(config.headers);
         const warnings: string[] = [];
         const root = await loadFromLocation(new URL(api.root, base), loader);
-        const types = await generateDocument(root, loader, options, (warning) => warnings.push(warning));
+        const onWarning = (warning: string) => warnings.push(warning);
+        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning })}`;
         return { api, types, warnings };
       } catch (error) {
         return { api, error };
@@ -243,7 +244,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const loader = new DocumentLoader(config?.headers);
   const root = input === undefined ? await loadFromStdin(loader) : await loadFromLocation(new URL(input, cwd), loader);
   // Like openapi-typescript, it prints warnings only when the types go to a file.
-  const result = await generateDocument(root, loader, options, output ? warn : undefined);
+  const result = `${HEADER}${await generateTypes(root, loader, { options, onWarning: output ? warn : undefined })}`;
   if (!output) {
     process.stdout.write(result);
     return 0;

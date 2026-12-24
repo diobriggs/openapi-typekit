@@ -96,8 +96,8 @@ function printMember(writer: Writer, member: Member): void {
     writer.write(";");
     return;
   }
-  if (member.comment !== undefined) {
-    writer.writeBlockComment(member.comment);
+  for (const comment of member.comments) {
+    writer.writeBlockComment(comment);
     writer.writeLine();
   }
   writer.write(`${member.readonly ? "readonly " : ""}${propertyNameText(member.name)}${member.optional ? "?" : ""}: `);
@@ -115,7 +115,67 @@ function propertyNameText(name: PropertyName): string {
   }
 }
 
+const NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/;
+const NUMBER_LITERAL = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
+const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}", "<": ">" };
+
+/**
+ * Whether hook-written text is one primary type, which no neighboring operator can change: a name with optional type
+ * arguments, a literal, a template literal, or a bracketed type, followed by any indexes such as `[]` or `["a"]`.
+ */
+function isPrimaryType(text: string): boolean {
+  const first = text.charAt(0);
+  const name = NAME.exec(text)?.[0];
+  const number = NUMBER_LITERAL.exec(text)?.[0];
+  let index: number;
+  if (name !== undefined) index = text.charAt(name.length) === "<" ? groupEnd(text, name.length) : name.length;
+  else if (number !== undefined) index = number.length;
+  else if (first === '"' || first === "'" || first === "`") index = quotedEnd(text, 0);
+  else if (first === "(" || first === "[" || first === "{") index = groupEnd(text, 0);
+  else return false;
+  while (index !== -1 && text.charAt(index) === "[") index = groupEnd(text, index);
+  return index === text.length;
+}
+
+/**
+ * The index just past the bracket closing the group that opens at `start`, or -1 when it isn't closed. Nested groups,
+ * strings and template literals are skipped, and so is the `>` of an arrow.
+ */
+function groupEnd(text: string, start: number): number {
+  const closer = CLOSERS[text.charAt(start)];
+  for (let index = start + 1; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === closer) return index + 1;
+    let end = index + 1;
+    if (character === "=" && text.charAt(index + 1) === ">") end = index + 2;
+    else if (character in CLOSERS) end = groupEnd(text, index);
+    else if (character === '"' || character === "'" || character === "`") end = quotedEnd(text, index);
+    else if (character === ")" || character === "]" || character === "}" || character === ">") return -1;
+    if (end === -1) return -1;
+    index = end - 1;
+  }
+  return -1;
+}
+
+/** The index just past a string or template literal opening at `start`, or -1 when it isn't closed. */
+function quotedEnd(text: string, start: number): number {
+  const quote = text.charAt(start);
+  for (let index = start + 1; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === "\\") index += 1;
+    else if (character === quote) return index + 1;
+    else if (character === "\n" && quote !== "`") return -1;
+    else if (quote === "`" && character === "$" && text.charAt(index + 1) === "{") {
+      const end = groupEnd(text, index + 1);
+      if (end === -1) return -1;
+      index = end - 1;
+    }
+  }
+  return -1;
+}
+
 function needsParentheses(type: TypeNode, position: Position): boolean {
+  if (type.kind === "custom") return position !== "plain" && !isPrimaryType(type.text);
   switch (position) {
     case "plain":
       return false;
@@ -126,6 +186,93 @@ function needsParentheses(type: TypeNode, position: Position): boolean {
     case "postfix-operand":
       return type.kind === "union" || type.kind === "intersection" || type.kind === "readonly";
   }
+}
+
+/**
+ * A hook's text as written, with each line after the first indented to where the text lands, as the TypeScript printer
+ * indents a nested type. Hooks get types printed at the top level, so a type they wrap keeps its layout.
+ */
+function printCustom(writer: Writer, text: string): void {
+  splitTypeLines(text).forEach((line, index) => {
+    if (index > 0) writer.rawWrite("\n");
+    if (line !== "") writer.write(line);
+  });
+}
+
+/**
+ * Splits type text at its line breaks, except those inside a template literal type, where a line break is part of
+ * the type. Quotes and backticks inside strings and comments don't count.
+ */
+function splitTypeLines(text: string): string[] {
+  const lines: string[] = [];
+  // Open template literals, and for each `${` substitution inside one, how many braces are open in it.
+  const nesting: ("template" | number)[] = [];
+  let inBlockComment = false;
+  let lineStart = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    const innermost = nesting.at(-1);
+    if (inBlockComment) {
+      if (character === "*" && text.charAt(index + 1) === "/") {
+        inBlockComment = false;
+        index += 1;
+      } else if (character === "\n") {
+        lines.push(text.slice(lineStart, index));
+        lineStart = index + 1;
+      }
+      continue;
+    }
+    if (innermost === "template") {
+      if (character === "\\") index += 1;
+      else if (character === "`") nesting.pop();
+      else if (character === "$" && text.charAt(index + 1) === "{") {
+        nesting.push(0);
+        index += 1;
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") index = stringEnd(text, index);
+    else if (character === "/" && text.charAt(index + 1) === "/") index = lineEnd(text, index);
+    else if (character === "/" && text.charAt(index + 1) === "*") {
+      inBlockComment = true;
+      index += 1;
+    } else if (character === "`") nesting.push("template");
+    else if (typeof innermost === "number" && character === "{") nesting[nesting.length - 1] = innermost + 1;
+    else if (typeof innermost === "number" && character === "}") {
+      if (innermost === 0) nesting.pop();
+      else nesting[nesting.length - 1] = innermost - 1;
+    } else if (character === "\n") {
+      lines.push(text.slice(lineStart, index));
+      lineStart = index + 1;
+    }
+  }
+  lines.push(text.slice(lineStart));
+  return lines;
+}
+
+/** The index of a string's closing quote, or of the character before a line break that leaves it unclosed. */
+function stringEnd(text: string, open: number): number {
+  const quote = text.charAt(open);
+  for (let index = open + 1; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === "\\") index += 1;
+    else if (character === quote) return index;
+    else if (character === "\n") return index - 1;
+  }
+  return text.length;
+}
+
+/** The index of the last character before a line comment's line break. */
+function lineEnd(text: string, start: number): number {
+  const newline = text.indexOf("\n", start);
+  return newline === -1 ? text.length : newline - 1;
+}
+
+/** A type's text as it prints at the top level, as Node API hooks receive it. */
+export function printTypeText(type: TypeNode): string {
+  const writer = new Writer();
+  printType(writer, type, "plain");
+  return writer.toString();
 }
 
 function printType(writer: Writer, type: TypeNode, position: Position): void {
@@ -150,6 +297,9 @@ function printType(writer: Writer, type: TypeNode, position: Position): void {
       return;
     case "text":
       writer.write(type.text);
+      return;
+    case "custom":
+      printCustom(writer, type.text);
       return;
     case "string":
       writer.write(quoteString(type.value));

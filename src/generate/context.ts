@@ -1,5 +1,6 @@
 import type { Member, Statement } from "../ast/nodes.ts";
 import { isRefObject, parseRef } from "../document/ref.ts";
+import type { ActiveHooks } from "./hooks.ts";
 import type { GenerateOptions } from "./options.ts";
 
 export type JsonObject = Record<string, unknown>;
@@ -33,6 +34,8 @@ export interface Context {
   readonly footer: FooterEntry[];
   /** Enum declarations by their values and metadata, for `dedupeEnums`. */
   readonly enumCache: Map<string, FooterEntry>;
+  /** The Node API's hooks, when it was given any. */
+  readonly hooks: ActiveHooks | undefined;
 }
 
 /** What every transform receives: where it is in the document, and the shared context. */

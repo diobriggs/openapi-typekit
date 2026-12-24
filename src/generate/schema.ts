@@ -10,6 +10,7 @@ import {
   NULL,
   NUMBER,
   property,
+  type PropertyMember,
   readonlyType,
   record,
   reference,
@@ -20,6 +21,7 @@ import {
   typeLiteral,
   union,
   unionNode,
+  UNDEFINED,
   UNKNOWN,
 } from "../ast/nodes.ts";
 import { createRef, parseRef } from "../document/ref.ts";
@@ -32,15 +34,25 @@ import {
   toText,
   type TransformOptions,
 } from "./context.ts";
+import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
 import { documentRefType, literal, omit, propertyName, refType, withRequired } from "./literals.ts";
 
-/** The type of a schema object (`transformSchemaObject` with default options). */
+/** The type of a schema object, after the `postTransform` hook (`transformSchemaObject`). */
 export function transformSchema(
   schema: unknown,
   options: TransformOptions,
   fromAdditionalProperties = false,
+): TypeNode {
+  const type = transformSchemaWithComposition(schema, options, fromAdditionalProperties);
+  return applyPostTransform(type, schema, options.path, options.ctx);
+}
+
+function transformSchemaWithComposition(
+  schema: unknown,
+  options: TransformOptions,
+  fromAdditionalProperties: boolean,
 ): TypeNode {
   if (!schema) return NEVER;
   if (schema === true) return UNKNOWN;
@@ -242,6 +254,8 @@ function requiredIncludes(required: unknown, key: string): boolean | undefined {
 function transformSchemaCore(schema: JsonObject, options: TransformOptions): TypeNode | undefined {
   const { ctx } = options;
   if ("type" in schema && schema.type) {
+    const transformed = applyTransform(schema, options.path, ctx);
+    if (transformed) return transformed.questionToken ? unionNode([transformed.type, UNDEFINED]) : transformed.type;
     const { type } = schema;
     if (type === "null") return NULL;
     if (type === "string") return STRING;
@@ -441,18 +455,26 @@ function propertyMembers(schema: JsonObject, properties: [string, unknown][], op
         !options.path.includes("parameters") &&
         !options.path.includes("requestBody") &&
         !options.path.includes("requestBodies"));
-    const type = ref
-      ? documentRefType(ref, options)
-      : transformSchema(value, { ...options, path: createRef([options.path, key]) });
-    members.push(
-      property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
-        optional: !required,
-        readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
-        comment: jsdoc(value),
-      }),
-    );
+    const path = createRef([options.path, key]);
+    let type = ref ? documentRefType(ref, options) : transformSchema(value, { ...options, path });
+    let optional = !required;
+    const transformed = applyTransform(value, path, ctx);
+    if (transformed) {
+      type = transformed.type;
+      optional ||= transformed.questionToken;
+    }
+    const member = property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
+      optional,
+      readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
+    });
+    // The schema's own comment goes below any comment the hook adds, as openapi-typescript adds it after the hook.
+    members.push(withComment(applyTransformProperty(member, key, value, path, ctx), jsdoc(value)));
   }
   return members;
+}
+
+function withComment(member: PropertyMember, comment: string | undefined): PropertyMember {
+  return comment === undefined ? member : { ...member, comments: [...member.comments, comment] };
 }
 
 function defsMembers(defs: JsonObject, options: TransformOptions): Member[] {
@@ -461,11 +483,12 @@ function defsMembers(defs: JsonObject, options: TransformOptions): Member[] {
     if (!isRecord(value)) throw new DocumentError(`${options.path}: $defs entry ${key} must be a schema object`);
     const readOnly = "readOnly" in value && Boolean(value.readOnly);
     const writeOnly = "writeOnly" in value && Boolean(value.writeOnly);
-    const type = transformSchema(value, { ...options, path: createRef([options.path, "$defs", key]) });
-    return property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
+    const path = createRef([options.path, "$defs", key]);
+    const type = transformSchema(value, { ...options, path });
+    const member = property(propertyName(key), withReadWriteMarker(type, readOnly, writeOnly, options), {
       readonly: ctx.options.immutable || (!ctx.options.readWriteMarkers && readOnly),
-      comment: jsdoc(value),
     });
+    return withComment(applyTransformProperty(member, key, value, path, ctx), jsdoc(value));
   });
 }
 

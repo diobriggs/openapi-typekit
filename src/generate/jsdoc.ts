@@ -38,7 +38,11 @@ export function jsdoc(value: unknown): string | undefined {
     }
     lines.push(`@enum {${type}${value.nullable ? "|null" : ""}}`);
   }
-  if (lines.length === 0) return undefined;
+  return lines.length === 0 ? undefined : blockComment(lines);
+}
+
+/** A JSDoc comment's text from its lines, laid out as openapi-typescript writes them: one line, or one per line. */
+export function blockComment(lines: readonly string[]): string {
   const text =
     lines.length === 1 && !lines.some((line) => line.includes("\n"))
       ? `* ${lines.join("\n")} `

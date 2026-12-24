@@ -2,7 +2,7 @@ import path from "node:path";
 import { printStatements } from "./ast/print.ts";
 import { bundleDocument, DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
 import { checkOpenApiVersion } from "./document/check.ts";
-import { transformDocument } from "./generate/document.ts";
+import { type NodeApiSettings, transformDocument } from "./generate/document.ts";
 import { DEFAULT_OPTIONS, type GenerateOptions } from "./generate/options.ts";
 
 /**
@@ -16,27 +16,32 @@ export const HEADER = `/**
 
 `;
 
-/**
- * The TypeScript file for a loaded OpenAPI document, as openapi-typescript 7.13.0 writes it apart from the header's
- * name: the document is checked, bundled (loading what its references to other files and URLs point to), and
- * transformed. Like openapi-typescript, it changes the document while generating. Warnings openapi-typescript prints
- * go to `onWarning`.
- */
-export async function generateDocument(
-  root: LoadedDocument,
-  loader: DocumentLoader,
-  options: Partial<GenerateOptions> = {},
-  onWarning: (message: string) => void = () => undefined,
-): Promise<string> {
-  const document = checkOpenApiVersion(root.parsed);
-  for (const warning of await bundleDocument(root, loader)) onWarning(warning);
-  return `${HEADER}${printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }))}`;
+interface GenerateSettings extends NodeApiSettings {
+  readonly options?: Partial<GenerateOptions> | undefined;
+  /** Receives the warnings openapi-typescript prints, such as a component renamed while bundling. */
+  readonly onWarning?: ((message: string) => void) | undefined;
 }
 
 /**
- * The TypeScript file for a parsed document, as if read from a file in the working directory: references to other
- * files resolve against it.
+ * The TypeScript for a loaded OpenAPI document, without the header, as openapi-typescript 7.13.0 writes it: the
+ * document is checked, bundled (loading what its references to other files and URLs point to), and transformed. Like
+ * openapi-typescript, it changes the document while generating.
+ */
+export async function generateTypes(
+  root: LoadedDocument,
+  loader: DocumentLoader,
+  { options = {}, onWarning, ...nodeApi }: GenerateSettings = {},
+): Promise<string> {
+  const document = checkOpenApiVersion(root.parsed);
+  for (const warning of await bundleDocument(root, loader)) onWarning?.(warning);
+  return printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }, nodeApi));
+}
+
+/**
+ * The generated file for a parsed document, header included, as if read from a file in the working directory:
+ * references to other files resolve against it.
  */
 export async function generate(parsed: unknown, options: Partial<GenerateOptions> = {}): Promise<string> {
-  return generateDocument({ absoluteRef: path.join(process.cwd(), "document"), parsed }, new DocumentLoader(), options);
+  const root = { absoluteRef: path.join(process.cwd(), "document"), parsed };
+  return `${HEADER}${await generateTypes(root, new DocumentLoader(), { options })}`;
 }

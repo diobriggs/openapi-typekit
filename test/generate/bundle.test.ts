@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { DocumentLoader } from "../../src/document/bundle.ts";
-import { generateDocument } from "../../src/generate.ts";
+import { generateTypes, HEADER } from "../../src/generate.ts";
 import { type Json, type Random, seededRandom } from "./random-document.ts";
 import { generateFileWithReference } from "./reference.ts";
 
@@ -48,7 +48,8 @@ async function generateFile(file: string, options: Record<string, boolean> = {})
   const loader = new DocumentLoader();
   const warnings: string[] = [];
   const root = await loader.resolveDocument(null, file, true);
-  const output = await generateDocument(root, loader, options, (warning) => warnings.push(warning));
+  const onWarning = (warning: string) => warnings.push(warning);
+  const output = `${HEADER}${await generateTypes(root, loader, { options, onWarning })}`;
   return { output, warnings };
 }
 

@@ -59,13 +59,17 @@ export interface ApiConfig {
   readonly output: string;
 }
 
-export interface RedoclyConfig {
-  /** The config file's absolute path. */
-  readonly file: string;
-  readonly apis: readonly ApiConfig[];
+/** What a config sets for generating one document. */
+export interface ConfigSettings {
   readonly headers: readonly HeaderRule[];
   /** The lint settings set at the root, which this tool ignores. */
   readonly ignoredLintSettings: readonly string[];
+}
+
+export interface RedoclyConfig extends ConfigSettings {
+  /** The config file's absolute path. */
+  readonly file: string;
+  readonly apis: readonly ApiConfig[];
 }
 
 function findInFolder(folder: string): string | undefined {
@@ -146,6 +150,32 @@ function readHeaders(resolve: unknown, file: string): HeaderRule[] {
   });
 }
 
+/**
+ * Checks a config's settings for generating a document: a parsed `redocly.yaml`, or the Node API's `redocly` option.
+ * `source` names it in messages.
+ */
+export function checkConfig(value: unknown, source: string): ConfigSettings {
+  const config = isPlainObject(value) ? value : {};
+  if (containsRef(config.resolve)) throw new ConfigError(`References ($ref) in ${source} are not supported yet.`);
+  const bundling = BUNDLING_SETTINGS.filter((setting) => turnsOn(config[setting]));
+  if (bundling.length > 0) {
+    throw new ConfigError(
+      `${source} sets ${bundling.join(", ")}, which change the document before types are generated. They are not supported yet.`,
+    );
+  }
+  const extended = Array.isArray(config.extends) ? config.extends : [];
+  const unsupported = extended.filter((name) => typeof name !== "string" || !BUILT_IN_RULESETS.has(name));
+  if (unsupported.length > 0) {
+    throw new ConfigError(
+      `${source} extends ${unsupported.map(String).join(", ")}, which may change the document. Only Redocly's built-in rulesets can be extended for now.`,
+    );
+  }
+  return {
+    headers: readHeaders(config.resolve, source),
+    ignoredLintSettings: LINT_SETTINGS.filter((setting) => config[setting] !== undefined),
+  };
+}
+
 /** Reads and checks a config file. */
 export async function readConfig(file: string): Promise<RedoclyConfig> {
   let parsed: unknown;
@@ -155,26 +185,6 @@ export async function readConfig(file: string): Promise<RedoclyConfig> {
     throw new ConfigError(`Error parsing config file at '${file}': ${error instanceof Error ? error.message : ""}`);
   }
   const config = isPlainObject(parsed) ? parsed : {};
-  if (containsRef(config.apis) || containsRef(config.resolve)) {
-    throw new ConfigError(`References ($ref) in ${file} are not supported yet.`);
-  }
-  const bundling = BUNDLING_SETTINGS.filter((setting) => turnsOn(config[setting]));
-  if (bundling.length > 0) {
-    throw new ConfigError(
-      `${file} sets ${bundling.join(", ")}, which change the document before types are generated. They are not supported yet.`,
-    );
-  }
-  const extended = Array.isArray(config.extends) ? config.extends : [];
-  const unsupported = extended.filter((name) => typeof name !== "string" || !BUILT_IN_RULESETS.has(name));
-  if (unsupported.length > 0) {
-    throw new ConfigError(
-      `${file} extends ${unsupported.map(String).join(", ")}, which may change the document. Only Redocly's built-in rulesets can be extended for now.`,
-    );
-  }
-  return {
-    file,
-    apis: readApis(config.apis, file),
-    headers: readHeaders(config.resolve, file),
-    ignoredLintSettings: LINT_SETTINGS.filter((setting) => config[setting] !== undefined),
-  };
+  if (containsRef(config.apis)) throw new ConfigError(`References ($ref) in ${file} are not supported yet.`);
+  return { file, ...checkConfig(config, file), apis: readApis(config.apis, file) };
 }

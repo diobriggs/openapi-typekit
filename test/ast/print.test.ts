@@ -12,11 +12,11 @@ import {
   STRING,
   TRUE,
   type TypeNode,
+  UNDEFINED,
   UNKNOWN,
+  custom,
 } from "../../src/ast/nodes.ts";
-
-const UNDEFINED: TypeNode = { kind: "keyword", name: "undefined" };
-import { printStatements } from "../../src/ast/print.ts";
+import { printStatements, printTypeText } from "../../src/ast/print.ts";
 
 /*
  * The TypeScript printer is the specification: each tree is also built with the TypeScript factory, exactly as
@@ -45,6 +45,8 @@ function toTsType(node: TypeNode): ts.TypeNode {
     case "text":
       // openapi-typescript passes an identifier where a type is expected for its string literal types.
       return factory.createIdentifier(node.text) as unknown as ts.TypeNode;
+    case "custom":
+      throw new Error("A hook's text has no TypeScript node to compare with; its own tests cover it.");
     case "string":
       return factory.createLiteralTypeNode(factory.createStringLiteral(node.value));
     case "reference":
@@ -117,8 +119,8 @@ function toTsMember(member: Member): ts.TypeElement {
     member.optional ? factory.createToken(ts.SyntaxKind.QuestionToken) : undefined,
     toTsType(member.type),
   );
-  if (member.comment !== undefined) {
-    ts.addSyntheticLeadingComment(signature, ts.SyntaxKind.MultiLineCommentTrivia, member.comment, true);
+  for (const comment of member.comments) {
+    ts.addSyntheticLeadingComment(signature, ts.SyntaxKind.MultiLineCommentTrivia, comment, true);
   }
   return signature;
 }
@@ -193,7 +195,7 @@ const prop = (name: string, type: TypeNode, extra: Partial<Extract<Member, { kin
   optional: false,
   readonly: false,
   type,
-  comment: undefined,
+  comments: [],
   ...extra,
 });
 const literal = (members: Member[]): TypeNode => ({ kind: "type-literal", members });
@@ -239,7 +241,7 @@ describe("printStatements", () => {
             optional: true,
             readonly: true,
             type: NEVER,
-            comment: undefined,
+            comments: [],
           },
           {
             kind: "property",
@@ -247,7 +249,7 @@ describe("printStatements", () => {
             optional: false,
             readonly: false,
             type: UNKNOWN,
-            comment: undefined,
+            comments: [],
           },
           { kind: "index-signature", parameterName: "key", parameterType: STRING, readonly: true, type: UNKNOWN },
         ],
@@ -269,10 +271,73 @@ describe("printStatements", () => {
         kind: "interface",
         name: "x",
         members: comments.map((comment, index) =>
-          prop(`p${String(index)}`, literal([prop("inner", STRING, { comment })]), { comment }),
+          prop(`p${String(index)}`, literal([prop("inner", STRING, { comments: [comment] })]), {
+            comments: [comment, comment],
+          }),
         ),
       },
     ]);
+  });
+
+  test("prints a hook's type as written, in parentheses unless no neighboring operator can change it", () => {
+    const simple = [
+      "Date",
+      "Temporal.Instant",
+      '"a|b"',
+      "'x'",
+      "1.5",
+      "2e3",
+      "Set<string>",
+      "Map<string, () => void>",
+      "Record<`a${string}`, { b: 'x' | 'y' }>",
+      "{ a: string | number }",
+      "[A, B | C]",
+      "(A | B)",
+      "A[]",
+      'T["a" | "b"][number]',
+      "`id-${number}`",
+    ];
+    for (const text of simple) {
+      expect(printTypeText(unionOf(custom(text), NULL))).toBe(`${text} | null`);
+      expect(printTypeText({ kind: "array", element: custom(text) })).toBe(`${text}[]`);
+    }
+    const compound = [
+      "A | B",
+      "keyof T",
+      "() => void",
+      "-1",
+      '"open',
+      "A extends B ? C : D",
+      "Set<string",
+      "A]",
+      "Set<string> | null",
+      "{ a: string }[] & B",
+      "typeof x",
+      " Date",
+    ];
+    for (const text of compound) {
+      expect(printTypeText(unionOf(custom(text), NULL))).toBe(`(${text}) | null`);
+      expect(printTypeText({ kind: "intersection", types: [custom(text), UNKNOWN] })).toBe(`(${text}) & unknown`);
+      expect(printTypeText({ kind: "array", element: custom(text) })).toBe(`(${text})[]`);
+      expect(printTypeText({ kind: "readonly", type: custom(text) })).toBe(`readonly (${text})`);
+    }
+    expect(printTypeText(custom("A | B"))).toBe("A | B");
+    // Lines after the first are indented to where the text lands, except line breaks inside template literal types.
+    const nested = (text: string) => printTypeText(literal([prop("a", literal([prop("b", custom(text))]))]));
+    expect(nested("Wrap<{\n    x: string;\n\n}>")).toBe(
+      "{\n    a: {\n        b: Wrap<{\n            x: string;\n\n        }>;\n    };\n}",
+    );
+    expect(nested("`line\n${A extends {\n} ? `x\ny` : B}\n` | {\n}")).toBe(
+      "{\n    a: {\n        b: `line\n${A extends {\n        } ? `x\ny` : B}\n` | {\n        };\n    };\n}",
+    );
+    expect(nested("Wrap<{\n    /**\n     * it's `\n     */\n    x: 1;\n}>")).toBe(
+      "{\n    a: {\n        b: Wrap<{\n            /**\n             * it's `\n             */\n            x: 1;\n        }>;\n    };\n}",
+    );
+    expect(nested("'it\\'s' // don't `\n| \"a`\" /* ` */\n| C")).toBe(
+      "{\n    a: {\n        b: 'it\\'s' // don't `\n        | \"a`\" /* ` */\n        | C;\n    };\n}",
+    );
+    expect(printTypeText(literal([prop("when", custom("Date | string"))]))).toBe("{\n    when: Date | string;\n}");
+    expect(printTypeText(unionOf(STRING, UNDEFINED))).toBe("string | undefined");
   });
 
   test("prints enums and value arrays", () => {
@@ -411,7 +476,9 @@ function randomMembers(random: Random, depth: number): Member[] {
           optional: random() < 0.5,
           readonly: random() < 0.3,
           type: randomType(random, depth),
-          comment: random() < 0.4 ? randomString(random, MORE_PIECES) : undefined,
+          comments: Array.from({ length: random() < 0.6 ? 0 : Math.ceil(random() * 2) }, () =>
+            randomString(random, MORE_PIECES),
+          ),
         },
   );
 }

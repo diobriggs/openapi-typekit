@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import type * as TypeScript from "typescript";
 import { vi } from "vitest";
 import { HEADER } from "../../src/generate.ts";
 
@@ -14,10 +15,37 @@ interface ReferenceModule {
   readonly default: (source: unknown, options: Readonly<Record<string, unknown>>) => Promise<unknown>;
   readonly astToString: (nodes: unknown) => string;
   readonly enumCache: Map<unknown, unknown>;
+  readonly COMMENT_HEADER: string;
 }
 
 const entry = path.resolve(import.meta.dirname, "../../reference/node_modules/openapi-typescript/dist/index.mjs");
 const reference = (await import(pathToFileURL(entry).href)) as ReferenceModule;
+
+/** The TypeScript compiler the reference runs on, for writing hooks the way openapi-typescript takes them. */
+const typescriptEntry = path.resolve(import.meta.dirname, "../../reference/node_modules/typescript/lib/typescript.js");
+export const referenceTypeScript = (
+  (await import(pathToFileURL(typescriptEntry).href)) as { default: typeof TypeScript }
+).default;
+
+/** The reference's header comment. */
+export const REFERENCE_HEADER = reference.COMMENT_HEADER;
+
+/**
+ * The reference's Node API output for any source and options, as `astToString(await openapiTS(source, options))`
+ * gives it, with its own warnings and error printing silenced. A refusal throws.
+ */
+export async function referenceTypes(
+  source: unknown,
+  options: Readonly<Record<string, unknown>> = {},
+): Promise<string> {
+  const errorOutput = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  reference.enumCache.clear();
+  try {
+    return reference.astToString(await reference.default(source, { silent: true, ...options }));
+  } finally {
+    errorOutput.mockRestore();
+  }
+}
 
 export type ReferenceResult =
   { readonly ok: true; readonly output: string } | { readonly ok: false; readonly error: string };

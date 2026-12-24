@@ -22,6 +22,7 @@ import {
 } from "./context.ts";
 import { scanDiscriminators } from "./discriminators.ts";
 import { pathsEnum } from "./enums.ts";
+import { type ActiveHooks, activeHooks, applyTransform, type Hooks } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { propertyName } from "./literals.ts";
 import type { GenerateOptions } from "./options.ts";
@@ -98,8 +99,16 @@ function transformComponents(components: JsonObject, ctx: Context): { type: Type
       const items: Member[] = [];
       if (components[key]) {
         for (const [name, item] of entriesOf(components[key], options, `components.${key}`)) {
-          const itemType = transform(item, { path: createRef(["components", key, name]), ctx });
-          items.push(property(propertyName(name), itemType, { readonly: options.immutable, comment: jsdoc(item) }));
+          const path = createRef(["components", key, name]);
+          const itemType = transform(item, { path, ctx });
+          const transformed = applyTransform(item, path, ctx);
+          items.push(
+            property(propertyName(name), transformed?.type ?? itemType, {
+              optional: transformed?.questionToken ?? false,
+              readonly: options.immutable,
+              comment: jsdoc(item),
+            }),
+          );
           if (options.rootTypes && !(options.enum && key === "schemas" && isEnumSchema(item))) {
             addRootTypeAlias(aliases, key, name, options);
           }
@@ -185,15 +194,30 @@ function footerStatement(entry: FooterEntry): Statement {
  * added along the way; then `operations` if no operation had an operationId; then, with `makePathsEnum`, `ApiPaths`.
  * A root with nothing to declare becomes `Record<string, never>`.
  */
-export function transformDocument(document: JsonObject, options: GenerateOptions): Statement[] {
+/** What only the Node API sets: hooks, text to insert at the top, and whether hooks see `silent`. */
+export interface NodeApiSettings {
+  readonly hooks?: Hooks | undefined;
+  readonly inject?: string | undefined;
+  readonly silent?: boolean | undefined;
+}
+
+export function transformDocument(
+  document: JsonObject,
+  options: GenerateOptions,
+  { hooks, inject, silent = false }: NodeApiSettings = {},
+): Statement[] {
+  const active: ActiveHooks | undefined = hooks && activeHooks(hooks, document, options, silent);
   const ctx: Context = {
     document,
     options,
     discriminators: scanDiscriminators(document),
     footer: [],
     enumCache: new Map(),
+    hooks: active,
   };
   const statements: Statement[] = options.readWriteMarkers ? [...READ_WRITE_HELPERS] : [];
+  // Inserted as written, without the blank lines a template string tends to start and end with.
+  if (inject?.trim()) statements.push({ kind: "text", text: inject.trim() });
   for (const root of ROOTS) {
     const value = document[root];
     if (!isRecord(value)) {
