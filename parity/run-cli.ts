@@ -29,10 +29,15 @@ export interface CliRun {
   readonly files?: ReadonlyMap<string, Buffer | undefined>;
 }
 
-/** Runs a Node.js CLI script with color turned off and collects what it printed. */
-export async function runCli(script: string, invocation: Invocation, timeoutMs: number): Promise<CliRun> {
+/** Runs a Node.js CLI script with color turned off and collects what it printed; `nodeArguments` go to Node. */
+export async function runCli(
+  script: string,
+  invocation: Invocation,
+  timeoutMs: number,
+  nodeArguments: readonly string[] = [],
+): Promise<CliRun> {
   const start = performance.now();
-  const child = spawn(process.execPath, [script, ...invocation.args], {
+  const child = spawn(process.execPath, [...nodeArguments, script, ...invocation.args], {
     cwd: invocation.cwd,
     env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
     stdio: ["pipe", "pipe", "pipe"],

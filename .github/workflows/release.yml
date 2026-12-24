@@ -1,0 +1,53 @@
+name: Release
+
+# Pushing a tag such as v1.0.0 stages that version on npm through trusted publishing (no npm token is stored), with
+# provenance. A maintainer then approves it with two-factor authentication, on npmjs.com or with `npm stage approve`,
+# before it is public.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: Stage the release on npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false # A release build never uses a cache.
+      - run: npm ci
+      - name: Check the tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$version" ]; then
+            echo "The tag $TAG doesn't match the package version $version." >&2
+            exit 1
+          fi
+      - run: npm run reference:install
+      - run: npm run validate
+      - run: npm run parity
+      - name: Pack
+        id: pack
+        run: echo "tarball=$(npm pack --silent)" >> "$GITHUB_OUTPUT"
+      - name: Smoke test the tarball
+        run: npm run smoke -- "$TARBALL"
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+      - name: Stage it on npm
+        run: npm stage publish "./$TARBALL"
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}

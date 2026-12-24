@@ -2,9 +2,44 @@
 
 Generate TypeScript types from OpenAPI 3.0 and 3.1 documents.
 
-openapi-typekit is being built as a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. The aim is the same command and byte-identical output, with no TypeScript compiler or Redocly at runtime and almost no dependencies. It is not affiliated with openapi-typescript.
+openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. It generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
 
-**Status:** early development, nothing published yet. For OpenAPI 3.0 and 3.1 documents, in one file or spread over several files and URLs, the generator produces the same output as openapi-typescript 7.13.0 with every one of its options, byte for byte apart from its own name in the header, about 2 to 3 times faster. The command line reads options exactly as openapi-typescript does, writes files and runs `--check` the same way, and generates the `apis` in a `redocly.yaml` with its auth headers for remote specs. The Node API gives the same text, with hooks that work on type text (see below). Packaging and the first release come next. See [the design](docs/design.md).
+## Install
+
+```sh
+npm install --save-dev openapi-typekit
+```
+
+Node.js 22.20 or later, or 24.8 or later.
+
+## Command line
+
+```sh
+npx openapi-typekit ./path/to/openapi.yaml -o ./src/api-types.ts
+npx openapi-typekit https://example.com/openapi.json -o ./src/api-types.ts
+npx openapi-typekit ./openapi.yaml -o ./src/api-types.ts --check   # fails when the file is out of date
+```
+
+Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
+
+## Switching from openapi-typescript
+
+1. Replace the package: `npm uninstall openapi-typescript && npm install --save-dev openapi-typekit`.
+2. Replace `openapi-typescript` with `openapi-typekit` in your scripts and imports. The flags and options stay the same.
+3. Regenerate your types once. The header line now names openapi-typekit, so `--check` reports the old files as out of date until then.
+4. If you use the Node API's hooks, rewrite them to return type text (see [Hooks](#hooks)).
+
+[Differences from openapi-typescript](docs/differences.md) lists everything that changes, including the openapi-typescript bugs this fixes.
+
+## Speed
+
+On openapi-typescript's largest examples, against openapi-typescript 7.13.0 (median of 5 runs, Node.js 24 on an Apple Silicon Mac; `npm run bench` measures your own machine):
+
+| Example      | openapi-typescript 7.13.0 | openapi-typekit | Peak memory, before → after |
+| ------------ | ------------------------- | --------------- | --------------------------- |
+| GitHub       | 1.25 s                    | 0.76 s          | 487 → 366 MiB               |
+| Stripe       | 0.83 s                    | 0.47 s          | 419 → 292 MiB               |
+| DigitalOcean | 0.60 s                    | 0.28 s          | 368 → 203 MiB               |
 
 ## Node API
 
@@ -82,6 +117,8 @@ Development uses Node.js 24 (see `.nvmrc`).
 npm ci
 npm run reference:install   # openapi-typescript 7.13.0, the output to match
 npm run validate            # type check, lint, format check and tests
+npm run smoke               # pack the package, install it in an empty project, and use it
+npm run bench               # time and peak memory against openapi-typescript 7.13.0
 node src/cli.ts spec.yaml   # generate types (Node.js 24 runs the TypeScript sources directly)
 ```
 
@@ -93,7 +130,7 @@ To compare a document that must stay private, pass `--private <path>` or list pa
 
 ## Credits
 
-openapi-typekit's behavior is defined by openapi-typescript, by Drew Powers and its contributors (MIT License).
+openapi-typekit's behavior is defined by openapi-typescript, by Drew Powers and its contributors (MIT License). It also reproduces parts of Redocly's bundler, change-case and the TypeScript printer; their licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## License
 

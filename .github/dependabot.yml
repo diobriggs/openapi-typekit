@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    # reference/ stays on openapi-typescript 7.13.0, the version the output must match, so it isn't listed here.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
