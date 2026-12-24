@@ -1,6 +1,7 @@
 import { compareRuns, type Difference } from "./compare.ts";
 import { mapConcurrent } from "./concurrency.ts";
 import type { ParityCase } from "./corpus.ts";
+import { withIntendedDifferences } from "./intended-differences.ts";
 import { type CliRun, runCli } from "./run-cli.ts";
 
 export interface CaseResult {
@@ -23,12 +24,14 @@ export interface ParitySettings {
 }
 
 /**
- * Runs each case through the reference and then the candidate, and compares the two runs. The two run one after the
- * other, so a case never holds two large documents in memory at once. Results keep the order of `cases`.
+ * Runs each case through the reference and then the candidate, and compares the two runs, after applying the intended
+ * differences to the reference's output. The two run one after the other, so a case never holds two large documents in
+ * memory at once. Results keep the order of `cases`.
  */
 export async function runParity(cases: readonly ParityCase[], settings: ParitySettings): Promise<CaseResult[]> {
   return mapConcurrent(cases, settings.jobs, async (parityCase) => {
-    const reference = await runCli(settings.referenceCli, parityCase, settings.timeoutMs);
+    const referenceRun = await runCli(settings.referenceCli, parityCase, settings.timeoutMs);
+    const reference = { ...referenceRun, stdout: withIntendedDifferences(referenceRun.stdout) };
     const candidate = await runCli(settings.candidateCli, parityCase, settings.timeoutMs);
     const result: CaseResult = { parityCase, reference, candidate, differences: compareRuns(reference, candidate) };
     settings.onResult?.(result);
