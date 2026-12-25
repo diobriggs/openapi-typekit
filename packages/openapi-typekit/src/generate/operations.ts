@@ -353,9 +353,10 @@ function isDeprecatedParameter(resolved: unknown): boolean {
 
 /**
  * A parameter's schema. Without one, openapi-typescript writes `string`; an OpenAPI 3.2 document instead types a
- * parameter described by `content` from its one media type, as `querystring` parameters always are.
+ * parameter described by `content` from its one media type. A 3.2 `querystring` parameter keeps its media type.
  */
 export function transformParameter(parameter: JsonObject, options: TransformOptions): TypeNode {
+  if (options.ctx.version === "3.2" && parameter.in === "querystring") return querystringType(parameter, options);
   if (parameter.schema) return transformSchema(parameter.schema, options);
   if (options.ctx.version === "3.2" && isPlainObject(parameter.content)) {
     const [entry] = Object.entries(parameter.content);
@@ -365,6 +366,22 @@ export function transformParameter(parameter: JsonObject, options: TransformOpti
     }
   }
   return STRING;
+}
+
+/**
+ * An OpenAPI 3.2 `querystring` parameter: its value keyed by its media type, as a request body's content is, since the
+ * media type decides how a client writes the query string.
+ */
+function querystringType(parameter: JsonObject, options: TransformOptions): TypeNode {
+  const { content } = parameter;
+  if (!isPlainObject(content) || Object.keys(content).length === 0) {
+    throw new DocumentError(
+      `querystring parameter ${parameterName(parameter)} must describe its value with content, at ${options.path}`,
+    );
+  }
+  return typeLiteral(
+    mediaTypeMembers(content, options, (contentType) => createRef([options.path, "content", contentType])),
+  );
 }
 
 /** Media types keyed by content type, with `"*\/*"?: never` when there are none (`transformRequestBodyObject`). */
