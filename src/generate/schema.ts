@@ -34,6 +34,7 @@ import {
   toText,
   type TransformOptions,
 } from "./context.ts";
+import { defaultMappingRef } from "./discriminators.ts";
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
@@ -409,6 +410,7 @@ function discriminatorProperty(discriminator: JsonObject, options: TransformOpti
     if (match) value = match[0];
   }
   return property(propertyName(discriminator.propertyName), literal(value), {
+    optional: path === defaultMappingRef(discriminator, options.ctx.version),
     readonly: options.ctx.options.immutable,
   });
 }

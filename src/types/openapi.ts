@@ -1,7 +1,7 @@
 /*
- * OpenAPI 3.0 and 3.1 document types, as openapi-typescript 7.13.0 exports them, for typing documents passed to the
- * Node API and the schema objects hooks receive. Extension and example values are `unknown` here, where
- * openapi-typescript has `any`: they are whatever the document holds.
+ * OpenAPI 3.0, 3.1 and 3.2 document types, as openapi-typescript 7.13.0 exports them, for typing documents passed to
+ * the Node API and the schema objects hooks receive. Extension and example values are `unknown` here, where
+ * openapi-typescript has `any`: they are whatever the document holds. The fields OpenAPI 3.2 adds are optional.
  *
  * Adapted from openapi-typescript (https://github.com/openapi-ts/openapi-typescript), MIT License,
  * Copyright (c) 2020 Drew Powers.
@@ -10,6 +10,7 @@
 export type Extensable = Record<`x-${string}`, unknown>;
 export interface OpenAPI3 extends Extensable {
   openapi: string;
+  $self?: string;
   info: InfoObject;
   jsonSchemaDialect?: string;
   servers?: ServerObject[];
@@ -42,6 +43,7 @@ export interface LicenseObject extends Extensable {
 }
 export interface ServerObject extends Extensable {
   url: string;
+  name?: string;
   description: string;
   variables: Record<string, ServerVariableObject>;
 }
@@ -61,6 +63,7 @@ export interface ComponentsObject extends Extensable {
   links?: Record<string, LinkObject | ReferenceObject>;
   callbacks?: Record<string, CallbackObject | ReferenceObject>;
   pathItems?: Record<string, PathItemObject | ReferenceObject>;
+  mediaTypes?: Record<string, MediaTypeObject | ReferenceObject>;
 }
 export type PathsObject = Record<string, PathItemObject | ReferenceObject>;
 export type WebhooksObject = Record<string, PathItemObject>;
@@ -73,6 +76,8 @@ export interface PathItemObject extends Extensable {
   head?: OperationObject | ReferenceObject;
   patch?: OperationObject | ReferenceObject;
   trace?: OperationObject | ReferenceObject;
+  query?: OperationObject | ReferenceObject;
+  additionalOperations?: Record<string, OperationObject | ReferenceObject>;
   servers?: ServerObject[];
   parameters?: (ParameterObject | ReferenceObject)[];
 }
@@ -96,7 +101,7 @@ export interface ExternalDocumentationObject extends Extensable {
 }
 export interface ParameterObject extends Extensable {
   name: string;
-  in: "query" | "header" | "path" | "cookie";
+  in: "query" | "querystring" | "header" | "path" | "cookie";
   description?: string;
   required?: boolean;
   deprecated?: boolean;
@@ -116,9 +121,12 @@ export interface RequestBodyObject extends Extensable {
 }
 export interface MediaTypeObject extends Extensable {
   schema?: SchemaObject | ReferenceObject;
+  itemSchema?: SchemaObject | ReferenceObject;
   example?: unknown;
   examples?: Record<string, ExampleObject | ReferenceObject>;
   encoding?: Record<string, EncodingObject>;
+  prefixEncoding?: EncodingObject[];
+  itemEncoding?: EncodingObject;
 }
 export interface EncodingObject extends Extensable {
   contentType?: string;
@@ -126,11 +134,15 @@ export interface EncodingObject extends Extensable {
   style?: string;
   explode?: string;
   allowReserved?: string;
+  encoding?: Record<string, EncodingObject>;
+  prefixEncoding?: EncodingObject[];
+  itemEncoding?: EncodingObject;
 }
 export type ResponsesObject = Record<string, ResponseObject | ReferenceObject> & {
   default?: ResponseObject | ReferenceObject;
 };
 export interface ResponseObject extends Extensable {
+  summary?: string;
   description: string;
   headers?: Record<string, HeaderObject | ReferenceObject>;
   content?: Record<string, MediaTypeObject>;
@@ -141,6 +153,8 @@ export interface ExampleObject extends Extensable {
   summary?: string;
   description?: string;
   value?: unknown;
+  dataValue?: unknown;
+  serializedValue?: string;
   externalValue?: string;
 }
 export interface LinkObject extends Extensable {
@@ -154,7 +168,10 @@ export interface LinkObject extends Extensable {
 export type HeaderObject = Omit<ParameterObject, "name" | "in">;
 export interface TagObject extends Extensable {
   name: string;
+  summary?: string;
   description?: string;
+  parent?: string;
+  kind?: string;
   externalDocs?: ExternalDocumentationObject;
 }
 export interface ReferenceObject extends Extensable {
@@ -240,9 +257,11 @@ export interface ObjectSubtype {
 export interface DiscriminatorObject {
   propertyName: string;
   mapping?: Record<string, string>;
+  defaultMapping?: string;
   oneOf?: string[];
 }
 export interface XMLObject extends Extensable {
+  nodeType?: "element" | "attribute" | "text" | "cdata" | "none";
   name?: string;
   namespace?: string;
   prefix?: string;
@@ -251,6 +270,7 @@ export interface XMLObject extends Extensable {
 }
 export type SecuritySchemeObject = {
   description?: string;
+  deprecated?: boolean;
   [key: `x-${string}`]: unknown;
 } & (
   | {
@@ -269,6 +289,7 @@ export type SecuritySchemeObject = {
   | {
       type: "oauth2";
       flows: OAuthFlowsObject;
+      oauth2MetadataUrl?: string;
     }
   | {
       type: "openIdConnect";
@@ -280,11 +301,18 @@ export interface OAuthFlowsObject extends Extensable {
   password?: OAuthFlowObject;
   clientCredentials?: OAuthFlowObject;
   authorizationCode?: OAuthFlowObject;
+  deviceAuthorization?: DeviceAuthorizationFlowObject;
 }
 export interface OAuthFlowObject extends Extensable {
   authorizationUrl: string;
   tokenUrl: string;
   refreshUrl: string;
+  scopes: Record<string, string>;
+}
+export interface DeviceAuthorizationFlowObject extends Extensable {
+  deviceAuthorizationUrl: string;
+  tokenUrl: string;
+  refreshUrl?: string;
   scopes: Record<string, string>;
 }
 export type SecurityRequirementObject = {
@@ -305,4 +333,4 @@ export interface AnnotatedSchemaObject {
   title?: string;
   type?: string | string[];
 }
-export type Method = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
+export type Method = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace" | "query";

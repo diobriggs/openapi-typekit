@@ -1,9 +1,12 @@
 import {
+  arrayOf,
   type Member,
   NEVER,
   indexSignature,
   type PropertyName,
   property,
+  type PropertyMember,
+  readonlyType,
   STRING,
   type TypeNode,
   typeLiteral,
@@ -13,6 +16,7 @@ import { createRef, escapePointer } from "../document/ref.ts";
 import {
   DocumentError,
   entriesOf,
+  isPlainObject,
   isRecord,
   type JsonObject,
   resolveRef,
@@ -20,10 +24,10 @@ import {
   type TransformOptions,
 } from "./context.ts";
 import { jsdoc } from "./jsdoc.ts";
+import { methodsOf } from "./methods.ts";
 import { documentRefType, propertyName, refType } from "./literals.ts";
 import { transformSchema } from "./schema.ts";
 
-const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
 const PARAMETER_LOCATIONS = ["query", "header", "path", "cookie"] as const;
 const HASH = /#/g;
 const PATH_TEMPLATE = /\{[^}]+\}/g;
@@ -33,6 +37,15 @@ function asObject(value: unknown, what: string): JsonObject {
     throw new DocumentError(`${what} must be an object, got ${value === null ? "null" : typeof value}`);
   }
   return value;
+}
+
+/** An OpenAPI 3.2 path item's custom methods (`additionalOperations`), or none in other documents. */
+function additionalOperations(pathItem: JsonObject, options: TransformOptions): [string, unknown][] {
+  const { ctx } = options;
+  if (ctx.version !== "3.2" || pathItem.additionalOperations === undefined) return [];
+  return entriesOf(pathItem.additionalOperations, ctx.options, "additionalOperations").filter(
+    ([, operation]) => !(ctx.options.excludeDeprecated && isDeprecatedOperation(operation, options)),
+  );
 }
 
 function listOf(value: unknown, what: string): readonly unknown[] {
@@ -98,16 +111,21 @@ function pathParameters(pathItem: JsonObject, options: TransformOptions): Map<st
     }
   };
   collect(pathItem.parameters);
-  for (const method of METHODS) {
-    if (!(method in pathItem)) continue;
-    const operation = asObject(pathItem[method], `${options.path}/${method}`);
+  const operations: [string, unknown][] = methodsOf(options.ctx)
+    .filter((method) => method in pathItem)
+    .map((method) => [method, pathItem[method]]);
+  for (const [method, value] of [...operations, ...additionalOperations(pathItem, options)]) {
+    const operation = asObject(value, `${options.path}/${method}`);
     const resolved = operation.$ref ? resolveRef(document, toText(operation.$ref)) : operation;
     if (isRecord(resolved)) collect(resolved.parameters);
   }
   return found;
 }
 
-/** A path item: its shared parameters, then every method, `never` where the method is missing (`transformPathItemObject`). */
+/**
+ * A path item: its shared parameters, then every method, `never` where the method is missing (`transformPathItemObject`).
+ * An OpenAPI 3.2 path item also has `query`, and `additionalOperations` when it defines custom methods.
+ */
 export function transformPathItem(pathItem: JsonObject, options: TransformOptions): TypeNode {
   const { ctx } = options;
   const readonly = ctx.options.immutable;
@@ -115,33 +133,42 @@ export function transformPathItem(pathItem: JsonObject, options: TransformOption
   const members: Member[] = [
     ...transformParameters(sharedParameters, { ...options, path: createRef([options.path, "parameters"]) }),
   ];
-  for (const method of METHODS) {
+  const operationMember = (method: string, operation: unknown, path: string): Member => {
+    const operationObject = asObject(operation, path);
+    const type = operationType(operationObject, sharedParameters, { ...options, path });
+    return property(propertyName(method), type, { readonly, comment: jsdoc(operationObject) });
+  };
+  for (const method of methodsOf(ctx)) {
     const operation = pathItem[method];
     if (!operation || (ctx.options.excludeDeprecated && isDeprecatedOperation(operation, options))) {
       members.push(property(propertyName(method), NEVER, { optional: true, readonly }));
       continue;
     }
-    const operationObject = asObject(operation, `${options.path}/${method}`);
-    const operationPath = createRef([options.path, method]);
-    let operationType: TypeNode;
-    if ("$ref" in operationObject) {
-      operationType = documentRefType(operationObject.$ref, options);
-    } else {
-      const merged = { ...operationObject, parameters: mergeParameters(sharedParameters, operationObject, options) };
-      if (operationObject.operationId) {
-        if (typeof operationObject.operationId !== "string") {
-          throw new DocumentError(`operationId must be a string at ${operationPath}`);
-        }
-        const operationId = operationObject.operationId.replace(HASH, "/");
-        operationType = refType(createRef(["operations", operationId]));
-        addOperation(operationId, merged, { ...options, path: operationPath });
-      } else {
-        operationType = typeLiteral(transformOperation(merged, { ...options, path: operationPath }));
-      }
-    }
-    members.push(property(propertyName(method), operationType, { readonly, comment: jsdoc(operationObject) }));
+    members.push(operationMember(method, operation, createRef([options.path, method])));
   }
+  const custom = additionalOperations(pathItem, options).map(([method, operation]) =>
+    operationMember(method, operation, createRef([options.path, "additionalOperations", method])),
+  );
+  if (custom.length > 0)
+    members.push(property(propertyName("additionalOperations"), typeLiteral(custom), { readonly }));
   return typeLiteral(members);
+}
+
+/** An operation's type: a reference for a `$ref` or an `operationId`, which adds it to `operations`, or the operation. */
+function operationType(
+  operation: JsonObject,
+  sharedParameters: readonly unknown[],
+  options: TransformOptions,
+): TypeNode {
+  if ("$ref" in operation) return documentRefType(operation.$ref, options);
+  const merged = { ...operation, parameters: mergeParameters(sharedParameters, operation, options) };
+  if (!operation.operationId) return typeLiteral(transformOperation(merged, options));
+  if (typeof operation.operationId !== "string") {
+    throw new DocumentError(`operationId must be a string at ${options.path}`);
+  }
+  const operationId = operation.operationId.replace(HASH, "/");
+  addOperation(operationId, merged, options);
+  return refType(createRef(["operations", operationId]));
 }
 
 function isDeprecatedOperation(operation: unknown, options: TransformOptions): boolean {
@@ -282,7 +309,33 @@ function transformParameters(parameters: readonly unknown[], options: TransformO
       readonly,
     });
   });
+  if (ctx.version === "3.2") locations.push(querystringMember(working, options));
   return [property(propertyName("parameters"), typeLiteral(locations), { readonly })];
+}
+
+/** An OpenAPI 3.2 operation's `querystring` parameter, the whole query string as one value, or `never` without one. */
+function querystringMember(parameters: readonly unknown[], options: TransformOptions): PropertyMember {
+  const { ctx } = options;
+  const readonly = ctx.options.immutable;
+  const found = parameters
+    .map((parameter) => resolveParameter(parameter, options))
+    .find(({ resolved }) => {
+      if (!isRecord(resolved) || resolved.in !== "querystring") return false;
+      return !(ctx.options.excludeDeprecated && isDeprecatedParameter(resolved));
+    });
+  if (found === undefined || !isRecord(found.resolved)) {
+    return property(propertyName("querystring"), NEVER, { optional: true, readonly });
+  }
+  const { object, resolved } = found;
+  const type =
+    "$ref" in object
+      ? documentRefType(object.$ref, options, resolved)
+      : transformParameter(resolved, { ...options, path: createRef([options.path, "parameters", "querystring"]) });
+  return property(propertyName("querystring"), type, {
+    optional: !resolved.required,
+    readonly,
+    comment: jsdoc(resolved),
+  });
 }
 
 /** A parameter's name for sorting, as `resolved?.name ?? ""` reads it. */
@@ -298,8 +351,20 @@ function isDeprecatedParameter(resolved: unknown): boolean {
   return Boolean(resolved.deprecated) || (isRecord(resolved.schema) && Boolean(resolved.schema.deprecated));
 }
 
-function transformParameter(parameter: JsonObject, options: TransformOptions): TypeNode {
-  return parameter.schema ? transformSchema(parameter.schema, options) : STRING;
+/**
+ * A parameter's schema. Without one, openapi-typescript writes `string`; an OpenAPI 3.2 document instead types a
+ * parameter described by `content` from its one media type, as `querystring` parameters always are.
+ */
+export function transformParameter(parameter: JsonObject, options: TransformOptions): TypeNode {
+  if (parameter.schema) return transformSchema(parameter.schema, options);
+  if (options.ctx.version === "3.2" && isPlainObject(parameter.content)) {
+    const [entry] = Object.entries(parameter.content);
+    if (entry !== undefined) {
+      const [contentType, mediaType] = entry;
+      return transformMediaType(mediaType, { ...options, path: createRef([options.path, "content", contentType]) });
+    }
+  }
+  return STRING;
 }
 
 /** Media types keyed by content type, with `"*\/*"?: never` when there are none (`transformRequestBodyObject`). */
@@ -325,7 +390,11 @@ function mediaTypeMembers(
   return entriesOf(content, ctx.options, "content").map(([contentType, mediaType]) => {
     const media = asObject(mediaType, `${options.path}/content`);
     const nextOptions = { ...options, path: pathOf(contentType) };
-    const type = "$ref" in media ? transformSchema(media, nextOptions) : transformMediaType(media, nextOptions);
+    // openapi-typescript reads a reference here as a schema reference; in OpenAPI 3.2 it names a media type component.
+    const type =
+      "$ref" in media && ctx.version !== "3.2"
+        ? transformSchema(media, nextOptions)
+        : transformMediaType(media, nextOptions);
     return property(propertyName(contentType), type, {
       readonly: ctx.options.immutable,
       comment: jsdoc(media),
@@ -333,11 +402,24 @@ function mediaTypeMembers(
   });
 }
 
-/** A media type's schema, or `unknown` without one. Like openapi-typescript, a non-object media type has no schema. */
-function transformMediaType(mediaType: unknown, options: TransformOptions): TypeNode {
+/**
+ * A media type's schema, or `unknown` without one. Like openapi-typescript, a non-object media type has no schema. In
+ * an OpenAPI 3.2 document, a reference to a reusable media type is that component, and a stream described only by
+ * `itemSchema` is an array of its items, as 3.2 reads the content as a whole.
+ */
+export function transformMediaType(mediaType: unknown, options: TransformOptions): TypeNode {
   if (mediaType === null || mediaType === undefined) throw new DocumentError(`Media type missing at ${options.path}`);
-  const { schema } = Object(mediaType) as JsonObject;
-  return schema ? transformSchema(schema, options) : UNKNOWN;
+  const object = Object(mediaType) as JsonObject;
+  if (options.ctx.version === "3.2") {
+    if ("$ref" in object) return documentRefType(object.$ref, options);
+    if (!object.schema && object.itemSchema) {
+      const items = arrayOf(
+        transformSchema(object.itemSchema, { ...options, path: createRef([options.path, "itemSchema"]) }),
+      );
+      return options.ctx.options.immutable ? readonlyType(items) : items;
+    }
+  }
+  return object.schema ? transformSchema(object.schema, options) : UNKNOWN;
 }
 
 /** Responses keyed by status code, or `never` when there are none (`transformResponsesObject`). */

@@ -8,6 +8,7 @@ import {
   type TypeNode,
   typeLiteral,
 } from "../ast/nodes.ts";
+import { openApiVersion } from "../document/check.ts";
 import { createRef } from "../document/ref.ts";
 import { pascalCase } from "./case.ts";
 import {
@@ -28,6 +29,8 @@ import { propertyName } from "./literals.ts";
 import type { GenerateOptions } from "./options.ts";
 import {
   transformHeader,
+  transformMediaType,
+  transformParameter,
   transformPathItem,
   transformPaths,
   transformRequestBody,
@@ -37,9 +40,10 @@ import { transformSchema } from "./schema.ts";
 
 const ROOTS = ["paths", "webhooks", "components", "$defs"] as const;
 
-/** Component groups in output order, with how each is transformed. */
+/** Component groups in output order, with how each is transformed; `mediaTypes` only in OpenAPI 3.2 documents. */
 const COMPONENTS: readonly {
   readonly key: string;
+  readonly openApi32?: true;
   readonly transform: (item: unknown, options: TransformOptions) => TypeNode;
 }[] = [
   { key: "schemas", transform: transformSchema },
@@ -47,7 +51,7 @@ const COMPONENTS: readonly {
     key: "responses",
     transform: (item, options) => transformResponse(objectOf(item, options), options),
   },
-  { key: "parameters", transform: (item, options) => transformParameterComponent(item, options) },
+  { key: "parameters", transform: (item, options) => transformParameter(objectOf(item, options), options) },
   {
     key: "requestBodies",
     transform: (item, options) => transformRequestBody(objectOf(item, options), options),
@@ -57,17 +61,13 @@ const COMPONENTS: readonly {
     key: "pathItems",
     transform: (item, options) => transformPathItem(objectOf(item, options), options),
   },
+  { key: "mediaTypes", openApi32: true, transform: transformMediaType },
 ];
 
 /** A value read the way JavaScript reads properties of it: `null` and `undefined` fail, other primitives have none. */
 function objectOf(value: unknown, options: TransformOptions): JsonObject {
   if (value === null || value === undefined) throw new DocumentError(`Expected an object at ${options.path}`);
   return Object(value) as JsonObject;
-}
-
-function transformParameterComponent(item: unknown, options: TransformOptions): TypeNode {
-  const { schema } = objectOf(item, options);
-  return schema ? transformSchema(schema, options) : STRING;
 }
 
 /** Whether a component schema is an enum, which `rootTypes` skips when `enum` makes it a TypeScript enum. */
@@ -95,7 +95,7 @@ function transformComponents(components: JsonObject, ctx: Context): { type: Type
   // A null-prototype object keeps the key order of the plain object openapi-typescript collects aliases in.
   const aliases = Object.create(null) as Record<string, Statement>;
   const type = typeLiteral(
-    COMPONENTS.map(({ key, transform }) => {
+    COMPONENTS.filter(({ openApi32 }) => !openApi32 || ctx.version === "3.2").map(({ key, transform }) => {
       const items: Member[] = [];
       if (components[key]) {
         for (const [name, item] of entriesOf(components[key], options, `components.${key}`)) {
@@ -207,10 +207,12 @@ export function transformDocument(
   { hooks, inject, silent = false }: NodeApiSettings = {},
 ): Statement[] {
   const active: ActiveHooks | undefined = hooks && activeHooks(hooks, document, options, silent);
+  const version = openApiVersion(document);
   const ctx: Context = {
     document,
     options,
-    discriminators: scanDiscriminators(document),
+    version,
+    discriminators: scanDiscriminators(document, version),
     footer: [],
     enumCache: new Map(),
     hooks: active,

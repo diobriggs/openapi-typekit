@@ -1,10 +1,11 @@
 {
   "name": "openapi-typekit-reference",
   "private": true,
-  "description": "The openapi-typescript release whose output openapi-typekit must reproduce. Installed on its own, on the TypeScript version that release supports.",
+  "description": "The openapi-typescript release whose output openapi-typekit must reproduce, installed on its own on the TypeScript version that release supports, and Redocly 2, whose OpenAPI 3.2 types the bundler's type trees are generated from.",
   "license": "MIT",
   "dependencies": {
     "openapi-typescript": "7.13.0",
+    "redocly-openapi-core-2": "npm:@redocly/openapi-core@2.99.0",
     "typescript": "5.9.3"
   }
 }

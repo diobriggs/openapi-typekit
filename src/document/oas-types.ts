@@ -23,4 +23,4 @@ export interface TypeSpec {
   readonly extensionsPrefix?: string;
 }
 
-export type TypeTrees = Readonly<Record<"oas3_0" | "oas3_1", Readonly<Record<string, TypeSpec>>>>;
+export type TypeTrees = Readonly<Record<"oas3_0" | "oas3_1" | "oas3_2", Readonly<Record<string, TypeSpec>>>>;
