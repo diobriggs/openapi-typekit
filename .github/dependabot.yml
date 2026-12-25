@@ -9,10 +9,6 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
     ignore:
-      # The output must match openapi-typescript 7.13.0, which parses YAML with js-yaml 4; a new major can parse
-      # documents differently.
-      - dependency-name: js-yaml
-        update-types: ["version-update:semver-major"]
       # TypeScript stays on 6 until typescript-eslint supports 7.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]

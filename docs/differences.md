@@ -25,6 +25,19 @@ These commands and documents gave wrong results in openapi-typescript. Commands 
 - References inside data (examples, extensions, unknown keys) and `externalValue` example files aren't loaded. openapi-typescript loads them, fetching URLs, and stops when one is circular or can't be loaded, though they never reach the types.
 - References in a document read from standard input, or given to the Node API as text, an object or a `Buffer`, resolve against the working directory (or the `cwd` option), not its parent folder.
 
+## YAML is read by YAML 1.2's rules
+
+openapi-typekit reads YAML with js-yaml 5, set up as Redocly 2 sets it up. openapi-typescript 7.13.0 still uses Redocly 1 and js-yaml 4, which keeps a few forms from the older YAML 1.1. OpenAPI recommends YAML 1.2. The two read all 2,064 YAML files in openapi-typescript's examples and tests the same; they differ only on these:
+
+- `0b101` is the text "0b101", not the number 5 (binary integers are YAML 1.1).
+- `+.5` is the number 0.5, not text.
+- `!!null ''` is null, where js-yaml 4 stops with an error.
+- `!!set { a, b }` is a JavaScript `Set`, not an object whose values are null.
+- A list or a mapping used as a key stops with an error, where js-yaml 4 turned it into text such as `"a,b"`.
+- A file of only blank lines or tabs is read as empty; js-yaml 4 read some of them as null. Either way it holds no document.
+
+js-yaml 5 also refuses collections nested more than 100 levels deep and documents with more than 10,000 merge keys, so a document built to exhaust memory can't. The deepest of openapi-typescript's examples is 26 levels.
+
 ## No linting
 
 openapi-typekit generates types; it doesn't lint. openapi-typescript runs Redocly's lint rules first, and fails on a few that never affect the types (a server URL ending in `/`, a server variable with an empty `enum`), or on whatever rules a `redocly.yaml` sets. Those documents now generate. A discriminator `mapping` that names a schema (`dog: Dog`) instead of referencing it also generates, where openapi-typescript stops. To keep linting, run `npx @redocly/cli lint`.

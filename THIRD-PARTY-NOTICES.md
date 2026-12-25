@@ -36,7 +36,8 @@ SOFTWARE.
 ## Redocly CLI (`@redocly/openapi-core`)
 
 The bundler (`src/document/bundle.ts`) reproduces `@redocly/openapi-core` 1.34.25's resolver and bundler, and the
-OpenAPI type trees it walks (`src/document/oas-types.generated.ts`) are generated from that package.
+OpenAPI type trees it walks (`src/document/oas-types.generated.ts`) are generated from that package. The YAML parser's
+setup (`src/document/parse.ts`) follows `@redocly/openapi-core` 2's.
 https://github.com/Redocly/redocly-cli
 
 ```

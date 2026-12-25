@@ -55,11 +55,10 @@
     "generate:oas-types": "node scripts/generate-oas-types.ts"
   },
   "dependencies": {
-    "js-yaml": "^4.3.3"
+    "js-yaml": "^5.6.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@types/js-yaml": "4.0.9",
     "@types/node": "22.20.8",
     "eslint": "10.17.0",
     "prettier": "3.10.3",
