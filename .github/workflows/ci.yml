@@ -30,6 +30,8 @@ jobs:
       - run: npm run format:check
       - name: Check the client's packed types with "Are the types wrong?"
         run: npm run build -w openapi-typekit-fetch && npm run attw -w openapi-typekit-fetch
+      - name: Check the client is no larger than openapi-fetch once bundled
+        run: npm run size -w openapi-typekit-fetch
 
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
@@ -83,6 +85,23 @@ jobs:
       - run: npm run types -w openapi-typekit-fetch -- --ts "$TYPESCRIPT"
         env:
           TYPESCRIPT: ${{ matrix.typescript }}
+
+  e2e:
+    name: Client in browsers (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+        working-directory: packages/openapi-typekit-fetch
+      - run: npm run build -w openapi-typekit-fetch
+      - run: npm run e2e -w openapi-typekit-fetch
 
   dependency-review:
     name: Dependency review

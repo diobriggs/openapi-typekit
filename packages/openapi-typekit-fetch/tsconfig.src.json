@@ -8,6 +8,6 @@
       "openapi-typekit-fetch/helpers": ["./src/helpers/index.ts"]
     }
   },
-  "include": ["src", "scripts", "test", "vitest.config.ts"],
+  "include": ["src", "scripts", "test", "vitest.config.ts", "playwright.config.ts"],
   "exclude": ["test/upstream", "test/types"]
 }
