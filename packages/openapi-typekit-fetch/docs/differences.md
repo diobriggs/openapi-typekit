@@ -19,6 +19,8 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 - **One `Fetch` type** for the `fetch` option of the client and of a call, and for middleware's `options.fetch`: `(input: Request, requestInitExt?) => Promise<Response>`. openapi-fetch typed middleware's `options.fetch` as the global `fetch`, though it is whatever `fetch` the call uses. Middleware annotated with openapi-fetch's `Middleware` type needs the new import.
 - **A `fetch` that rejects with a falsy value** (`undefined`, `null`) is rethrown when no middleware answers it with a response. openapi-fetch carried on and failed reading a response that didn't exist.
 - **The error for an `onError` middleware returning something other than a `Response` or `Error`** carries the original error as its `cause`.
+- **Every key of a call's options is checked, at every level** ([#2329](https://github.com/openapi-ts/openapi-typescript/issues/2329), [#1525](https://github.com/openapi-ts/openapi-typescript/issues/1525), [#1769](https://github.com/openapi-ts/openapi-typescript/issues/1769)). A query, path or header parameter, a body property or an option that the document or the options don't have is a type error; openapi-fetch accepted any key at any level. Options a custom `fetch` reads belong on `RequestInit` (declare them there, as Next.js does for `next`); a call's `Request` class is now a typed option.
+- **`ClientMethod` and the other call types infer only `parseAs`**, not the whole options object; that's what lets TypeScript check the options. Code that names their type parameters changes from `Init` to `Parse`.
 
 ## Helper types
 
@@ -35,4 +37,10 @@ These fix openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0 where they'r
 - **Readonly arrays keep their methods in response types** ([#2615](https://github.com/openapi-ts/openapi-typescript/issues/2615)). With `--immutable`, `Readable` turned `readonly string[]` into an object with no callable `.map`.
 - **`allOf` members survive narrowing** ([#2620](https://github.com/openapi-ts/openapi-typescript/issues/2620)). `Readable` read an intersection of arrays (`A[] & B[]`, as `allOf` writes it) as one of the two, so after narrowing a union, the other member's properties were missing.
 - **Tuples stay tuples** ([#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632)). `Readable` flattened `[string, string][]`, from `prefixItems`, to `string[][]`.
+- **An empty or blank JSON body is no data** ([#1977](https://github.com/openapi-ts/openapi-typescript/issues/1977)). openapi-fetch threw `Unexpected end of JSON input` for one with a `Content-Length` (or `Content-Length: 0` with chunked encoding) and for one of only whitespace.
+- **Every 2xx status is a success and every 4xx and 5xx an error in the types.** openapi-fetch matched two fixed lists, so a declared 205, 208 or 226 response had no `data` type and a 419 no `error` type. `OkStatus` now lists every registered 2xx status.
 - **A property whose type is `null` is kept** ([#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717)). `Writable` and `Readable` mistook it for a readOnly or writeOnly marker, so a request body couldn't send `{ x: null }` and a response type dropped `x`.
+
+## Kept on purpose
+
+- **`error` is the error response's body** ([#2530](https://github.com/openapi-ts/openapi-typescript/issues/2530), [#2291](https://github.com/openapi-ts/openapi-typescript/issues/2291), [#2350](https://github.com/openapi-ts/openapi-typescript/issues/2350)), so it is `undefined` when that body is empty, and `data` can't be narrowed by checking `error` for such responses. Check `data`, or `response.ok`. Giving `error` an invented value would put a shape in the types that no document describes.

@@ -355,6 +355,7 @@ describe("request", () => {
     const customFetch = createCustomFetch({});
     const client = createClient<paths>({ baseUrl: "https://fakeurl.example", fetch: customFetch });
     client.GET("/resources", {
+      // @ts-expect-error -- not a known option: openapi-typekit-fetch checks every option key
       customProperty: "value",
     });
   });

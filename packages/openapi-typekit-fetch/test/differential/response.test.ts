@@ -12,7 +12,31 @@ interface ResponseCase {
 }
 
 /** Where the results are meant to differ; see docs/differences.md. */
-export const RESPONSE_DIFFERENCES: readonly IntendedDifference<ResponseCase>[] = [];
+export const RESPONSE_DIFFERENCES: readonly IntendedDifference<ResponseCase>[] = [
+  {
+    issue: "#1977",
+    reason:
+      "A blank JSON body is no data, whatever its headers say; openapi-fetch threw a SyntaxError when it had a " +
+      "Content-Length or was only whitespace.",
+    matches: (testCase) =>
+      testCase.parseAs === "json" &&
+      testCase.method === "GET" &&
+      testCase.status < 300 &&
+      (testCase.body === null || (typeof testCase.body === "string" && testCase.body.trim() === "")),
+    check: (ours, upstream) => {
+      const threw =
+        typeof upstream === "object" &&
+        upstream !== null &&
+        "thrown" in upstream &&
+        (upstream.thrown as { name?: string }).name === "SyntaxError";
+      if (threw) {
+        expect(ours).toMatchObject({ result: { data: undefined } });
+      } else {
+        expect(ours).toEqual(upstream);
+      }
+    },
+  },
+];
 
 const BODIES = [
   "",

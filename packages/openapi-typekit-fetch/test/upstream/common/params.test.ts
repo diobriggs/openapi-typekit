@@ -373,6 +373,7 @@ describe("params", () => {
 
         await client.GET("/query-params", {
           params: {
+            // @ts-expect-error -- not in the document: openapi-typekit-fetch checks every parameter key
             query: { array: [], second_array: [], third_array: [] },
           },
         });

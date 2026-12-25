@@ -273,10 +273,10 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       if (parseAs === "stream") {
         return { data: finalResponse.body, response: finalResponse };
       }
-      if (parseAs === "json" && !contentLength) {
-        // Without a Content-Length, read text first, so an empty 200 doesn't fail to parse.
+      if (parseAs === "json") {
+        // Text first, so an empty or blank body is no data rather than a parse error, whatever its headers say.
         const raw = await finalResponse.text();
-        return { data: raw ? (JSON.parse(raw) as unknown) : undefined, response: finalResponse };
+        return { data: raw.trim() ? (JSON.parse(raw) as unknown) : undefined, response: finalResponse };
       }
       return { data: await finalResponse[parseAs](), response: finalResponse };
     }
