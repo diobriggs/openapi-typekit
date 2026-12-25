@@ -1,0 +1,321 @@
+/*
+ * The client's public types, ported from openapi-fetch 0.17.0's declarations (MIT, Drew Powers; see
+ * THIRD-PARTY-NOTICES.md).
+ */
+
+import type {
+  ErrorResponse,
+  FilterKeys,
+  HttpMethod,
+  IsOperationRequestBodyOptional,
+  MediaType,
+  OperationRequestBodyContent,
+  PathsWithMethod,
+  Readable,
+  RequiredKeysOf,
+  ResponseObjectMap,
+  SuccessResponse,
+  Writable,
+} from "./helpers/index.ts";
+
+/** A `fetch` the client can call: the request, and the `requestInitExt` option where the runtime supports it. */
+export type Fetch = (input: Request, requestInitExt?: Record<string, unknown>) => Promise<Response>;
+
+/** Options for each client instance. */
+export interface ClientOptions extends Omit<RequestInit, "headers"> {
+  /** The root URL of every request. */
+  baseUrl?: string;
+  /** The `fetch` to call (default: `globalThis.fetch`). */
+  fetch?: Fetch;
+  /** The `Request` class to build requests with (default: `globalThis.Request`). */
+  Request?: typeof Request;
+  /** How every request's query parameters are serialized. */
+  querySerializer?: QuerySerializer<unknown> | QuerySerializerOptions;
+  /** How every request's body is serialized. It gets every operation's body, so the body is `unknown`. */
+  bodySerializer?: ClientBodySerializer;
+  /** How every request's path parameters are serialized. */
+  pathSerializer?: PathSerializer;
+  /** Headers for every request. */
+  headers?: HeadersOptions;
+  /** Passed to `fetch` as its second argument where the runtime supports it (Node.js's undici), such as `dispatcher`. */
+  requestInitExt?: Record<string, unknown>;
+}
+
+/** Headers as `fetch` takes them, or an object whose `null` values remove a header and whose arrays repeat it. */
+export type HeadersOptions =
+  | Required<RequestInit>["headers"]
+  | Record<string, string | number | boolean | (string | number | boolean)[] | null | undefined>;
+
+/** Serializes an operation's query parameters to a query string. */
+export type QuerySerializer<T> = (
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["parameters"] under `any` keeps an `any` operation open; `infer` would turn it into `unknown`
+  query: T extends { parameters: any } ? NonNullable<T["parameters"]["query"]> : Record<string, unknown>,
+) => string;
+
+/** How arrays and objects in the query are serialized. @see https://swagger.io/docs/specification/serialization/#query */
+export interface QuerySerializerOptions {
+  /** Arrays. Default: `form`, exploded. */
+  array?: {
+    style: "form" | "spaceDelimited" | "pipeDelimited";
+    explode: boolean;
+  };
+  /** Objects. Default: `deepObject`, exploded. */
+  object?: {
+    style: "form" | "deepObject";
+    explode: boolean;
+  };
+  /**
+   * Whether the reserved characters `:/?#[]@!$&'()*+,;=` are sent as they are rather than percent-encoded. Default:
+   * `false`.
+   */
+  allowReserved?: boolean;
+}
+
+/** Serializes an operation's request body, given the request's headers. */
+export type BodySerializer<T> = (body: OperationRequestBodyContent<T>, headers: Headers) => RequestInit["body"];
+
+/** Serializes the request body of any operation, given the request's headers. */
+export type ClientBodySerializer = (body: unknown, headers: Headers) => RequestInit["body"];
+
+/** Puts the path parameters into the path. */
+export type PathSerializer = (pathname: string, pathParams: Record<string, unknown>) => string;
+
+/** What each `parseAs` reads the response body as. */
+interface BodyType<T = unknown> {
+  json: T;
+  text: Awaited<ReturnType<Response["text"]>>;
+  blob: Awaited<ReturnType<Response["blob"]>>;
+  arrayBuffer: Awaited<ReturnType<Response["arrayBuffer"]>>;
+  stream: Response["body"];
+}
+
+/** How the response body is read. Default: `json`. */
+export type ParseAs = keyof BodyType;
+
+/** The type of `data` for the options' `parseAs`. */
+export type ParseAsResponse<T, Options> = Options extends { parseAs: ParseAs } ? BodyType<T>[Options["parseAs"]] : T;
+
+/** The `params` of a call whose operation has no parameters. */
+export interface DefaultParamsOption {
+  params?: {
+    query?: Record<string, unknown>;
+  };
+}
+
+/** The `params` of a call: required when the operation has a required parameter. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["parameters"] under `any` keeps an `any` operation open; `infer` would turn it into `unknown`
+export type ParamsOption<T> = T extends { parameters: any }
+  ? RequiredKeysOf<T["parameters"]> extends never
+    ? { params?: T["parameters"] }
+    : { params: T["parameters"] }
+  : DefaultParamsOption;
+
+/** The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out. */
+export type RequestBodyOption<T> =
+  Writable<OperationRequestBodyContent<T>> extends never
+    ? { body?: never }
+    : IsOperationRequestBodyOptional<T> extends true
+      ? { body?: Writable<OperationRequestBodyContent<T>> }
+      : { body: Writable<OperationRequestBodyContent<T>> };
+
+/** The options of a call. */
+export type FetchOptions<T> = RequestOptions<T> & Omit<RequestInit, "body" | "headers">;
+
+/** What a call resolves to: the 2XX content as `data`, or the error content as `error`. `Readable` leaves writeOnly properties out. */
+export type FetchResponse<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the operation is read as a response map, which unknown can't index
+  T extends Record<string | number, any>,
+  Options,
+  Media extends MediaType,
+> =
+  | {
+      data: ParseAsResponse<Readable<SuccessResponse<ResponseObjectMap<T>, Media>>, Options>;
+      error?: never;
+      response: Response;
+    }
+  | {
+      data?: never;
+      error: Readable<ErrorResponse<ResponseObjectMap<T>, Media>>;
+      response: Response;
+    };
+
+/** The options of a call that aren't `RequestInit` options. */
+export type RequestOptions<T> = ParamsOption<T> &
+  RequestBodyOption<T> & {
+    baseUrl?: string;
+    querySerializer?: QuerySerializer<T> | QuerySerializerOptions;
+    bodySerializer?: BodySerializer<T>;
+    pathSerializer?: PathSerializer;
+    parseAs?: ParseAs;
+    fetch?: Fetch;
+    headers?: HeadersOptions;
+    middleware?: Middleware[];
+  };
+
+/** The options a call ran with, after its own options were merged with the client's. */
+export interface MergedOptions<T = unknown> {
+  baseUrl: string;
+  parseAs: ParseAs;
+  querySerializer: QuerySerializer<T>;
+  bodySerializer: ClientBodySerializer;
+  pathSerializer: PathSerializer;
+  fetch: Fetch;
+}
+
+/** The parameters a call passed, by location. */
+export interface MiddlewareRequestParams {
+  query?: Record<string, unknown>;
+  header?: Record<string, unknown>;
+  path?: Record<string, unknown>;
+  cookie?: Record<string, unknown>;
+}
+
+/** What every middleware callback receives. */
+export interface MiddlewareCallbackParams {
+  /** The request about to be sent. */
+  request: Request;
+  /** The OpenAPI path, with its `{parameters}`. */
+  readonly schemaPath: string;
+  /** The parameters the call passed. */
+  readonly params: MiddlewareRequestParams;
+  /** An ID for this call, the same in each of its callbacks. */
+  readonly id: string;
+  /** The options the call runs with. */
+  readonly options: MergedOptions;
+}
+
+// `void` in these unions keeps callbacks that return nothing, such as `async onRequest() { ... }`, assignable.
+type MiddlewareOnRequest = (
+  options: MiddlewareCallbackParams,
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- see above
+) => void | Request | Response | undefined | Promise<Request | Response | undefined | void>;
+type MiddlewareOnResponse = (
+  options: MiddlewareCallbackParams & { response: Response },
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- see above
+) => void | Response | undefined | Promise<Response | undefined | void>;
+type MiddlewareOnError = (
+  options: MiddlewareCallbackParams & { error: unknown },
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- see above
+) => void | Response | Error | Promise<void | Response | Error>;
+
+/** Middleware: at least one of `onRequest`, `onResponse` and `onError`. */
+export type Middleware =
+  | {
+      onRequest: MiddlewareOnRequest;
+      onResponse?: MiddlewareOnResponse;
+      onError?: MiddlewareOnError;
+    }
+  | {
+      onRequest?: MiddlewareOnRequest;
+      onResponse: MiddlewareOnResponse;
+      onError?: MiddlewareOnError;
+    }
+  | {
+      onRequest?: MiddlewareOnRequest;
+      onResponse?: MiddlewareOnResponse;
+      onError: MiddlewareOnError;
+    };
+
+/** A call's options: optional when the operation needs no parameters or body. */
+export type MaybeOptionalInit<Params, Location extends keyof Params> =
+  RequiredKeysOf<FetchOptions<FilterKeys<Params, Location>>> extends never
+    ? FetchOptions<FilterKeys<Params, Location>> | undefined
+    : FetchOptions<FilterKeys<Params, Location>>;
+
+// The init argument: optional or required, with any extra keys allowed. The extra keys must be added after inference,
+// or TypeScript can't tell whether init is required.
+type InitParam<Init> =
+  RequiredKeysOf<Init> extends never ? [(Init & Record<string, unknown>)?] : [Init & Record<string, unknown>];
+
+/** A client method for one HTTP method, such as `GET`. */
+export type ClientMethod<
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an operation is any non-nullish value, which FetchResponse's constraint accepts
+  Paths extends Record<string, Record<HttpMethod, {}>>,
+  Method extends HttpMethod,
+  Media extends MediaType,
+> = <Path extends PathsWithMethod<Paths, Method>, Init extends MaybeOptionalInit<Paths[Path], Method>>(
+  url: Path,
+  ...init: InitParam<Init>
+) => Promise<FetchResponse<Paths[Path][Method], Init, Media>>;
+
+/** `client.request`: a call with the HTTP method as its first argument. */
+export type ClientRequestMethod<
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an operation is any non-nullish value, which FetchResponse's constraint accepts
+  Paths extends Record<string, Record<HttpMethod, {}>>,
+  Media extends MediaType,
+> = <
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Init extends MaybeOptionalInit<Paths[Path], Method>,
+>(
+  method: Method,
+  url: Path,
+  ...init: InitParam<Init>
+) => Promise<FetchResponse<Paths[Path][Method], Init, Media>>;
+
+/** The methods of one path on a path-based client. */
+export type ClientForPath<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a path item is read as a map of operations, which unknown can't index
+  PathInfo extends Record<string | number, any>,
+  Media extends MediaType,
+> = {
+  [Method in keyof PathInfo as Uppercase<string & Method>]: <Init extends MaybeOptionalInit<PathInfo, Method>>(
+    ...init: InitParam<Init>
+  ) => Promise<FetchResponse<PathInfo[Method], Init, Media>>;
+};
+
+/** A client for the paths of an OpenAPI document. */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- generated `paths` interfaces have no index signature, so only {} accepts them
+export interface Client<Paths extends {}, Media extends MediaType = MediaType> {
+  /** Call an endpoint with the HTTP method as the first argument. */
+  request: ClientRequestMethod<Paths, Media>;
+  /** Call a GET endpoint. */
+  GET: ClientMethod<Paths, "get", Media>;
+  /** Call a PUT endpoint. */
+  PUT: ClientMethod<Paths, "put", Media>;
+  /** Call a POST endpoint. */
+  POST: ClientMethod<Paths, "post", Media>;
+  /** Call a DELETE endpoint. */
+  DELETE: ClientMethod<Paths, "delete", Media>;
+  /** Call an OPTIONS endpoint. */
+  OPTIONS: ClientMethod<Paths, "options", Media>;
+  /** Call a HEAD endpoint. */
+  HEAD: ClientMethod<Paths, "head", Media>;
+  /** Call a PATCH endpoint. */
+  PATCH: ClientMethod<Paths, "patch", Media>;
+  /** Call a TRACE endpoint. */
+  TRACE: ClientMethod<Paths, "trace", Media>;
+  /** Add middleware for every call. */
+  use(...middleware: Middleware[]): void;
+  /** Remove middleware `use` added. */
+  eject(...middleware: Middleware[]): void;
+}
+
+/** The paths of a client that have the given method. */
+export type ClientPathsWithMethod<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches a client for any paths and media types
+  CreatedClient extends Client<any, any>,
+  Method extends HttpMethod,
+> = CreatedClient extends Client<infer Paths> ? PathsWithMethod<Paths, Method> : never;
+
+/** The `data` a client's call to a path and method resolves to. */
+export type MethodResponse<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches a client for any paths and media types
+  CreatedClient extends Client<any, any>,
+  Method extends HttpMethod,
+  Path extends ClientPathsWithMethod<CreatedClient, Method>,
+  Options = object,
+> =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated `paths` interfaces fit an index signature only when its values are `any`
+  CreatedClient extends Client<infer Paths extends Record<string, any>, infer Media extends MediaType>
+    ? NonNullable<FetchResponse<Paths[Path][Method], Options, Media>["data"]>
+    : never;
+
+/** A client called by path, such as `client["/users/{id}"].GET(...)`. */
+export type PathBasedClient<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a paths object is read as a map of path items, which unknown can't index
+  Paths extends Record<string | number, any>,
+  Media extends MediaType = MediaType,
+> = {
+  [Path in keyof Paths]: ClientForPath<Paths[Path], Media>;
+};

@@ -4,9 +4,21 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 
 ## Imports
 
-| openapi-fetch                | openapi-typekit-fetch           |
-| ---------------------------- | ------------------------------- |
-| `openapi-typescript-helpers` | `openapi-typekit-fetch/helpers` |
+| openapi-fetch                              | openapi-typekit-fetch                                  |
+| ------------------------------------------ | ------------------------------------------------------ |
+| `import createClient from "openapi-fetch"` | `import { createClient } from "openapi-typekit-fetch"` |
+| `import { … } from "openapi-fetch"`        | `import { … } from "openapi-typekit-fetch"`            |
+| `openapi-typescript-helpers`               | `openapi-typekit-fetch/helpers`                        |
+
+## The client
+
+- **Named exports only.** There is no default export, so ES modules and CommonJS read the same: `import { createClient }`, or `require("openapi-typekit-fetch").createClient`.
+- **Internals aren't exported.** openapi-fetch also exported `createFinalURL`, `mergeHeaders`, `removeTrailingSlash`, `randomID`, `createQuerySerializer`, `serializePrimitiveParam`, `serializeObjectParam`, `serializeArrayParam`, `defaultPathSerializer` and `defaultBodySerializer`. Its documentation covers none of them, and a public code search found no project importing them. The types used only to build the exported ones (`ClientForPath`, `ClientRequestMethod`, `MergedOptions`, `MiddlewareRequestParams`, `ParamsOption`, `ParseAsResponse`, `RequestBodyOption`, `RequestOptions`) aren't exported either.
+- **A client-wide `bodySerializer` gets the body as `unknown`** (the new `ClientBodySerializer` type). openapi-fetch typed it `BodySerializer<unknown>`, whose body parameter came out as `undefined`. A call's own `bodySerializer` is still typed by its operation's body.
+- **Body serializers get the request's headers, and return a request body.** openapi-fetch always passed the headers as a second argument but didn't type it, and typed the result `any`; now it is `(body, headers: Headers) => RequestInit["body"]`.
+- **One `Fetch` type** for the `fetch` option of the client and of a call, and for middleware's `options.fetch`: `(input: Request, requestInitExt?) => Promise<Response>`. openapi-fetch typed middleware's `options.fetch` as the global `fetch`, though it is whatever `fetch` the call uses. Middleware annotated with openapi-fetch's `Middleware` type needs the new import.
+- **A `fetch` that rejects with a falsy value** (`undefined`, `null`) is rethrown when no middleware answers it with a response. openapi-fetch carried on and failed reading a response that didn't exist.
+- **The error for an `onError` middleware returning something other than a `Response` or `Error`** carries the original error as its `cause`.
 
 ## Helper types
 

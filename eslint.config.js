@@ -3,7 +3,16 @@ import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["packages/openapi-typekit/reference/", "**/.cache/", "**/coverage/", "**/dist/"] },
+  {
+    ignores: [
+      "packages/openapi-typekit/reference/",
+      // openapi-fetch's own tests, kept as upstream wrote them: they are the port's oracle.
+      "packages/openapi-typekit-fetch/test/upstream/",
+      "**/.cache/",
+      "**/coverage/",
+      "**/dist/",
+    ],
+  },
   {
     extends: [js.configs.recommended, tseslint.configs.strictTypeChecked, tseslint.configs.stylisticTypeChecked],
     languageOptions: {

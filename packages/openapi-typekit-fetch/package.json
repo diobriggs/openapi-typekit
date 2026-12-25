@@ -60,11 +60,12 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "typecheck": "tsc",
+    "typecheck": "tsc -b",
     "test": "vitest run",
     "build": "node scripts/build.ts",
     "smoke": "node scripts/smoke-test.ts",
-    "attw": "attw --pack ."
+    "attw": "attw --pack .",
+    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.6"
