@@ -33,6 +33,7 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 - **`RequiredKeysOf` gives only the required keys.** For an object with required and optional keys, openapi-typescript-helpers also gave `undefined` (`RequiredKeysOf<{ a: string; b?: number }>` was `"a" | undefined`); now it is `"a"`. An object with no required keys still gives `never`.
 - **`JSONLike`, `SuccessResponseJSON` and `ErrorResponseJSON` include `+json` media types**, such as `application/problem+json` and `application/vnd.api+json`, as `JSONLike`'s documentation always said. Before, they matched only media types ending in `/json`.
 - **`HttpMethod` includes `"query"`**, OpenAPI 3.2's QUERY, so `PathsWithMethod<paths, "query">` works with no second union to learn. An exhaustive `Record<HttpMethod, …>` needs a `query` key.
+- **`ResponseObjectMap` of a type without `responses` is an empty response map**, `Record<string | number, never>`, where openapi-typescript-helpers gave `unknown`. TypeScript 5.2 and 5.3 rejected `unknown` where the helpers require a response map, so a project without `skipLibCheck` got errors from the package's own declarations (openapi-fetch's too).
 - **`$Read` and `$Write` are interfaces.** They have the same shape, so generated types that use their own `$Read` and `$Write` markers still match.
 
 ## Fixed

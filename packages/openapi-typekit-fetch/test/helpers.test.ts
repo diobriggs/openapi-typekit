@@ -85,7 +85,7 @@ describe("the helper types", () => {
 
   test("the operation helpers read an operation's parts", () => {
     expectTypeOf<ResponseObjectMap<Operation>>().toEqualTypeOf<Operation["responses"]>();
-    expectTypeOf<ResponseObjectMap<{ parameters: object }>>().toBeUnknown();
+    expectTypeOf<ResponseObjectMap<{ parameters: object }>>().toEqualTypeOf<Record<string | number, never>>();
     expectTypeOf<ResponseContent<{ content: { "text/plain": string } }>>().toEqualTypeOf<{ "text/plain": string }>();
     expectTypeOf<ResponseContent<{ description: string }>>().toBeUnknown();
     expectTypeOf<OperationRequestBody<Operation>>().toEqualTypeOf<Operation["requestBody"]>();

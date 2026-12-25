@@ -103,9 +103,12 @@ export type PathsWithMethod<Paths extends object, PathnameMethod extends HttpMet
   [Pathname in keyof Paths]: Paths[Pathname] extends Record<PathnameMethod, unknown> ? Pathname : never;
 }[keyof Paths];
 
-/** An operation's `responses`. */
+/**
+ * An operation's `responses`, or an empty response map for a type without them. The empty map, not `unknown`, keeps the
+ * result a response map, which TypeScript 5.2 and 5.3 need to accept it where one is required.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["responses"] under `any` keeps the result usable as a response map when T is generic
-export type ResponseObjectMap<T> = T extends { responses: any } ? T["responses"] : unknown;
+export type ResponseObjectMap<T> = T extends { responses: any } ? T["responses"] : Record<string | number, never>;
 
 /** A response's `content`. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["content"] under `any` keeps an `any` response open; `infer` would turn it into `unknown`

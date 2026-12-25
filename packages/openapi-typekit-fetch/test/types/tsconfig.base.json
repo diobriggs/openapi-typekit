@@ -1,12 +1,13 @@
 {
   // What the type matrix checks: the tests, compiled against the built package as a consumer installs it, with
-  // upstream's strictness (strict, noUncheckedIndexedAccess).
+  // upstream's strictness (strict, noUncheckedIndexedAccess). skipLibCheck stays off, so the shipped declarations are
+  // checked too, as in a project without it.
   "compilerOptions": {
     "target": "es2022",
     "lib": ["es2022", "dom", "dom.iterable"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true,
+    "skipLibCheck": false,
     "noEmit": true,
     "types": []
   },
