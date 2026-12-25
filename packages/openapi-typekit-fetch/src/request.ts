@@ -43,8 +43,9 @@ export function mergeHeaders(...allHeaders: (HeadersOptions | Record<string, unk
     if (!headers || typeof headers !== "object") {
       continue;
     }
+    // Headers, a list of name and value pairs, or an object of names.
     const entries: Iterable<[string, unknown]> =
-      headers instanceof Headers ? headers.entries() : Object.entries(headers);
+      headers instanceof Headers ? headers.entries() : Array.isArray(headers) ? headers : Object.entries(headers);
     for (const [name, value] of entries) {
       if (value === null) {
         finalHeaders.delete(name);

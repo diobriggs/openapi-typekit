@@ -11,8 +11,8 @@ export interface IntendedDifference<Case> {
   /** What this package does instead, and why. */
   readonly reason: string;
   readonly matches: (testCase: Case) => boolean;
-  /** Checks this package's documented behavior, given both outcomes. */
-  readonly check: (ours: unknown, upstream: unknown) => void;
+  /** Checks this package's documented behavior, given both outcomes and the case. */
+  readonly check: (ours: unknown, upstream: unknown, testCase: Case) => void;
 }
 
 /** The first difference a case matches, if any. */

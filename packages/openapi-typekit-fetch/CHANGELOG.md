@@ -9,5 +9,6 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - Every parameter, body property and option a call passes is type-checked, at every level.
 - Fixes for openapi-fetch's response and request body types: readonly arrays, `allOf` members after narrowing, tuples and `null` properties; for every 2xx, 4xx and 5xx status declared, not only the ones in a fixed list; and for bodies whose properties are all optional, which accepted any value.
 - An empty or blank JSON body is no data, instead of a parse error.
+- A string body under a `text/*` content type is sent as written, a form content type with parameters is still URL-encoded, and headers given as a list of pairs are sent by name.
 
 See [Switching from openapi-fetch](docs/differences.md) for every difference.

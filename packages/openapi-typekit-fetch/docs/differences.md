@@ -40,7 +40,18 @@ These fix openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0 where they'r
 - **An empty or blank JSON body is no data** ([#1977](https://github.com/openapi-ts/openapi-typescript/issues/1977)). openapi-fetch threw `Unexpected end of JSON input` for one with a `Content-Length` (or `Content-Length: 0` with chunked encoding) and for one of only whitespace.
 - **Every 2xx status is a success and every 4xx and 5xx an error in the types.** openapi-fetch matched two fixed lists, so a declared 205, 208 or 226 response had no `data` type and a 419 no `error` type. `OkStatus` now lists every registered 2xx status.
 - **A body whose properties are all optional rejects a value that shares none of them.** openapi-fetch's `Writable` returned an intersection with `{}`, which TypeScript doesn't check that way, so a number, a `Date` or a `FormData` passed as such a body. To send a `multipart/form-data` body as `FormData`, pass the object and a `bodySerializer` that builds the `FormData`, as openapi-fetch's documentation shows.
+- **A string body under a `text/*` content type is sent as written** ([#2555](https://github.com/openapi-ts/openapi-typescript/issues/2555), [#2382](https://github.com/openapi-ts/openapi-typescript/issues/2382)). openapi-fetch JSON-encoded it, so `a,b` sent as `text/csv` arrived as `"a,b"`. Under a JSON content type, or none, a string is still JSON-encoded, which is correct JSON for a string.
+- **A form content type with parameters is still URL-encoded.** openapi-fetch compared the whole header, so `application/x-www-form-urlencoded; charset=UTF-8` sent the body as JSON.
+- **Headers given as a list of name and value pairs are sent by name.** openapi-fetch read the list as an object and sent a header named `0`.
 - **A property whose type is `null` is kept** ([#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717)). `Writable` and `Readable` mistook it for a readOnly or writeOnly marker, so a request body couldn't send `{ x: null }` and a response type dropped `x`.
+
+## Checked, not reproduced
+
+Reported against openapi-fetch on one platform each. The client doesn't compute these, and tests with a real server in Node, Chromium, Firefox and WebKit show the platform's own behavior; the tests stay, in `test/node/platform-reports.test.ts` and `test/e2e/browser.e2e.ts`.
+
+- **An empty `Content-Length` on JSON requests** ([#2363](https://github.com/openapi-ts/openapi-typescript/issues/2363), Bun): every JSON request carries its byte length.
+- **A wrong `Content-Length` on multipart requests** ([#2328](https://github.com/openapi-ts/openapi-typescript/issues/2328), React Native): every multipart request carries its byte length.
+- **`onError` not called when `fetch` rejects** ([#2557](https://github.com/openapi-ts/openapi-typescript/issues/2557), React Native): it's called once, with the error.
 
 ## Kept on purpose
 

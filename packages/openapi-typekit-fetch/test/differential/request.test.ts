@@ -11,7 +11,26 @@ interface RequestCase {
 }
 
 /** Where the requests are meant to differ; see docs/differences.md. */
-export const REQUEST_DIFFERENCES: readonly IntendedDifference<RequestCase>[] = [];
+export const REQUEST_DIFFERENCES: readonly IntendedDifference<RequestCase>[] = [
+  {
+    issue: "#2555, #2382",
+    reason: "A string body under a text/* content type is sent as written; openapi-fetch JSON-encoded it.",
+    matches: (testCase) =>
+      typeof testCase.init.body === "string" && contentType(testCase)?.startsWith("text/") === true,
+    check: (ours, upstream, testCase) => {
+      expect(ours).toEqual({ ...(upstream as object), body: testCase.init.body });
+    },
+  },
+];
+
+/** The Content-Type a case's call sets: its own headers win over the client's. */
+function contentType(testCase: RequestCase): string | undefined {
+  const fromHeaders = (headers: unknown): string | undefined =>
+    typeof headers === "object" && headers !== null && "Content-Type" in headers
+      ? String(headers["Content-Type"])
+      : undefined;
+  return fromHeaders(testCase.init.headers) ?? fromHeaders(testCase.client.headers);
+}
 
 const PRIMITIVES = ["a", "hello world", "ü", "a/b?c#d", "x&y=z", "50%", "", 0, 42, -1.5, true, false] as const;
 const PATHS = [
@@ -151,16 +170,16 @@ describe("requests match openapi-fetch 0.17.0", () => {
       await settle(() => send(ours, testCase)),
       await settle(() => send(upstream, testCase)),
     ];
-    const difference = intendedDifference(REQUEST_DIFFERENCES, testCase);
-    if (difference) {
-      difference.check(ourOutcome, upstreamOutcome);
-      return;
-    }
     expect("thrown" in ourOutcome ? ourOutcome.thrown : undefined).toEqual(
       "thrown" in upstreamOutcome ? upstreamOutcome.thrown : undefined,
     );
-    expect(sent.ours ? await snapshotRequest(sent.ours) : undefined).toEqual(
-      sent.upstream ? await snapshotRequest(sent.upstream) : undefined,
-    );
+    const ourRequest = sent.ours ? await snapshotRequest(sent.ours) : undefined;
+    const upstreamRequest = sent.upstream ? await snapshotRequest(sent.upstream) : undefined;
+    const difference = intendedDifference(REQUEST_DIFFERENCES, testCase);
+    if (difference && ourRequest && upstreamRequest) {
+      difference.check(ourRequest, upstreamRequest, testCase);
+      return;
+    }
+    expect(ourRequest).toEqual(upstreamRequest);
   });
 });

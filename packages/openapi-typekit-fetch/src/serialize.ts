@@ -211,12 +211,24 @@ export function defaultPathSerializer(pathname: string, pathParams: Record<strin
   return nextURL;
 }
 
-/** A body as `fetch` sends it: `FormData` as is, URL-encoded for that content type, and JSON otherwise. */
+/** The media type of a Content-Type value, lowercase and without parameters such as `charset`. */
+function mediaType(contentType: string | null): string | undefined {
+  return contentType?.split(";")[0]?.trim().toLowerCase();
+}
+
+/**
+ * A body as `fetch` sends it: `FormData` as is, URL-encoded for that content type, a string as written for a `text/*`
+ * one, and JSON otherwise.
+ */
 export function defaultBodySerializer(body: unknown, headers: Headers): RequestInit["body"] {
   if (body instanceof FormData) {
     return body;
   }
-  if (headers.get("Content-Type") === "application/x-www-form-urlencoded") {
+  const type = mediaType(headers.get("Content-Type"));
+  if (typeof body === "string" && type?.startsWith("text/")) {
+    return body;
+  }
+  if (type === "application/x-www-form-urlencoded") {
     // URLSearchParams converts the body's members to strings itself.
     return new URLSearchParams(body as ConstructorParameters<typeof URLSearchParams>[0]).toString();
   }
