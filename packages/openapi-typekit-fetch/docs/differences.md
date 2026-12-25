@@ -27,3 +27,12 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 - **`RequiredKeysOf` gives only the required keys.** For an object with required and optional keys, openapi-typescript-helpers also gave `undefined` (`RequiredKeysOf<{ a: string; b?: number }>` was `"a" | undefined`); now it is `"a"`. An object with no required keys still gives `never`.
 - **`JSONLike`, `SuccessResponseJSON` and `ErrorResponseJSON` include `+json` media types**, such as `application/problem+json` and `application/vnd.api+json`, as `JSONLike`'s documentation always said. Before, they matched only media types ending in `/json`.
 - **`$Read` and `$Write` are interfaces.** They have the same shape, so generated types that use their own `$Read` and `$Write` markers still match.
+
+## Fixed
+
+These fix openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0 where they're wrong. Each has a test that failed before the fix.
+
+- **Readonly arrays keep their methods in response types** ([#2615](https://github.com/openapi-ts/openapi-typescript/issues/2615)). With `--immutable`, `Readable` turned `readonly string[]` into an object with no callable `.map`.
+- **`allOf` members survive narrowing** ([#2620](https://github.com/openapi-ts/openapi-typescript/issues/2620)). `Readable` read an intersection of arrays (`A[] & B[]`, as `allOf` writes it) as one of the two, so after narrowing a union, the other member's properties were missing.
+- **Tuples stay tuples** ([#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632)). `Readable` flattened `[string, string][]`, from `prefixItems`, to `string[][]`.
+- **A property whose type is `null` is kept** ([#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717)). `Writable` and `Readable` mistook it for a readOnly or writeOnly marker, so a request body couldn't send `{ x: null }` and a response type dropped `x`.

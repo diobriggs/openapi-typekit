@@ -1,0 +1,97 @@
+openapi: 3.1.0
+info: { title: Readable and Writable regressions, version: "1" }
+paths:
+  /shape:
+    get:
+      responses:
+        "200":
+          description: A union whose members narrow on `kind` and extend a base with allOf (openapi-fetch #2620).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Shape" }
+  /pairs:
+    get:
+      responses:
+        "200":
+          description: An array of two-item tuples (openapi-fetch #2632).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: array, prefixItems: [{ type: string }, { type: string }], minItems: 2, maxItems: 2 }
+  /names:
+    get:
+      responses:
+        "200":
+          description: An array of strings, readonly under --immutable (openapi-fetch #2615).
+          content:
+            application/json:
+              schema: { type: array, items: { type: string } }
+  /nullable:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Nullable" }
+      responses:
+        "200":
+          description: The body, echoed (openapi-fetch #2717).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Nullable" }
+components:
+  schemas:
+    Shape:
+      oneOf: [{ $ref: "#/components/schemas/Circle" }, { $ref: "#/components/schemas/Square" }]
+      discriminator: { propertyName: kind }
+    Group:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Item" } }
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }
+    Circle:
+      type: object
+      required: [kind, groups]
+      properties:
+        kind: { type: string, enum: [Circle] }
+        groups: { type: array, items: { $ref: "#/components/schemas/CircleGroup" } }
+    CircleGroup:
+      allOf: [{ $ref: "#/components/schemas/Group" }]
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CircleItem" } }
+    CircleItem:
+      allOf: [{ $ref: "#/components/schemas/Item" }]
+      type: object
+      required: [radius]
+      properties:
+        radius: { type: number }
+    Square:
+      type: object
+      required: [kind, groups]
+      properties:
+        kind: { type: string, enum: [Square] }
+        groups: { type: array, items: { $ref: "#/components/schemas/SquareGroup" } }
+    SquareGroup:
+      allOf: [{ $ref: "#/components/schemas/Group" }]
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SquareItem" } }
+    SquareItem:
+      allOf: [{ $ref: "#/components/schemas/Item" }]
+      type: object
+      required: [side]
+      properties:
+        side: { type: number }
+    Nullable:
+      type: object
+      properties:
+        x: { type: "null" }
