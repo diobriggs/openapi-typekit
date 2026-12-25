@@ -1,0 +1,14 @@
+{
+  // Upstream's tests compile with upstream's settings: strict with noUncheckedIndexedAccess, without this repository's
+  // stricter exactOptionalPropertyTypes and noImplicitReturns, which some of them break on purpose (passing undefined
+  // to check how the runtime handles it).
+  "extends": "../../tsconfig.src.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.upstream.tsbuildinfo",
+    "exactOptionalPropertyTypes": false,
+    "noImplicitReturns": false,
+    "noImplicitOverride": false
+  },
+  "include": ["."],
+  "exclude": ["no-strict-null-checks"]
+}

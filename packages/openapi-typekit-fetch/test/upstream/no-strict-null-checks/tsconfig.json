@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../../node_modules/.tmp/tsconfig.upstream-no-strict-null-checks.tsbuildinfo",
+    "strictNullChecks": false
+  },
+  "include": ["."],
+  "exclude": []
+}

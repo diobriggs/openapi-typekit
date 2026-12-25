@@ -98,7 +98,8 @@ export type PathsWithMethod<Paths extends object, PathnameMethod extends HttpMet
 export type ResponseObjectMap<T> = T extends { responses: any } ? T["responses"] : unknown;
 
 /** A response's `content`. */
-export type ResponseContent<T> = T extends { content: infer Content } ? Content : unknown;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["content"] under `any` keeps an `any` response open; `infer` would turn it into `unknown`
+export type ResponseContent<T> = T extends { content: any } ? T["content"] : unknown;
 
 /** An operation's `requestBody`. */
 export type OperationRequestBody<T> = "requestBody" extends keyof T ? T["requestBody"] : never;

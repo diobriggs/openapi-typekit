@@ -21,7 +21,7 @@ const typescript = path.join(path.dirname(require.resolve("typescript/package.js
 
 /** The runtime exports of each entry point, sorted. The helpers are types only. */
 const RUNTIME_EXPORTS: Record<string, readonly string[]> = {
-  "openapi-typekit-fetch": [],
+  "openapi-typekit-fetch": ["createClient", "createPathBasedClient", "wrapAsPathBasedClient"],
   "openapi-typekit-fetch/helpers": [],
 };
 
@@ -43,9 +43,24 @@ process.stdout.write(JSON.stringify([${ENTRY_POINTS.map((_, index) => `Object.ke
 const CJS = `process.stdout.write(JSON.stringify([${ENTRY_POINTS.map((entry) => `Object.keys(require("${entry}")).sort()`).join(", ")}]));
 `;
 
-const CONSUMER = `import type { HttpMethod } from "openapi-typekit-fetch/helpers";
+// A typed call, which only compiles when both entry points' types resolve.
+const CONSUMER = `import { createClient } from "openapi-typekit-fetch";
+import type { HttpMethod } from "openapi-typekit-fetch/helpers";
+
+interface paths {
+  "/pets/{id}": {
+    get: {
+      parameters: { path: { id: number } };
+      responses: { 200: { content: { "application/json": { name: string } } } };
+    };
+  };
+}
 
 export const method: HttpMethod = "get";
+export async function petName(): Promise<string | undefined> {
+  const { data } = await createClient<paths>().GET("/pets/{id}", { params: { path: { id: 1 } } });
+  return data?.name;
+}
 `;
 
 /** The compiler options for each module resolution, and the consumer file each one checks. */
