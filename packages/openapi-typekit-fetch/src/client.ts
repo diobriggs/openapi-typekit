@@ -227,7 +227,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       } catch (error) {
         let errorAfterMiddleware: unknown = error;
         // Error middleware runs in reverse order, so the first middleware has the last word.
-        for (const middleware of finalMiddlewares.toReversed()) {
+        for (const middleware of [...finalMiddlewares].reverse()) {
           if (typeof middleware.onError === "function") {
             const result = await middleware.onError({
               request,
@@ -259,7 +259,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       }
 
       // Response middleware runs in reverse order, so the first middleware has the last word.
-      for (const middleware of finalMiddlewares.toReversed()) {
+      for (const middleware of [...finalMiddlewares].reverse()) {
         if (typeof middleware.onResponse === "function") {
           const result = await middleware.onResponse({
             request,
