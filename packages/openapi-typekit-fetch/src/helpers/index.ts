@@ -203,28 +203,55 @@ export interface $Write<T> {
   readonly $write: T;
 }
 
+/**
+ * True when the value, without `null` and `undefined`, is the marker. A value that is only `null` or `undefined` isn't
+ * marked: `NonNullable` of it is `never`, which would otherwise match any marker.
+ */
+type IsMarked<Value, Marker> = [NonNullable<Value>] extends [never]
+  ? false
+  : NonNullable<Value> extends Marker
+    ? true
+    : false;
+
+/**
+ * An array with its items mapped, readonly when it was. Mapping `T[number]` keeps every member of an intersection of
+ * arrays: `allOf` gives `A[] & B[]`, whose items are `A & B`.
+ */
+type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Item[] : readonly Item[];
+
+/** `true` for `any`, which `Readable` and `Writable` leave as it is rather than recursing into it forever. */
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
 /** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
 export type Readable<T> =
-  T extends $Write<unknown>
-    ? never
-    : T extends $Read<infer U>
-      ? Readable<U>
-      : T extends (infer E)[]
-        ? Readable<E>[]
-        : T extends object
-          ? { [K in keyof T as NonNullable<T[K]> extends $Write<unknown> ? never : K]: Readable<T[K]> }
-          : T;
+  IsAny<T> extends true
+    ? T
+    : T extends $Write<unknown>
+      ? never
+      : T extends $Read<infer U>
+        ? Readable<U>
+        : T extends readonly unknown[]
+          ? number extends T["length"]
+            ? MappedArray<T, Readable<T[number]>>
+            : { [K in keyof T]: Readable<T[K]> }
+          : T extends object
+            ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
+            : T;
 
 /** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
 export type Writable<T> =
-  T extends $Read<unknown>
-    ? never
-    : T extends $Write<infer U>
-      ? Writable<U>
-      : T extends (infer E)[]
-        ? Writable<E>[]
-        : T extends object
-          ? { [K in keyof T as NonNullable<T[K]> extends $Read<unknown> ? never : K]: Writable<T[K]> } & {
-              [K in keyof T as NonNullable<T[K]> extends $Read<unknown> ? K : never]?: never;
-            }
-          : T;
+  IsAny<T> extends true
+    ? T
+    : T extends $Read<unknown>
+      ? never
+      : T extends $Write<infer U>
+        ? Writable<U>
+        : T extends readonly unknown[]
+          ? number extends T["length"]
+            ? MappedArray<T, Writable<T[number]>>
+            : { [K in keyof T]: Writable<T[K]> }
+          : T extends object
+            ? { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
+                [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
+              }
+            : T;

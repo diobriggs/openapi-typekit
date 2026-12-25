@@ -65,7 +65,7 @@
     "build": "node scripts/build.ts",
     "smoke": "node scripts/smoke-test.ts",
     "attw": "attw --pack .",
-    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml && node ../openapi-typekit/src/cli.ts test/e2e/schemas/e2e.yaml -o test/e2e/schemas/e2e.d.ts",
+    "generate:test-schemas": "node scripts/generate-test-schemas.ts",
     "types": "node scripts/type-matrix.ts",
     "e2e": "playwright test",
     "size": "node scripts/check-size.ts"
