@@ -1,0 +1,72 @@
+{
+  "name": "openapi-typekit-fetch",
+  "version": "1.0.0",
+  "description": "A typed fetch client for OpenAPI 3.0, 3.1 and 3.2 types from openapi-typekit. A maintained successor to openapi-fetch.",
+  "keywords": [
+    "openapi",
+    "openapi3",
+    "openapi31",
+    "openapi32",
+    "fetch",
+    "typescript",
+    "client",
+    "openapi-fetch"
+  ],
+  "homepage": "https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-fetch#readme",
+  "bugs": "https://github.com/diobriggs/openapi-typekit/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diobriggs/openapi-typekit.git",
+    "directory": "packages/openapi-typekit-fetch"
+  },
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./helpers": {
+      "import": {
+        "types": "./dist/esm/helpers/index.d.ts",
+        "default": "./dist/esm/helpers/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/helpers/index.d.ts",
+        "default": "./dist/cjs/helpers/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "helpers": [
+        "./dist/cjs/helpers/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "build": "node scripts/build.ts",
+    "smoke": "node scripts/smoke-test.ts",
+    "attw": "attw --pack ."
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.6"
+  }
+}

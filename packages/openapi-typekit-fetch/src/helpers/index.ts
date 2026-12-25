@@ -1,0 +1,229 @@
+/*
+ * Types for reading the TypeScript that openapi-typekit generates from an OpenAPI document. They come from
+ * openapi-typescript-helpers 0.1.0 (MIT, Drew Powers; see THIRD-PARTY-NOTICES.md), without its deprecated aliases and
+ * internal inference helpers.
+ */
+
+// HTTP
+
+/** The methods of an OpenAPI 3.0 and 3.1 path item. */
+export type HttpMethod = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
+
+/** 2XX statuses. */
+export type OkStatus = 200 | 201 | 202 | 203 | 204 | 206 | 207 | "2XX";
+
+/** The error statuses, in the order `FirstErrorStatus` looks for them: 5XX, then 4XX, then `default`. */
+type ErrorStatusOrder = [
+  500,
+  501,
+  502,
+  503,
+  504,
+  505,
+  506,
+  507,
+  508,
+  510,
+  511,
+  "5XX",
+  400,
+  401,
+  402,
+  403,
+  404,
+  405,
+  406,
+  407,
+  408,
+  409,
+  410,
+  411,
+  412,
+  413,
+  414,
+  415,
+  416,
+  417,
+  418,
+  420,
+  421,
+  422,
+  423,
+  424,
+  425,
+  426,
+  427,
+  428,
+  429,
+  430,
+  431,
+  444,
+  450,
+  451,
+  497,
+  498,
+  499,
+  "4XX",
+  "default",
+];
+
+/** 4XX and 5XX statuses, and `default`. */
+export type ErrorStatus = ErrorStatusOrder[number];
+
+/** The responses of a response map whose status is a 2XX one. */
+export type OKStatusUnion<T> = FilterKeys<T, OkStatus>;
+
+/** The value of the first status in `Statuses` that `T` has, or `never`. */
+type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends readonly [
+  infer Status extends PropertyKey,
+  ...infer Rest,
+]
+  ? T extends Record<Status, infer Value>
+    ? Value
+    : FirstPresent<T, Rest>
+  : never;
+
+/** The response for the first error status a response map has: 5XX, then 4XX, then `default`. */
+export type FirstErrorStatus<T> = FirstPresent<T, ErrorStatusOrder>;
+
+// OpenAPI objects
+
+/** The paths of a Paths Object that have the given method. */
+export type PathsWithMethod<Paths extends object, PathnameMethod extends HttpMethod> = {
+  [Pathname in keyof Paths]: Paths[Pathname] extends Record<PathnameMethod, unknown> ? Pathname : never;
+}[keyof Paths];
+
+/** An operation's `responses`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["responses"] under `any` keeps the result usable as a response map when T is generic
+export type ResponseObjectMap<T> = T extends { responses: any } ? T["responses"] : unknown;
+
+/** A response's `content`. */
+export type ResponseContent<T> = T extends { content: infer Content } ? Content : unknown;
+
+/** An operation's `requestBody`. */
+export type OperationRequestBody<T> = "requestBody" extends keyof T ? T["requestBody"] : never;
+
+/** The operation with only its `requestBody`. */
+type PickRequestBody<T> = "requestBody" extends keyof T ? Pick<T, "requestBody"> : never;
+
+/** `true` when the operation's request body is optional. */
+export type IsOperationRequestBodyOptional<T> = RequiredKeysOf<PickRequestBody<T>> extends never ? true : false;
+
+/** The `content` of an operation's request body, with `undefined` when the body is optional. */
+export type OperationRequestBodyMediaContent<T> =
+  IsOperationRequestBodyOptional<T> extends true
+    ? ResponseContent<NonNullable<OperationRequestBody<T>>> | undefined
+    : ResponseContent<OperationRequestBody<T>>;
+
+/** The request body of an operation, for any media type. */
+export type OperationRequestBodyContent<T> =
+  FilterKeys<OperationRequestBodyMediaContent<T>, MediaType> extends never
+    ? FilterKeys<NonNullable<OperationRequestBodyMediaContent<T>>, MediaType> | undefined
+    : FilterKeys<OperationRequestBodyMediaContent<T>, MediaType>;
+
+/** The content of every 2XX response in a response map. */
+export type SuccessResponse<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
+  T extends Record<string | number, any>,
+  Media extends MediaType = MediaType,
+> = GetResponseContent<T, Media, OkStatus>;
+
+/** The content of the given responses in a response map, for the given media types. */
+export type GetResponseContent<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
+  T extends Record<string | number, any>,
+  Media extends MediaType = MediaType,
+  ResponseCode extends keyof T = keyof T,
+> = ResponseCode extends keyof T
+  ? {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches content maps of any shape
+      [K in ResponseCode]: T[K]["content"] extends Record<string, any>
+        ? FilterKeys<T[K]["content"], Media> extends never
+          ? T[K]["content"]
+          : FilterKeys<T[K]["content"], Media>
+        : K extends keyof T
+          ? T[K]["content"]
+          : never;
+    }[ResponseCode]
+  : never;
+
+/** The content of every 5XX and 4XX response in a response map. */
+export type ErrorResponse<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
+  T extends Record<string | number, any>,
+  Media extends MediaType = MediaType,
+> = GetResponseContent<T, Media, ErrorStatus>;
+
+/** The JSON content of an operation's 2XX responses. */
+export type SuccessResponseJSON<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- lets ResponseObjectMap's result meet SuccessResponse's constraint
+  PathMethod extends Record<string | number, any>,
+> = SuccessResponse<ResponseObjectMap<PathMethod>, JSONMediaType>;
+
+/** The JSON content of an operation's 5XX and 4XX responses. */
+export type ErrorResponseJSON<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- lets ResponseObjectMap's result meet ErrorResponse's constraint
+  PathMethod extends Record<string | number, any>,
+> = ErrorResponse<ResponseObjectMap<PathMethod>, JSONMediaType>;
+
+/** The JSON request body of an operation. */
+export type RequestBodyJSON<PathMethod> = JSONLike<FilterKeys<OperationRequestBody<PathMethod>, "content">>;
+
+// Generic
+
+/** The values of the keys of `Obj` that match `Matchers`. */
+export type FilterKeys<Obj, Matchers> = Obj[keyof Obj & Matchers];
+
+/** Any `type/subtype` media type. */
+export type MediaType = `${string}/${string}`;
+
+/** JSON media types: `application/json`, and the `+json` structured syntax suffix (RFC 6839), such as `application/problem+json`. */
+type JSONMediaType = `${string}/json` | `${string}/${string}+json`;
+
+/** The values of a content map's JSON media types. */
+export type JSONLike<T> = FilterKeys<T, JSONMediaType>;
+
+/** The required keys of an object, or `never` when none is required. */
+export type RequiredKeysOf<T> = {
+  // `-?` keeps the optional keys' `never` from becoming `undefined` when the mapped type is indexed.
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the empty object type: a key is optional exactly when {} fits an object of only that key
+  [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
+}[keyof T];
+
+// readOnly and writeOnly
+
+/** Marks a readOnly property, which request bodies leave out. */
+export interface $Read<T> {
+  readonly $read: T;
+}
+
+/** Marks a writeOnly property, which response bodies leave out. */
+export interface $Write<T> {
+  readonly $write: T;
+}
+
+/** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
+export type Readable<T> =
+  T extends $Write<unknown>
+    ? never
+    : T extends $Read<infer U>
+      ? Readable<U>
+      : T extends (infer E)[]
+        ? Readable<E>[]
+        : T extends object
+          ? { [K in keyof T as NonNullable<T[K]> extends $Write<unknown> ? never : K]: Readable<T[K]> }
+          : T;
+
+/** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
+export type Writable<T> =
+  T extends $Read<unknown>
+    ? never
+    : T extends $Write<infer U>
+      ? Writable<U>
+      : T extends (infer E)[]
+        ? Writable<E>[]
+        : T extends object
+          ? { [K in keyof T as NonNullable<T[K]> extends $Read<unknown> ? never : K]: Writable<T[K]> } & {
+              [K in keyof T as NonNullable<T[K]> extends $Read<unknown> ? K : never]?: never;
+            }
+          : T;

@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "paths": {
+      "openapi-typekit-fetch": ["./src/index.ts"],
+      "openapi-typekit-fetch/helpers": ["./src/helpers/index.ts"]
+    }
+  },
+  "include": ["src", "scripts", "test", "vitest.config.ts"]
+}
