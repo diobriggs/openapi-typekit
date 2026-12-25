@@ -41,7 +41,7 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 - Generated runtime code, or a runtime dependency.
 - Behavior that differs from openapi-fetch 0.17.0 without a listed reason and a test.
 - Compatibility bandages: a type kept loose, an internal kept exported, or a quirk kept only because openapi-fetch had it.
-- A larger bundle than openapi-fetch's (its ESM build is about 4.4 KB gzipped, unminified). A size check in CI keeps it there.
+- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 100 bytes larger than openapi-fetch's (about 3 KB): room for the OpenAPI 3.2 support openapi-fetch lacks. Going past it means raising that allowance in a reviewed change.
 
 ## Constraints
 

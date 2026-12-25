@@ -8,7 +8,7 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - The helper types at `openapi-typekit-fetch/helpers`, without openapi-typescript-helpers' deprecated aliases and internal helpers. `RequiredKeysOf` no longer includes `undefined`, and the JSON helpers include `+json` media types.
 - Every parameter, body property and option a call passes is type-checked, at every level.
 - Fixes for openapi-fetch's response and request body types: readonly arrays, `allOf` members after narrowing, tuples and `null` properties; for every 2xx, 4xx and 5xx status declared, not only the ones in a fixed list; and for bodies whose properties are all optional, which accepted any value.
-- OpenAPI 3.2: `client.QUERY` and the path-based `.QUERY()`, and custom methods through `client.request`, sent exactly as the document writes them. `HttpMethod` includes `"query"`.
+- OpenAPI 3.2: `client.QUERY` and the path-based `.QUERY()`, custom methods through `client.request`, sent exactly as the document writes them, and `querystring` parameters, form-encoded by the query serializer or written by a `querystringSerializer` for other media types. `HttpMethod` includes `"query"`.
 - A path-based client has only the methods its path defines.
 - An empty or blank JSON body is no data, instead of a parse error.
 - A string body under a `text/*` content type is sent as written, a form content type with parameters is still URL-encoded, and headers given as a list of pairs are sent by name.

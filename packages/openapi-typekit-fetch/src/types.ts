@@ -106,9 +106,40 @@ export interface DefaultParamsOption {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["parameters"] under `any` keeps an `any` operation open; `infer` would turn it into `unknown`
 export type ParamsOption<T> = T extends { parameters: any }
   ? RequiredKeysOf<T["parameters"]> extends never
-    ? { params?: T["parameters"] }
-    : { params: T["parameters"] }
+    ? { params?: CallParameters<T["parameters"]> }
+    : { params: CallParameters<T["parameters"]> }
   : DefaultParamsOption;
+
+/** An operation's parameters as a call passes them: an OpenAPI 3.2 `querystring` as its value, without its media type. */
+type CallParameters<Parameters> = Parameters extends { querystring?: unknown }
+  ? { [K in keyof Parameters]: K extends "querystring" ? MediaTypeValue<Parameters[K]> : Parameters[K] }
+  : Parameters;
+
+/** The value of content keyed by its media type. */
+type MediaTypeValue<Content> = NonNullable<Content>[keyof NonNullable<Content>];
+
+/** An operation's OpenAPI 3.2 `querystring` content, keyed by its media type, or `never` without one. */
+type QuerystringContent<T> = T extends { parameters: infer Parameters }
+  ? "querystring" extends keyof Parameters
+    ? NonNullable<Parameters["querystring" & keyof Parameters]>
+    : never
+  : never;
+
+/** A form-encoded media type, which the query serializer writes. */
+type FormMediaType = "application/x-www-form-urlencoded" | `application/x-www-form-urlencoded;${string}`;
+
+/** Writes a `querystring` parameter's value as the query string, percent-encoded and without the leading `?`. */
+export type QuerystringSerializer<T> = (querystring: T) => string;
+
+/**
+ * The `querystringSerializer` of a call: optional for a form-encoded `querystring`, which the query serializer writes,
+ * and required for any other media type, which only the caller knows how to write.
+ */
+type QuerystringSerializerOption<T> = [QuerystringContent<T>] extends [never]
+  ? { querystringSerializer?: never }
+  : keyof QuerystringContent<T> extends FormMediaType
+    ? { querystringSerializer?: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
+    : { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> };
 
 /** The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out. */
 export type RequestBodyOption<T> =
@@ -141,7 +172,8 @@ export type FetchResponse<
 
 /** The options of a call that aren't `RequestInit` options. */
 export type RequestOptions<T> = ParamsOption<T> &
-  RequestBodyOption<T> & {
+  RequestBodyOption<T> &
+  QuerystringSerializerOption<T> & {
     baseUrl?: string;
     querySerializer?: QuerySerializer<T> | QuerySerializerOptions;
     bodySerializer?: BodySerializer<T>;
@@ -167,6 +199,8 @@ export interface MergedOptions<T = unknown> {
 /** The parameters a call passed, by location. */
 export interface MiddlewareRequestParams {
   query?: Record<string, unknown>;
+  /** An OpenAPI 3.2 `querystring` parameter's value. */
+  querystring?: unknown;
   header?: Record<string, unknown>;
   path?: Record<string, unknown>;
   cookie?: Record<string, unknown>;

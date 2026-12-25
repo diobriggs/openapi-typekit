@@ -109,3 +109,90 @@ describe("the standard methods", () => {
     expectTypeOf(client["/items"]).not.toHaveProperty("ADDITIONALOPERATIONS");
   });
 });
+
+describe("querystring parameters", () => {
+  /** A client that records the URL of every request it sends. */
+  function urlClient(): { client: ReturnType<typeof createClient<paths>>; urls: string[] } {
+    const urls: string[] = [];
+    const client = createClient<paths>({
+      baseUrl,
+      fetch: (request) => {
+        urls.push(request.url);
+        return Promise.resolve(Response.json([]));
+      },
+    });
+    return { client, urls };
+  }
+
+  test("a form-encoded querystring is written by the query serializer", async () => {
+    const { client, urls } = urlClient();
+    await client.GET("/search", { params: { querystring: { tag: "a b", page: 2 } } });
+    await client.GET("/search", {
+      params: { querystring: { tags: ["x", "y"] } },
+      querySerializer: { array: { style: "form", explode: false } },
+    });
+    expect(urls).toEqual([`${baseUrl}/search?tag=a%20b&page=2`, `${baseUrl}/search?tags=x,y`]);
+  });
+
+  test("any other media type is written by the call's querystringSerializer", async () => {
+    const { client, urls } = urlClient();
+    await client.GET("/filter", {
+      params: { querystring: { q: "x" } },
+      querystringSerializer: (filter) => encodeURIComponent(JSON.stringify(filter)),
+    });
+    await client.GET("/filter", { querystringSerializer: () => "unused" });
+    expect(urls).toEqual([`${baseUrl}/filter?%7B%22q%22%3A%22x%22%7D`, `${baseUrl}/filter`]);
+  });
+
+  test("a querystringSerializer also replaces the form encoding", async () => {
+    const { client, urls } = urlClient();
+    await client.GET("/search", {
+      params: { querystring: { tag: "a" } },
+      querystringSerializer: (search) => `t=${search.tag ?? ""}`,
+    });
+    expect(urls).toEqual([`${baseUrl}/search?t=a`]);
+  });
+
+  test("the value is typed without its media type, and the serializer as the media type needs", async () => {
+    const { client } = urlClient();
+    // @ts-expect-error -- `color` isn't in the querystring's schema
+    await client.GET("/search", { params: { querystring: { color: "red" } } });
+    // @ts-expect-error -- the querystring is required
+    await client.GET("/search", { params: {} });
+    // @ts-expect-error -- a JSON querystring needs a serializer, which only the caller can know
+    await client.GET("/filter", { params: { querystring: { q: "x" } } });
+    await client.GET("/filter", {
+      params: { querystring: { q: "x" } },
+      querystringSerializer: (filter) => {
+        expectTypeOf(filter).toEqualTypeOf<{ q: string }>();
+        return "";
+      },
+    });
+    // @ts-expect-error -- `/items` has no querystring parameter to serialize
+    await client.GET("/items", { querystringSerializer: () => "" });
+  });
+});
+
+describe("querystring parameters at runtime", () => {
+  test("a form-encoded querystring that isn't an object is an error, not a silently empty query", async () => {
+    const client = createClient<paths>({ baseUrl, fetch: () => Promise.resolve(Response.json([])) });
+    // JavaScript callers can pass anything; the types allow only the object.
+    const get = client.GET as (url: string, init: object) => Promise<unknown>;
+    await expect(get("/search", { params: { querystring: "tag=a" } })).rejects.toThrow(
+      "A form-encoded querystring must be an object",
+    );
+  });
+
+  test("the querystringSerializer isn't left on the request as an extra option", async () => {
+    let sent: Request | undefined;
+    const client = createClient<paths>({
+      baseUrl,
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(Response.json([]));
+      },
+    });
+    await client.GET("/filter", { params: { querystring: { q: "x" } }, querystringSerializer: () => "q=x" });
+    expect(sent && "querystringSerializer" in sent).toBe(false);
+  });
+});
