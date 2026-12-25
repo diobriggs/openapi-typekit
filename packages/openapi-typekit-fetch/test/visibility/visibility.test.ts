@@ -62,8 +62,9 @@ describe("Writable", () => {
   });
 
   test("still unwraps $Write and removes $Read", () => {
-    expectTypeOf<Writable<{ id: $Read<string>; password: $Write<string> }>>().toEqualTypeOf<
-      { password: string } & { id?: never }
-    >();
+    expectTypeOf<Writable<{ id: $Read<string>; password: $Write<string> }>>().toEqualTypeOf<{
+      password: string;
+      id?: never;
+    }>();
   });
 });

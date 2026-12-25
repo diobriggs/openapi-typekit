@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, test } from "vitest";
 import { createClient } from "openapi-typekit-fetch";
+import type { $Read } from "openapi-typekit-fetch/helpers";
 
 // Every parameter and body key is checked (openapi-fetch #2329, #1525, #1769), and data narrows as the runtime allows
 // (#2350).
@@ -18,6 +19,20 @@ interface paths {
         200: { headers: Record<string, unknown>; content: { "application/json": { name: string } } };
         500: { headers: Record<string, unknown>; content?: never };
       };
+    };
+  };
+  "/notes/{id}": {
+    patch: {
+      parameters: { query?: never; header?: never; path: { id: number }; cookie?: never };
+      requestBody: { content: { "application/json": { title?: string; done?: boolean } } };
+      responses: { 204: { headers: Record<string, unknown>; content?: never } };
+    };
+  };
+  "/tokens": {
+    post: {
+      parameters: { query?: never; header?: never; path?: never; cookie?: never };
+      requestBody: { content: { "application/json": { id?: $Read<string> } } };
+      responses: { 204: { headers: Record<string, unknown>; content?: never } };
     };
   };
   "/pets": {
@@ -57,6 +72,18 @@ describe("unknown keys are type errors at every level (#2329, #1525, #1769)", ()
     await client.POST("/pets", { body: { name: "Rex", age: 3 } });
     // @ts-expect-error -- `color` isn't in the body's schema (#1769)
     await client.POST("/pets", { body: { name: "Rex", color: "brown" } });
+  });
+
+  test("a body whose properties are all optional still rejects unrelated values", async () => {
+    await client.PATCH("/notes/{id}", { params: { path: { id: 1 } }, body: { done: true } });
+    // @ts-expect-error -- a number isn't the body
+    await client.PATCH("/notes/{id}", { params: { path: { id: 1 } }, body: 42 });
+    // @ts-expect-error -- a Date shares no property with the body
+    await client.PATCH("/notes/{id}", { params: { path: { id: 1 } }, body: new Date() });
+    // A body whose properties are all read-only can only be empty.
+    await client.POST("/tokens", { body: {} });
+    // @ts-expect-error -- a number isn't that body either
+    await client.POST("/tokens", { body: 42 });
   });
 
   test("calls whose parameters are all optional still take no options", async () => {

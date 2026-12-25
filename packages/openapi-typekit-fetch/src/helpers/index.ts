@@ -249,6 +249,12 @@ export type Readable<T> =
             : T;
 
 /** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
+/**
+ * An intersection as one object type. TypeScript rejects a value that shares no property with an object type whose
+ * properties are all optional, but not with an intersection that includes `{}`, so `Writable` returns one object type.
+ */
+type Flatten<T> = { [K in keyof T]: T[K] };
+
 export type Writable<T> =
   IsAny<T> extends true
     ? T
@@ -261,7 +267,9 @@ export type Writable<T> =
             ? MappedArray<T, Writable<T[number]>>
             : { [K in keyof T]: Writable<T[K]> }
           : T extends object
-            ? { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
-                [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
-              }
+            ? Flatten<
+                { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
+                  [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
+                }
+              >
             : T;

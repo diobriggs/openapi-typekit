@@ -6,9 +6,8 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 
 - The client: `createClient`, `createPathBasedClient` and `wrapAsPathBasedClient`, as named exports, with openapi-fetch's options, middleware and response handling. Its internals aren't exported, and a client-wide body serializer is typed for any body.
 - The helper types at `openapi-typekit-fetch/helpers`, without openapi-typescript-helpers' deprecated aliases and internal helpers. `RequiredKeysOf` no longer includes `undefined`, and the JSON helpers include `+json` media types.
-
 - Every parameter, body property and option a call passes is type-checked, at every level.
-- Fixes for openapi-fetch's response and request body types: readonly arrays, `allOf` members after narrowing, tuples and `null` properties; and for every 2xx, 4xx and 5xx status declared, not only the ones in a fixed list.
+- Fixes for openapi-fetch's response and request body types: readonly arrays, `allOf` members after narrowing, tuples and `null` properties; for every 2xx, 4xx and 5xx status declared, not only the ones in a fixed list; and for bodies whose properties are all optional, which accepted any value.
 - An empty or blank JSON body is no data, instead of a parse error.
 
 See [Switching from openapi-fetch](docs/differences.md) for every difference.

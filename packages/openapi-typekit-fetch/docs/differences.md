@@ -39,6 +39,7 @@ These fix openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0 where they'r
 - **Tuples stay tuples** ([#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632)). `Readable` flattened `[string, string][]`, from `prefixItems`, to `string[][]`.
 - **An empty or blank JSON body is no data** ([#1977](https://github.com/openapi-ts/openapi-typescript/issues/1977)). openapi-fetch threw `Unexpected end of JSON input` for one with a `Content-Length` (or `Content-Length: 0` with chunked encoding) and for one of only whitespace.
 - **Every 2xx status is a success and every 4xx and 5xx an error in the types.** openapi-fetch matched two fixed lists, so a declared 205, 208 or 226 response had no `data` type and a 419 no `error` type. `OkStatus` now lists every registered 2xx status.
+- **A body whose properties are all optional rejects a value that shares none of them.** openapi-fetch's `Writable` returned an intersection with `{}`, which TypeScript doesn't check that way, so a number, a `Date` or a `FormData` passed as such a body. To send a `multipart/form-data` body as `FormData`, pass the object and a `bodySerializer` that builds the `FormData`, as openapi-fetch's documentation shows.
 - **A property whose type is `null` is kept** ([#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717)). `Writable` and `Readable` mistook it for a readOnly or writeOnly marker, so a request body couldn't send `{ x: null }` and a response type dropped `x`.
 
 ## Kept on purpose
