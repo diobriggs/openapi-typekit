@@ -2,9 +2,10 @@
 
 Maintained TypeScript tooling for OpenAPI documents.
 
-| Package                                     | What it does                                                                                                                                                       |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [openapi-typekit](packages/openapi-typekit) | Generates TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents. A drop-in successor to openapi-typescript, which went into maintenance mode in September 2026. |
+| Package                                                 | What it does                                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [openapi-typekit](packages/openapi-typekit)             | Generates TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents. A drop-in successor to openapi-typescript, which went into maintenance mode in September 2026. |
+| [openapi-typekit-fetch](packages/openapi-typekit-fetch) | A typed `fetch` client for those types. A maintained successor to openapi-fetch, with its fixes and OpenAPI 3.2's methods.                                         |
 
 Each package's README covers installing and using it. [CONTRIBUTING.md](CONTRIBUTING.md) covers working on this repository, and [SECURITY.md](SECURITY.md) covers reporting a vulnerability.
 

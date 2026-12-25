@@ -40,6 +40,7 @@ npm run attw -w openapi-typekit-fetch    # check the packed types with "Are the 
 npm run types -w openapi-typekit-fetch -- --ts 5.2.2   # the type tests against dist with one TypeScript version (after a build)
 npm run e2e -w openapi-typekit-fetch     # the browser tests, against dist (after a build and `npx playwright install`)
 npm run size -w openapi-typekit-fetch    # bundled and gzipped size against openapi-fetch 0.17.0 (after a build)
+npm run generate:test-schemas -w openapi-typekit-fetch   # regenerate the test documents' types with this repository's generator
 ```
 
 ## Making a change
