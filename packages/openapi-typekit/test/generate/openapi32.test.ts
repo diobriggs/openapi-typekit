@@ -79,7 +79,7 @@ describe("OpenAPI 3.2", () => {
     expect(output).toContain("    linkItem: {");
   });
 
-  test("types a querystring parameter from its media type, optional unless required", async () => {
+  test("types a querystring parameter by its media type, optional unless required", async () => {
     const filter = { type: "object", properties: { tag: { type: "string" } } };
     const querystring = (required: boolean): Json => ({
       in: "querystring",
@@ -95,14 +95,61 @@ describe("OpenAPI 3.2", () => {
         },
       }),
     );
+    // The media type stays in the type: it decides how a client writes the query string.
     expect(output).toContain(`                cookie?: never;
                 querystring: {
-                    tag?: string;
+                    "application/x-www-form-urlencoded": {
+                        tag?: string;
+                    };
                 };`);
     expect(output).toContain(`                cookie?: never;
                 querystring?: {
-                    tag?: string;
+                    "application/x-www-form-urlencoded": {
+                        tag?: string;
+                    };
                 };`);
+  });
+
+  test("types a querystring parameter component by its media type too", async () => {
+    const output = await types(
+      document32({
+        paths: {
+          "/search": {
+            get: { parameters: [{ $ref: "#/components/parameters/Search" }], responses: { "200": ok } },
+          },
+        },
+        components: {
+          parameters: {
+            Search: {
+              in: "querystring",
+              name: "search",
+              required: true,
+              content: { "application/json": { schema: { type: "object", properties: { q: { type: "string" } } } } },
+            },
+          },
+        },
+      }),
+    );
+    expect(output).toContain(`                querystring: components["parameters"]["Search"];`);
+    expect(output).toContain(`        Search: {
+            "application/json": {
+                q?: string;
+            };
+        };`);
+  });
+
+  test("rejects a querystring parameter without content, which OpenAPI 3.2 requires", async () => {
+    const document = document32({
+      paths: {
+        "/search": {
+          get: {
+            parameters: [{ in: "querystring", name: "q", schema: { type: "string" } }],
+            responses: { "200": ok },
+          },
+        },
+      },
+    });
+    await expect(types(document)).rejects.toThrow("querystring parameter q must describe its value with content");
   });
 
   test("types a parameter described by content from its media type, where 3.1 writes string", async () => {
@@ -271,7 +318,9 @@ describe("OpenAPI 3.2", () => {
       "#/paths/~1events/query/parameters/querystring/content/text~1plain",
       "#/paths/~1events/query/responses/200/content/application~1jsonl/itemSchema",
     ]);
-    expect(output).toContain("querystring?: Date;");
+    expect(output).toContain(`                querystring?: {
+                    "text/plain": Date;
+                };`);
     expect(output).toContain(`"application/jsonl": Date[];`);
     expect(output).toContain("Stamp: Date;");
   });

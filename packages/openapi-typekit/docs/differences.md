@@ -15,7 +15,7 @@ The command is `openapi-typekit`, with the same flags. There is no `openapi-type
 openapi-typescript reads an OpenAPI 3.2 document by 3.1's rules and leaves out what 3.2 adds; a QUERY operation is dropped, for example. openapi-typekit reads it by 3.2's rules. OpenAPI 3.0 and 3.1 documents are unchanged. In a document whose `openapi` field is 3.2:
 
 - Path items have `query`, typed like the other methods (`query?: never` without one), and `additionalOperations` with the custom methods a path defines, under their names as written (`LINK`), only where it defines some.
-- An operation's `parameters` has `querystring`, the whole query string as one value, typed from its media type's schema (`querystring?: never` without one).
+- An operation's `parameters` has `querystring`, the whole query string as one value, keyed by its media type (`querystring: { "application/x-www-form-urlencoded": { tag?: string } }`), since the media type decides how a client writes it; `querystring?: never` without one. A `querystring` parameter without `content`, which 3.2 requires for it, is an error.
 - A parameter described by `content` instead of `schema` is typed from its media type's schema, where 3.1's rules write `string`.
 - A media type with only `itemSchema`, such as JSON Lines or server-sent events, is an array of its items, since 3.2 describes the content as a whole as that sequence. With `schema` as well, `schema` describes the whole content and is used.
 - `components` has `mediaTypes`, and content that references one is typed as `components["mediaTypes"]["Name"]`. `--root-types` adds a `MediaTypeName` alias for each.
