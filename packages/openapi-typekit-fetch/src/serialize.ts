@@ -50,7 +50,7 @@ const encode = (value: unknown): string => encodeURIComponent(text(value));
  * `name=value`, or an empty string for `undefined` and `null`. The name is percent-encoded, so it can't add parameters
  * or end the query. Arrays and objects nested in a value aren't supported.
  */
-export function serializePrimitiveParam(name: string, value: unknown, options?: { allowReserved?: boolean }): string {
+function serializePrimitiveParam(name: string, value: unknown, options?: { allowReserved?: boolean }): string {
   return encodedPair(encodeURIComponent(name), value, options);
 }
 
@@ -68,7 +68,7 @@ function encodedPair(encodedName: string, value: unknown, options?: { allowReser
 }
 
 /** An object parameter (one level deep, own enumerable members), in the given style. */
-export function serializeObjectParam(
+function serializeObjectParam(
   name: string,
   value: object,
   options: { style: ObjectStyle; explode: boolean; allowReserved?: boolean },
@@ -107,7 +107,7 @@ export function serializeObjectParam(
 }
 
 /** An array parameter (one level deep), in the given style. */
-export function serializeArrayParam(
+function serializeArrayParam(
   name: string,
   value: unknown[],
   options: { style: ArrayStyle; explode: boolean; allowReserved?: boolean },

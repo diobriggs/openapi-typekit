@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { createClient, createPathBasedClient } from "openapi-typekit-fetch";
+import { createClient, createPathBasedClient, type FetchOptions } from "openapi-typekit-fetch";
 import type { PathsWithMethod } from "openapi-typekit-fetch/helpers";
 import type { paths } from "./schemas/openapi32.ts";
 
@@ -194,5 +194,13 @@ describe("querystring parameters at runtime", () => {
     });
     await client.GET("/filter", { params: { querystring: { q: "x" } }, querystringSerializer: () => "q=x" });
     expect(sent && "querystringSerializer" in sent).toBe(false);
+  });
+});
+
+describe("querystring options for any operation", () => {
+  test("FetchOptions<any> stays open to a querystringSerializer, as to params and a body", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an `any` operation is what this test is about
+    const options: FetchOptions<any> = { params: { querystring: { q: 1 } }, querystringSerializer: () => "q=1" };
+    expect(options.querystringSerializer).toBeTypeOf("function");
   });
 });

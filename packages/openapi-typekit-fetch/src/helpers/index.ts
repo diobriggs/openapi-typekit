@@ -4,9 +4,11 @@
  * internal inference helpers.
  */
 
+import type { IsAny } from "../is-any.ts";
+
 // HTTP
 
-/** The methods of an OpenAPI 3.0 and 3.1 path item. */
+/** The methods a path item has fields for: OpenAPI 3.0 and 3.1's eight, and 3.2's `query`. */
 export type HttpMethod = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace" | "query";
 
 /** The registered 2XX statuses. */
@@ -232,9 +234,6 @@ type IsMarked<Value, Marker> = [NonNullable<Value>] extends [never]
  */
 type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Item[] : readonly Item[];
 
-/** `true` for `any`, which `Readable` and `Writable` leave as it is rather than recursing into it forever. */
-type IsAny<T> = 0 extends 1 & T ? true : false;
-
 /** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
 export type Readable<T> =
   IsAny<T> extends true
@@ -251,13 +250,13 @@ export type Readable<T> =
             ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
             : T;
 
-/** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
 /**
  * An intersection as one object type. TypeScript rejects a value that shares no property with an object type whose
  * properties are all optional, but not with an intersection that includes `{}`, so `Writable` returns one object type.
  */
 type Flatten<T> = { [K in keyof T]: T[K] };
 
+/** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
 export type Writable<T> =
   IsAny<T> extends true
     ? T
