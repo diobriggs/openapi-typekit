@@ -67,6 +67,58 @@ paths:
             text/plain:
               schema:
                 type: string
+  /search:
+    get:
+      operationId: searchByForm
+      parameters:
+        - name: search
+          in: querystring
+          required: true
+          content:
+            application/x-www-form-urlencoded:
+              schema:
+                type: object
+                properties:
+                  tag:
+                    type: string
+                  page:
+                    type: integer
+                  tags:
+                    type: array
+                    items:
+                      type: string
+      responses:
+        "200":
+          description: The matching items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Item"
+  /filter:
+    get:
+      operationId: filterByJson
+      parameters:
+        - name: filter
+          in: querystring
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [q]
+                properties:
+                  q:
+                    type: string
+      responses:
+        "200":
+          description: The matching items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Item"
 components:
   schemas:
     Item:

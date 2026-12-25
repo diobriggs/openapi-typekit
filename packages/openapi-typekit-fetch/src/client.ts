@@ -19,6 +19,7 @@ import type {
   PathSerializer,
   QuerySerializer,
   QuerySerializerOptions,
+  QuerystringSerializer,
 } from "./types.ts";
 
 /** A call's options as the runtime reads them, before the generated types are put on top. */
@@ -30,6 +31,7 @@ export interface CallOptions extends Omit<RequestInit, "body" | "headers"> {
   params?: MiddlewareRequestParams;
   parseAs?: ParseAs;
   querySerializer?: QuerySerializer<unknown> | QuerySerializerOptions;
+  querystringSerializer?: QuerystringSerializer<unknown>;
   bodySerializer?: ClientBodySerializer | BodySerializer<unknown>;
   pathSerializer?: PathSerializer;
   body?: unknown;
@@ -121,6 +123,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       params = {},
       parseAs = "json",
       querySerializer: requestQuerySerializer,
+      querystringSerializer,
       // A call's own serializer is typed for its operation's body; at runtime it gets that body.
       bodySerializer: requestBodySerializer,
       pathSerializer: requestPathSerializer,
@@ -174,7 +177,13 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     };
 
     let request = new Request(
-      createFinalURL(schemaPath, { baseUrl: finalBaseUrl, params, querySerializer, pathSerializer }),
+      createFinalURL(schemaPath, {
+        baseUrl: finalBaseUrl,
+        params,
+        querySerializer,
+        querystringSerializer,
+        pathSerializer,
+      }),
       requestInit,
     );
     let response: Response | undefined;

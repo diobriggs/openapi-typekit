@@ -21,4 +21,5 @@ export type {
   PathSerializer,
   QuerySerializer,
   QuerySerializerOptions,
+  QuerystringSerializer,
 } from "./types.ts";
