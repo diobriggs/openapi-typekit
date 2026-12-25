@@ -1,0 +1,77 @@
+openapi: 3.2.0
+info:
+  title: OpenAPI 3.2 methods
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        "200":
+          description: The items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Item"
+    query:
+      operationId: searchItems
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [q]
+              properties:
+                q:
+                  type: string
+      responses:
+        "200":
+          description: The matching items.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Item"
+    additionalOperations:
+      LINK:
+        operationId: linkItems
+        responses:
+          "204":
+            description: Linked.
+      copy:
+        operationId: copyItems
+        parameters:
+          - name: to
+            in: query
+            required: true
+            schema:
+              type: string
+        responses:
+          "201":
+            description: The copy.
+            content:
+              application/json:
+                schema:
+                  $ref: "#/components/schemas/Item"
+  /plain:
+    get:
+      operationId: getPlain
+      responses:
+        "200":
+          description: Plain text.
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string

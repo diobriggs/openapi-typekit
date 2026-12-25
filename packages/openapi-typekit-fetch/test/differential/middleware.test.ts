@@ -151,7 +151,7 @@ describe("middleware runs as it does in openapi-fetch 0.17.0", () => {
     const upstream = await run("upstream", testCase);
     const difference = intendedDifference(MIDDLEWARE_DIFFERENCES, testCase);
     if (difference) {
-      difference.check(ours.outcome, upstream.outcome, testCase);
+      difference.check(ours.outcome, upstream.outcome);
       return;
     }
     expect(ours.log).toEqual(upstream.log);

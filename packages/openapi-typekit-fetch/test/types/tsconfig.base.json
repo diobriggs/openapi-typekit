@@ -10,6 +10,6 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["../upstream", "../*.test.ts", "../visibility"],
+  "include": ["../upstream", "../*.test.ts", "../visibility", "../openapi32"],
   "exclude": ["../upstream/no-strict-null-checks"]
 }

@@ -43,8 +43,6 @@ describe("createPathBasedClient", () => {
       // @ts-expect-error
       await client["/posts/{id}"].POST({
         params: {
-          // Unknown property `path`.
-          // @ts-expect-error
           path: {
             id: 123,
           },

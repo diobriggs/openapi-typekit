@@ -53,9 +53,9 @@ describe("the helper types", () => {
     expectTypeOf<Helpers.PathItemObject>().toBeAny();
   });
 
-  test("HttpMethod is the eight methods of an OpenAPI 3.0 and 3.1 path item", () => {
+  test("HttpMethod is the nine methods a path item has fields for, QUERY from OpenAPI 3.2 included", () => {
     expectTypeOf<HttpMethod>().toEqualTypeOf<
-      "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace"
+      "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace" | "query"
     >();
   });
 

@@ -2,7 +2,7 @@
  * The client. Ported from openapi-fetch 0.17.0 (MIT, Drew Powers; see THIRD-PARTY-NOTICES.md).
  */
 
-import type { MediaType } from "./helpers/index.ts";
+import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
 import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
 import type {
@@ -56,10 +56,24 @@ export interface RuntimeClient {
   HEAD: CallMethod;
   PATCH: CallMethod;
   TRACE: CallMethod;
+  QUERY: CallMethod;
   /** Validates each middleware, since JavaScript callers can pass anything. */
   use(...middleware: unknown[]): void;
   eject(...middleware: Middleware[]): void;
 }
+
+/** The methods a path item has fields for. */
+const HTTP_METHODS: ReadonlySet<string> = new Set<HttpMethod>([
+  "get",
+  "put",
+  "post",
+  "delete",
+  "options",
+  "head",
+  "patch",
+  "trace",
+  "query",
+]);
 
 function isMiddleware(value: object): value is Middleware {
   return "onRequest" in value || "onResponse" in value || "onError" in value;
@@ -294,7 +308,11 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
 
   const client: RuntimeClient = {
     request(method, url, init) {
-      return coreFetch(url, { ...init, method: method.toUpperCase() });
+      // A standard method is sent in uppercase, a custom one exactly as the document writes it.
+      return coreFetch(url, {
+        ...init,
+        method: HTTP_METHODS.has(method.toLowerCase()) ? method.toUpperCase() : method,
+      });
     },
     GET(url, init) {
       return coreFetch(url, { ...init, method: "GET" });
@@ -319,6 +337,9 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     },
     TRACE(url, init) {
       return coreFetch(url, { ...init, method: "TRACE" });
+    },
+    QUERY(url, init) {
+      return coreFetch(url, { ...init, method: "QUERY" });
     },
     use(...middleware) {
       for (const m of middleware) {

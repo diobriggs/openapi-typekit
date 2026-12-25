@@ -231,10 +231,32 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
 type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type CallInit<Operations, Method extends keyof Operations, Parse extends ParseAs> = MaybeOptionalInit<
-  Operations,
-  Method
-> & { parseAs?: Parse };
+type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & { parseAs?: Parse };
+
+/** The standard methods a path item defines. */
+type PathItemMethod<PathItem> = {
+  [Method in HttpMethod]: PathItem extends Record<Method, unknown> ? Method : never;
+}[HttpMethod];
+
+/** The custom methods a path item defines: the names in its OpenAPI 3.2 `additionalOperations`. */
+type CustomMethodOf<PathItem> = PathItem extends { additionalOperations: infer Operations }
+  ? Extract<keyof Operations, string>
+  : never;
+
+/** Every custom method the paths define. */
+type CustomMethod<Paths extends object> = { [Path in keyof Paths]: CustomMethodOf<Paths[Path]> }[keyof Paths];
+
+/** The paths that define a method, standard or custom. */
+type PathsWithRequestMethod<Paths extends object, Method> = Method extends HttpMethod
+  ? PathsWithMethod<Paths, Method>
+  : { [Path in keyof Paths]: Method extends CustomMethodOf<Paths[Path]> ? Path : never }[keyof Paths];
+
+/** A path item's operation for a method: a standard one, or a custom one from `additionalOperations`. */
+type OperationFor<PathItem, Method> = Method extends keyof PathItem
+  ? PathItem[Method]
+  : PathItem extends { additionalOperations: infer Operations }
+    ? Operations[Method & keyof Operations]
+    : never;
 
 /** A client method for one HTTP method, such as `GET`. */
 export type ClientMethod<
@@ -244,28 +266,35 @@ export type ClientMethod<
   Media extends MediaType,
 > = <Path extends PathsWithMethod<Paths, Method>, Parse extends ParseAs = "json">(
   url: Path,
-  ...init: InitParam<CallInit<Paths[Path], Method, Parse>>
+  ...init: InitParam<CallInit<Paths[Path][Method], Parse>>
 ) => Promise<FetchResponse<Paths[Path][Method], { parseAs: Parse }, Media>>;
 
-/** `client.request`: a call with the HTTP method as its first argument. */
+/**
+ * `client.request`: a call with the HTTP method as its first argument, a standard method in lowercase or a custom one
+ * (OpenAPI 3.2 `additionalOperations`) as the document writes it.
+ */
 export type ClientRequestMethod<
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an operation is any non-nullish value, which FetchResponse's constraint accepts
   Paths extends Record<string, Record<HttpMethod, {}>>,
   Media extends MediaType,
-> = <Method extends HttpMethod, Path extends PathsWithMethod<Paths, Method>, Parse extends ParseAs = "json">(
+> = <
+  Method extends HttpMethod | CustomMethod<Paths>,
+  Path extends PathsWithRequestMethod<Paths, Method>,
+  Parse extends ParseAs = "json",
+>(
   method: Method,
   url: Path,
-  ...init: InitParam<CallInit<Paths[Path], Method, Parse>>
-) => Promise<FetchResponse<Paths[Path][Method], { parseAs: Parse }, Media>>;
+  ...init: InitParam<CallInit<OperationFor<Paths[Path], Method>, Parse>>
+) => Promise<FetchResponse<OperationFor<Paths[Path], Method>, { parseAs: Parse }, Media>>;
 
-/** The methods of one path on a path-based client. */
+/** The methods of one path on a path-based client: the standard methods the path defines. */
 export type ClientForPath<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a path item is read as a map of operations, which unknown can't index
   PathInfo extends Record<string | number, any>,
   Media extends MediaType,
 > = {
-  [Method in keyof PathInfo as Uppercase<string & Method>]: <Parse extends ParseAs = "json">(
-    ...init: InitParam<CallInit<PathInfo, Method, Parse>>
+  [Method in PathItemMethod<PathInfo> as Uppercase<Method>]: <Parse extends ParseAs = "json">(
+    ...init: InitParam<CallInit<PathInfo[Method], Parse>>
   ) => Promise<FetchResponse<PathInfo[Method], { parseAs: Parse }, Media>>;
 };
 
@@ -290,6 +319,8 @@ export interface Client<Paths extends {}, Media extends MediaType = MediaType> {
   PATCH: ClientMethod<Paths, "patch", Media>;
   /** Call a TRACE endpoint. */
   TRACE: ClientMethod<Paths, "trace", Media>;
+  /** Call a QUERY endpoint (OpenAPI 3.2). */
+  QUERY: ClientMethod<Paths, "query", Media>;
   /** Add middleware for every call. */
   use(...middleware: Middleware[]): void;
   /** Remove middleware `use` added. */

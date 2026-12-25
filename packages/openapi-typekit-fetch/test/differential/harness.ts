@@ -80,15 +80,31 @@ export async function settle<T>(call: () => Promise<T>): Promise<{ result: T } |
 const MULTIPART_BOUNDARY = /formdata-undici-\d+/g;
 const withoutBoundary = (text: string): string => text.replace(MULTIPART_BOUNDARY, "formdata-undici-<random>");
 
+/** A request as comparable data. */
+export interface RequestSnapshot {
+  readonly method: string;
+  readonly url: string;
+  /** Sorted by name. */
+  readonly headers: readonly (readonly [string, string])[];
+  /** The bytes as Latin-1 text, which keeps every byte. */
+  readonly body: string;
+}
+
+/** Bytes as Latin-1 text, which keeps every byte. */
+const latin1 = (bytes: ArrayBuffer | Uint8Array): string => new TextDecoder("latin1").decode(bytes);
+
+/** A string body as a request snapshot holds it: its UTF-8 bytes as Latin-1 text. */
+export const snapshotBody = (text: string): string => latin1(new TextEncoder().encode(text));
+
 /**
- * A request as comparable data. The body is read as Latin-1 text, which keeps every byte, with multipart boundaries
- * made equal: a FormData body is multipart-encoded even when the call sets another Content-Type.
+ * A request as comparable data, with multipart boundaries made equal: a FormData body is multipart-encoded even when
+ * the call sets another Content-Type.
  */
-export async function snapshotRequest(request: Request): Promise<Record<string, unknown>> {
+export async function snapshotRequest(request: Request): Promise<RequestSnapshot> {
   const headers = [...request.headers.entries()]
     .map(([name, value]): [string, string] => [name, withoutBoundary(value)])
     .sort(([a], [b]) => a.localeCompare(b));
-  const body = withoutBoundary(new TextDecoder("latin1").decode(await request.arrayBuffer()));
+  const body = withoutBoundary(latin1(await request.arrayBuffer()));
   return { method: request.method, url: request.url, headers, body };
 }
 

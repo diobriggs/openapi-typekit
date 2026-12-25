@@ -7,7 +7,7 @@
 // HTTP
 
 /** The methods of an OpenAPI 3.0 and 3.1 path item. */
-export type HttpMethod = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
+export type HttpMethod = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace" | "query";
 
 /** The registered 2XX statuses. */
 export type OkStatus = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207 | 208 | 226 | "2XX";
