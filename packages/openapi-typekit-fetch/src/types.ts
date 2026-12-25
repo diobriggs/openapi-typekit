@@ -148,6 +148,8 @@ export type RequestOptions<T> = ParamsOption<T> &
     pathSerializer?: PathSerializer;
     parseAs?: ParseAs;
     fetch?: Fetch;
+    /** The `Request` class to build this call's request with. */
+    Request?: typeof Request;
     headers?: HeadersOptions;
     middleware?: Middleware[];
   };
@@ -222,10 +224,17 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
     ? FetchOptions<FilterKeys<Params, Location>> | undefined
     : FetchOptions<FilterKeys<Params, Location>>;
 
-// The init argument: optional or required, with any extra keys allowed. The extra keys must be added after inference,
-// or TypeScript can't tell whether init is required.
-type InitParam<Init> =
-  RequiredKeysOf<Init> extends never ? [(Init & Record<string, unknown>)?] : [Init & Record<string, unknown>];
+/**
+ * A call's options argument: optional when the operation needs no parameters or body. Only `parseAs` is inferred, so the
+ * rest of the options are checked as written, unknown keys included, at every level.
+ */
+type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
+
+/** The options of a call to an operation, with the `parseAs` it reads the response as. */
+type CallInit<Operations, Method extends keyof Operations, Parse extends ParseAs> = MaybeOptionalInit<
+  Operations,
+  Method
+> & { parseAs?: Parse };
 
 /** A client method for one HTTP method, such as `GET`. */
 export type ClientMethod<
@@ -233,25 +242,21 @@ export type ClientMethod<
   Paths extends Record<string, Record<HttpMethod, {}>>,
   Method extends HttpMethod,
   Media extends MediaType,
-> = <Path extends PathsWithMethod<Paths, Method>, Init extends MaybeOptionalInit<Paths[Path], Method>>(
+> = <Path extends PathsWithMethod<Paths, Method>, Parse extends ParseAs = "json">(
   url: Path,
-  ...init: InitParam<Init>
-) => Promise<FetchResponse<Paths[Path][Method], Init, Media>>;
+  ...init: InitParam<CallInit<Paths[Path], Method, Parse>>
+) => Promise<FetchResponse<Paths[Path][Method], { parseAs: Parse }, Media>>;
 
 /** `client.request`: a call with the HTTP method as its first argument. */
 export type ClientRequestMethod<
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an operation is any non-nullish value, which FetchResponse's constraint accepts
   Paths extends Record<string, Record<HttpMethod, {}>>,
   Media extends MediaType,
-> = <
-  Method extends HttpMethod,
-  Path extends PathsWithMethod<Paths, Method>,
-  Init extends MaybeOptionalInit<Paths[Path], Method>,
->(
+> = <Method extends HttpMethod, Path extends PathsWithMethod<Paths, Method>, Parse extends ParseAs = "json">(
   method: Method,
   url: Path,
-  ...init: InitParam<Init>
-) => Promise<FetchResponse<Paths[Path][Method], Init, Media>>;
+  ...init: InitParam<CallInit<Paths[Path], Method, Parse>>
+) => Promise<FetchResponse<Paths[Path][Method], { parseAs: Parse }, Media>>;
 
 /** The methods of one path on a path-based client. */
 export type ClientForPath<
@@ -259,9 +264,9 @@ export type ClientForPath<
   PathInfo extends Record<string | number, any>,
   Media extends MediaType,
 > = {
-  [Method in keyof PathInfo as Uppercase<string & Method>]: <Init extends MaybeOptionalInit<PathInfo, Method>>(
-    ...init: InitParam<Init>
-  ) => Promise<FetchResponse<PathInfo[Method], Init, Media>>;
+  [Method in keyof PathInfo as Uppercase<string & Method>]: <Parse extends ParseAs = "json">(
+    ...init: InitParam<CallInit<PathInfo, Method, Parse>>
+  ) => Promise<FetchResponse<PathInfo[Method], { parseAs: Parse }, Media>>;
 };
 
 /** A client for the paths of an OpenAPI document. */

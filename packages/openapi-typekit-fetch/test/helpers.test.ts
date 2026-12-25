@@ -133,6 +133,6 @@ describe("the helper types", () => {
       name: string;
     }
     expectTypeOf<Readable<User>>().toEqualTypeOf<{ id: string; name: string }>();
-    expectTypeOf<Writable<User>>().toEqualTypeOf<{ password: string; name: string } & { id?: never }>();
+    expectTypeOf<Writable<User>>().toEqualTypeOf<{ password: string; name: string; id?: never }>();
   });
 });

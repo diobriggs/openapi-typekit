@@ -9,8 +9,8 @@
 /** The methods of an OpenAPI 3.0 and 3.1 path item. */
 export type HttpMethod = "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
 
-/** 2XX statuses. */
-export type OkStatus = 200 | 201 | 202 | 203 | 204 | 206 | 207 | "2XX";
+/** The registered 2XX statuses. */
+export type OkStatus = 200 | 201 | 202 | 203 | 204 | 205 | 206 | 207 | 208 | 226 | "2XX";
 
 /** The error statuses, in the order `FirstErrorStatus` looks for them: 5XX, then 4XX, then `default`. */
 type ErrorStatusOrder = [
@@ -70,8 +70,18 @@ type ErrorStatusOrder = [
 /** 4XX and 5XX statuses, and `default`. */
 export type ErrorStatus = ErrorStatusOrder[number];
 
-/** The responses of a response map whose status is a 2XX one. */
-export type OKStatusUnion<T> = FilterKeys<T, OkStatus>;
+/** A response map's keys whose status is a success: any 2xx status, or `2XX`. */
+type SuccessStatusKey<T> = {
+  [K in keyof T]-?: `${K & (string | number)}` extends `2${string}` ? K : never;
+}[keyof T];
+
+/** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX` or `default`. */
+type ErrorStatusKey<T> = {
+  [K in keyof T]-?: `${K & (string | number)}` extends `4${string}` | `5${string}` | "default" ? K : never;
+}[keyof T];
+
+/** The responses of a response map whose status is a success. */
+export type OKStatusUnion<T> = T[SuccessStatusKey<T>];
 
 /** The value of the first status in `Statuses` that `T` has, or `never`. */
 type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends readonly [
@@ -122,12 +132,12 @@ export type OperationRequestBodyContent<T> =
     ? FilterKeys<NonNullable<OperationRequestBodyMediaContent<T>>, MediaType> | undefined
     : FilterKeys<OperationRequestBodyMediaContent<T>, MediaType>;
 
-/** The content of every 2XX response in a response map. */
+/** The content of every success response in a response map: each status whose first digit is 2. */
 export type SuccessResponse<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
   T extends Record<string | number, any>,
   Media extends MediaType = MediaType,
-> = GetResponseContent<T, Media, OkStatus>;
+> = GetResponseContent<T, Media, SuccessStatusKey<T>>;
 
 /** The content of the given responses in a response map, for the given media types. */
 export type GetResponseContent<
@@ -148,12 +158,12 @@ export type GetResponseContent<
     }[ResponseCode]
   : never;
 
-/** The content of every 5XX and 4XX response in a response map. */
+/** The content of every error response in a response map: each status whose first digit is 4 or 5, and `default`. */
 export type ErrorResponse<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
   T extends Record<string | number, any>,
   Media extends MediaType = MediaType,
-> = GetResponseContent<T, Media, ErrorStatus>;
+> = GetResponseContent<T, Media, ErrorStatusKey<T>>;
 
 /** The JSON content of an operation's 2XX responses. */
 export type SuccessResponseJSON<
@@ -239,6 +249,12 @@ export type Readable<T> =
             : T;
 
 /** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
+/**
+ * An intersection as one object type. TypeScript rejects a value that shares no property with an object type whose
+ * properties are all optional, but not with an intersection that includes `{}`, so `Writable` returns one object type.
+ */
+type Flatten<T> = { [K in keyof T]: T[K] };
+
 export type Writable<T> =
   IsAny<T> extends true
     ? T
@@ -251,7 +267,9 @@ export type Writable<T> =
             ? MappedArray<T, Writable<T[number]>>
             : { [K in keyof T]: Writable<T[K]> }
           : T extends object
-            ? { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
-                [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
-              }
+            ? Flatten<
+                { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
+                  [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
+                }
+              >
             : T;

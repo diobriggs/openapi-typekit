@@ -10,6 +10,6 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["../upstream", "../helpers.test.ts"],
+  "include": ["../upstream", "../*.test.ts", "../visibility"],
   "exclude": ["../upstream/no-strict-null-checks"]
 }

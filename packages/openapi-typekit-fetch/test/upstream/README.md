@@ -10,6 +10,7 @@ upstream wrote them, apart from:
 - **Left out:** the browser tests (`e2e/`, run separately), the benchmarks (`bench/`), and the GitHub and Stripe examples, whose 9.3 MB of generated types came from files outside openapi-fetch's folder.
 - **`common/request.test.ts`:** a helper's client-wide serializer is typed `ClientBodySerializer`, the type this package gives it (see `docs/differences.md`).
 - **`helpers.ts`:** a `@ts-expect-error` for a missing `lib` setting is gone, since `dom.iterable` is set.
+- **`common/params.test.ts` and `common/request.test.ts`:** two calls pass a key the document or the options don't have, and now carry a `@ts-expect-error`, since this package checks every key.
 - **`http-methods/head.test.ts`:** `describe` comes from Vitest; upstream imported it from `node:test` by mistake.
 - **Formatting:** Prettier, as everywhere in this repository.
 
