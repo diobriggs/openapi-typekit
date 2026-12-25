@@ -1,11 +1,25 @@
-import { createRef } from "../document/ref.ts";
+import type { OpenApiVersion } from "../document/check.ts";
+import { createRef, escapePointer } from "../document/ref.ts";
 import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveRef, toText } from "./context.ts";
 
 /*
  * openapi-typescript's `scanDiscriminators`, which runs before any type is generated. It records every discriminator
  * by the pointer of its schema, and adds the discriminator property, as a required string enum, to each schema a
- * discriminator maps to. It changes the document in place, so the order of its walk matters and is kept exactly.
+ * discriminator maps to. It changes the document in place, so the order of its walk matters and is kept exactly. In an
+ * OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names gets the property as optional instead,
+ * since a payload without it is that schema.
  */
+
+/**
+ * The pointer of the schema an OpenAPI 3.2 discriminator's `defaultMapping` names, or `undefined` in other documents or
+ * without one. Bundling has made every reference local, so the value is a pointer or a schema name in
+ * `components.schemas`.
+ */
+export function defaultMappingRef(discriminator: JsonObject, version: OpenApiVersion): string | undefined {
+  const target = discriminator.defaultMapping;
+  if (version !== "3.2" || typeof target !== "string" || target === "") return undefined;
+  return target.startsWith("#") ? target : `#/components/schemas/${escapePointer(target)}`;
+}
 
 type Visitor = (object: JsonObject, path: readonly (string | number)[]) => void;
 
@@ -27,7 +41,7 @@ interface MappingEntry {
   defined?: string[];
 }
 
-export function scanDiscriminators(document: JsonObject): Discriminators {
+export function scanDiscriminators(document: JsonObject, version: OpenApiVersion): Discriminators {
   const objects = new Map<string, JsonObject>();
   const refsHandled: string[] = [];
 
@@ -59,7 +73,8 @@ export function scanDiscriminators(document: JsonObject): Discriminators {
       if (refsHandled.includes(mappedRef)) continue;
       if (!inferred && !defined) continue;
       const values = defined ?? [inferred];
-      if (patchDiscriminatorEnum(document, mappedRef, values, discriminator)) refsHandled.push(mappedRef);
+      const optional = mappedRef === defaultMappingRef(discriminator, version);
+      if (patchDiscriminatorEnum(document, mappedRef, values, discriminator, optional)) refsHandled.push(mappedRef);
     }
   });
 
@@ -75,7 +90,10 @@ export function scanDiscriminators(document: JsonObject): Discriminators {
         const values = mappingEntries(inherited)
           .filter(([, target]) => target === ref)
           .map(([value]) => value);
-        if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited)) refsHandled.push(ref);
+        const optional = ref === defaultMappingRef(inherited, version);
+        if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited, optional)) {
+          refsHandled.push(ref);
+        }
         objects.set(ref, { ...inherited });
       } else if (isRecord(item.discriminator) && item.discriminator.propertyName) {
         objects.set(createRef(path), { ...item.discriminator });
@@ -107,12 +125,13 @@ function discriminatorEnum(values: readonly unknown[], previous: unknown): JsonO
   };
 }
 
-/** Adds the discriminator property as a required enum to the schema at `ref` (`patchDiscriminatorEnum`). */
+/** Adds the discriminator property as an enum to the schema at `ref`, required unless `optional` (`patchDiscriminatorEnum`). */
 function patchDiscriminatorEnum(
   document: JsonObject,
   ref: string,
   values: readonly unknown[],
   discriminator: JsonObject,
+  optional: boolean,
 ): boolean {
   const schema = resolveRef(document, ref);
   const propertyName = toText(discriminator.propertyName);
@@ -120,7 +139,7 @@ function patchDiscriminatorEnum(
     if (!Array.isArray(schema.allOf)) throw new DocumentError(`allOf must be an array at ${ref}`);
     schema.allOf.push({
       type: "object",
-      required: [discriminator.propertyName],
+      ...(optional ? {} : { required: [discriminator.propertyName] }),
       properties: { [propertyName]: discriminatorEnum(values, undefined) },
     });
     return true;
@@ -130,11 +149,14 @@ function patchDiscriminatorEnum(
       if (schema.properties) throw new DocumentError(`properties must be an object at ${ref}`);
       schema.properties = {};
     }
-    if (!schema.required) {
-      schema.required = [discriminator.propertyName];
-    } else {
-      if (!Array.isArray(schema.required)) throw new DocumentError(`required must be an array at ${ref}`);
-      if (!schema.required.includes(discriminator.propertyName)) schema.required.push(discriminator.propertyName);
+    // A payload matching the default may leave the property out, so the default schema doesn't require it.
+    if (!optional) {
+      if (!schema.required) {
+        schema.required = [discriminator.propertyName];
+      } else {
+        if (!Array.isArray(schema.required)) throw new DocumentError(`required must be an array at ${ref}`);
+        if (!schema.required.includes(discriminator.propertyName)) schema.required.push(discriminator.propertyName);
+      }
     }
     const properties = schema.properties as JsonObject;
     properties[propertyName] = discriminatorEnum(values, properties[propertyName]);

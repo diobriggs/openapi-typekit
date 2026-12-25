@@ -24,11 +24,12 @@ What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`),
 
 ## Goals
 
-1. **CLI drop-in for openapi-typescript 7.13.0.** Same inputs (file path, URL, stdin, `redocly.yaml` `apis` with the `x-openapi-ts` key), same flags and `--check` behavior, and, for every document openapi-typescript generates, the same exit code and the same output apart from the header naming this tool and the upstream bugs it fixes (see "Known upstream bugs"), across every flag combination upstream's examples and tests cover.
+1. **CLI drop-in for openapi-typescript 7.13.0.** Same inputs (file path, URL, stdin, `redocly.yaml` `apis` with the `x-openapi-ts` key), same flags and `--check` behavior, and, for every OpenAPI 3.0 and 3.1 document openapi-typescript generates, the same exit code and the same output apart from the header naming this tool and the upstream bugs it fixes (see "Known upstream bugs"), across every flag combination upstream's examples and tests cover.
 2. **No TypeScript compiler at runtime.** The output is written as text by the project's own printer, which reproduces the formatting TypeScript's printer gives today. It works the same whether the consumer is on TypeScript 5, 6 or 7.
 3. **No Redocly, and almost no dependencies.** None of Redocly's packages are installed and none of its code runs. The one runtime dependency is js-yaml 5, set up exactly as Redocly 2 sets it up (YAML 1.2's core schema plus merge keys and the binary, omap, pairs and set tags, no timestamps); it brings argparse, which only its own command line uses. openapi-typescript 7.13.0 still parses with Redocly 1 and js-yaml 4. The two read every one of upstream's 2,064 example YAML files the same, and differ only on YAML 1.1 forms, where YAML 1.2's reading is the right one for OpenAPI, which recommends YAML 1.2 (the author's decision on 2026-12-24; the list is in `docs/differences.md`, and the parser's tests pin it against Redocly 1's). A different YAML parser would have been zero-dependency but parses edge cases differently. JSON, `$ref` resolution, bundling, remote fetches (Node's built-in `fetch`), argument parsing (`node:util` `parseArgs`) and colors are written in the project or come from Node itself.
 4. **Faster and lighter than the original** on the same specs, measured in CI against openapi-typescript 7.13.0 on every release (time and peak memory).
 5. **Releases anyone can verify.** Published only from CI with npm trusted publishing and provenance, no install scripts, 2FA on every account, protected main branch.
+6. **OpenAPI 3.2.** Documents that declare 3.2 get the types for what it adds, which openapi-typescript leaves out (see "OpenAPI 3.2"). Moved into 1.0 by the author on 2026-12-24, since 3.2 is the current version of the specification.
 
 ## Non-goals (for 1.0)
 
@@ -36,7 +37,7 @@ What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`),
 - Generating API clients, runtime validators or mocks.
 - Linting. The tool is a generator; linting is Redocly CLI's or Spectral's job. Redocly's lint rules, decorators and plugins are not reimplemented (see "Checks" and "`redocly.yaml`").
 - A successor to openapi-fetch. It is a candidate second package after 1.0.
-- New OpenAPI 3.2 features and output improvements beyond parity. They come after 1.0, behind options, so default output never drifts.
+- Output improvements beyond parity for 3.0 and 3.1 documents. They come after 1.0, behind options, so default output never drifts.
 
 ## Anti-goals
 
@@ -57,7 +58,7 @@ What it uses Redocly for: loading `redocly.yaml` (`loadConfig`, `createConfig`),
 ### Pipeline
 
 1. **Load.** Accepts the same sources as upstream: a path, a URL, a string, a `Buffer`, a readable stream or a parsed object; JSON or YAML.
-2. **Resolve and bundle.** The project's own port of Redocly's resolver and bundler (`src/document/bundle.ts`) follows local and remote `$ref`s, loading files and URLs in parallel, and bundles them into one document. It names and places external components exactly as Redocly's `bundle` does, because that naming shows up in the output (upstream's DigitalOcean example, about 2,000 files, is the test). Redocly walks a document by OpenAPI type, and the order it walks properties in decides component names and order, so the type trees it walks are generated from Redocly 1.34.25 (the version 7.13.0 installs) into `src/document/oas-types.generated.ts` by `npm run generate:oas-types`, and the walk follows them exactly.
+2. **Resolve and bundle.** The project's own port of Redocly's resolver and bundler (`src/document/bundle.ts`) follows local and remote `$ref`s, loading files and URLs in parallel, and bundles them into one document. It names and places external components exactly as Redocly's `bundle` does, because that naming shows up in the output (upstream's DigitalOcean example, about 2,000 files, is the test). Redocly walks a document by OpenAPI type, and the order it walks properties in decides component names and order, so the type trees it walks are generated from Redocly 1.34.25 (the version 7.13.0 installs) into `src/document/oas-types.generated.ts` by `npm run generate:oas-types`, and the walk follows them exactly. Redocly 1 has no OpenAPI 3.2 types, so the 3.2 tree is generated from Redocly 2.99.0's.
 3. **Check.** See "Checks" below.
 4. **Transform.** Schema objects, paths, operations, parameters, request bodies, responses, headers, webhooks and components become type text, following upstream's transform rules (composition, discriminators, nullable in 3.0 and 3.1, enums, read and write markers, path parameters as types, root types, and the rest).
 5. **Print.** A small printer writes the final text with TypeScript's printer formatting: indentation, quoting and escaping of property names and literals, JSDoc comments, and line breaks.
@@ -76,7 +77,7 @@ When the tool cannot reproduce what openapi-typescript 7.13.0 would produce for 
 
 The tool is a generator, not a linter. It refuses a document only when it cannot turn it into correct types:
 
-- it is not valid JSON or YAML, or not OpenAPI 3.0 or 3.1 (same messages as upstream for Swagger 2 and other versions);
+- it is not valid JSON or YAML, or not an OpenAPI 3 document (same messages as upstream for Swagger 2 and other versions);
 - a `$ref` does not resolve, only points at other `$ref`s in a loop, or names an `$anchor` (upstream fails on all three: Redocly can't find anchors outside the part of a file it walks, and openapi-typescript can't parse the ones it finds);
 - a part the generator reads has the wrong shape (a schema that is not an object, a `paths` entry that is not a path item, and so on), reported with its location in the document;
 - two operations share an `operationId`, which would collide in the generated `operations` type.
@@ -126,6 +127,14 @@ Upstream bugs are fixed, not copied, when the fix only changes a command or an o
 
 Everything else about the command line is read exactly as upstream reads it with yargs-parser: flag names in kebab-case or camelCase, `--flag true`, `--no-flag`, the short aliases, and the rest.
 
+### OpenAPI 3.2
+
+openapi-typescript reads a 3.2 document by 3.1's rules, as Redocly 1 does, and drops what 3.2 adds. Here a document whose `openapi` field starts with 3.2 is read by 3.2's rules; 3.0 and 3.1 documents, and any other 3.x version, are read exactly as before, so parity is unaffected. The sources are the OpenAPI 3.2.1 specification and Redocly 2.99.0, the first Redocly with 3.2 types.
+
+- **Types.** `query` is a method like the others, after `trace`. `additionalOperations` holds custom methods under their names as written, only where a path has some. `parameters` gains a `querystring` member after `cookie`, typed from the parameter's one media type. A parameter with `content` and no `schema` is typed from its media type rather than as `string`. A media type with `itemSchema` and no `schema` is an array of the item type, because 3.2 says `itemSchema` applies to each item of the content, which as a whole is the sequence; `schema` wins when both are present, as it describes the whole content. `components.mediaTypes` follows `pathItems`, and a media type reference is typed as that component. The schema named by a discriminator's `defaultMapping` gets the discriminator property as optional: a payload without the property is that schema.
+- **Bundling.** The 3.2 type tree decides which fields are followed, and `defaultMapping` targets are saved as components, both as in Redocly 2. Component names follow Redocly 1's scheme for every version, so changing a document's version doesn't rename its components; Redocly 2 names clashes `Pet-2` where Redocly 1 writes `b_Pet`. `$self` is not used to resolve references (Redocly 2 only uses it for overlays): resolving against it could fetch from the URL a document says it will be published at, instead of the files given.
+- **Tests.** openapi-typescript has no 3.2 output to compare with, so each addition has tests with its expected types, through the CLI's generator and the Node API, and across files. 3.0 and 3.1 documents using 3.2's fields must still match openapi-typescript, and 200 random documents generated as 3.2 must differ from the same documents as 3.1 only by the members 3.2 adds (`query?: never`, `querystring?: never`, `mediaTypes: never`).
+
 ### Testing
 
 - **Parity harness** (`parity/`, `npm run parity`). Runs openapi-typescript 7.13.0 and the new generator on the same input with the same flags, and compares the exit code and standard output byte for byte, with the header's tool name as the one intended difference.
@@ -137,6 +146,7 @@ Everything else about the command line is read exactly as upstream reads it with
 - **The Node API against the reference's.** Each source type and option set must give the reference's text. Hooks are written twice, with type text for this tool and with syntax nodes for the reference, on upstream's own hook tests and on 200 seeded random documents, and must give the same output. Upstream's Node API tests of generation options are covered by the option tests and the parity harness, which run the same generator.
 - **A private local check.** Specs that cannot be published, such as the author's production specs, are compared only on the author's machine (`--private <path>` or `TYPEKIT_PRIVATE_SPECS`), read from where they live outside the repository. They are never committed, never added as fixtures, and never sent anywhere.
 - **The package as users get it** (`npm run smoke`): the packed tarball is installed in an empty project, and the command, `import`, `require()` without a warning, and the types under `nodenext` and `bundler` resolution are checked.
+- **OpenAPI 3.2** has no reference output; see "OpenAPI 3.2" for how it is tested.
 - **Benchmarks** (`npm run bench`) against 7.13.0 on upstream's three largest examples: the median time and peak memory (`process.resourceUsage().maxRSS`, written by a module preloaded into each run) of five runs. CI runs it on every change and puts the table in the job summary.
 
 ### Supported runtimes
@@ -162,7 +172,7 @@ A release is a version bump with its changelog entry (`CHANGELOG.md`), then a `v
 | 4   | Node API with text hooks, migration guide         | Upstream's Node API tests ported to text hooks pass                                                                 |
 | 5   | 1.0                                               | Release pipeline live, docs written, published; the first production users switch                                   |
 
-After 1.0: an openapi-fetch successor, OpenAPI 3.2, and output improvements behind options.
+After 1.0: an openapi-fetch successor, and output improvements behind options.
 
 ## Left to the builder
 

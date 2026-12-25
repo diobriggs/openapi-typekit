@@ -1,8 +1,8 @@
 # openapi-typekit
 
-Generate TypeScript types from OpenAPI 3.0 and 3.1 documents.
+Generate TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents.
 
-openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. It generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
+openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. For OpenAPI 3.0 and 3.1 documents it generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It also types what OpenAPI 3.2 adds, which openapi-typescript leaves out. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
 
 ## Install
 
@@ -30,6 +30,10 @@ Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--ro
 4. If you use the Node API's hooks, rewrite them to return type text (see [Hooks](#hooks)).
 
 [Differences from openapi-typescript](docs/differences.md) lists everything that changes, including the openapi-typescript bugs this fixes.
+
+## OpenAPI 3.2
+
+A document whose `openapi` field is 3.2 gets 3.2's additions, as [the differences](docs/differences.md#openapi-32-documents-get-32s-additions) describe: QUERY operations (`query`) and custom methods (`additionalOperations`), `querystring` parameters, streams described by `itemSchema` (as arrays of their items), reusable media types (`components.mediaTypes`) and discriminators' `defaultMapping`. OpenAPI 3.0 and 3.1 documents are unchanged.
 
 ## Speed
 

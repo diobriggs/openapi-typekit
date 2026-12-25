@@ -1,4 +1,5 @@
 import type { Member, Statement } from "../ast/nodes.ts";
+import type { OpenApiVersion } from "../document/check.ts";
 import { isRefObject, parseRef } from "../document/ref.ts";
 import type { ActiveHooks } from "./hooks.ts";
 import type { GenerateOptions } from "./options.ts";
@@ -29,6 +30,8 @@ export type FooterEntry =
 
 export interface Context {
   readonly document: JsonObject;
+  /** The OpenAPI version whose rules apply: a 3.2 document also gets 3.2's additions. */
+  readonly version: OpenApiVersion;
   readonly options: GenerateOptions;
   readonly discriminators: Discriminators;
   readonly footer: FooterEntry[];

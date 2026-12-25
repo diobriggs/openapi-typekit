@@ -1,5 +1,6 @@
 import { type EnumMember, reference, type TypeNode } from "../ast/nodes.ts";
 import { type Context, DocumentError, type FooterEntry, isRecord, toText } from "./context.ts";
+import { methodsOf } from "./methods.ts";
 
 /*
  * TypeScript enums and enum value arrays, named exactly as openapi-typescript 7.13.0 names them (`tsEnum`,
@@ -139,16 +140,17 @@ export function enumValuesDeclaration(
   };
 }
 
-const PATHS_ENUM_METHODS = new Set(["get", "put", "post", "delete", "options", "head", "patch", "trace"]);
-
-/** The `ApiPaths` enum for `makePathsEnum`: one member per operation, named by operationId or method and path. */
+/**
+ * The `ApiPaths` enum for `makePathsEnum`: one member per operation, named by operationId or method and path. In an
+ * OpenAPI 3.2 document, QUERY operations and custom methods (`additionalOperations`) count too, in document order.
+ */
 export function pathsEnum(paths: Readonly<Record<string, unknown>>, ctx: Context): FooterEntry {
+  const methods = new Set(methodsOf(ctx));
   const urls: string[] = [];
   const metadata: EnumMetadata[] = [];
   for (const [url, pathItem] of Object.entries(paths)) {
     if (pathItem === null || pathItem === undefined) throw new DocumentError(`Path item missing for ${url}`);
-    for (const [method, operation] of Object.entries(Object(pathItem) as Record<string, unknown>)) {
-      if (!PATHS_ENUM_METHODS.has(method)) continue;
+    const add = (method: string, operation: unknown): void => {
       if (operation === null || operation === undefined)
         throw new DocumentError(`Operation missing for ${method} ${url}`);
       const operationId = isRecord(operation) ? operation.operationId : undefined;
@@ -161,6 +163,13 @@ export function pathsEnum(paths: Readonly<Record<string, unknown>>, ctx: Context
       }
       urls.push(url);
       metadata.push({ name });
+    };
+    for (const [key, value] of Object.entries(Object(pathItem) as Record<string, unknown>)) {
+      if (ctx.version === "3.2" && key === "additionalOperations" && isRecord(value)) {
+        for (const [method, operation] of Object.entries(value)) add(method, operation);
+      } else if (methods.has(key)) {
+        add(key, value);
+      }
     }
   }
   return enumDeclaration("ApiPaths", urls, metadata, ctx, false);

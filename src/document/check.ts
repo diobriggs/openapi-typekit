@@ -1,5 +1,14 @@
 import { DocumentError, type JsonObject, toText } from "../generate/context.ts";
 
+/** The OpenAPI version whose rules a document follows: 3.0 or 3.2 when it says so, otherwise 3.1, as Redocly reads it. */
+export type OpenApiVersion = "3.0" | "3.1" | "3.2";
+
+export function openApiVersion(document: JsonObject): OpenApiVersion {
+  const version = toText(document.openapi);
+  if (version.startsWith("3.0")) return "3.0";
+  return /^3\.2(?:\.|$)/.test(version) ? "3.2" : "3.1";
+}
+
 /**
  * Refuses anything that is not an OpenAPI 3.x document, with openapi-typescript's messages. Other problems are caught
  * where the generator meets them, since it refuses only what it cannot turn into correct types.

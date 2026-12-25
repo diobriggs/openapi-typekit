@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { DocumentError, isPlainObject, isRecord, type JsonObject } from "../generate/context.ts";
+import { openApiVersion, type OpenApiVersion } from "./check.ts";
 import { TYPE_TREES } from "./oas-types.generated.ts";
 import type { TypeSpec } from "./oas-types.ts";
 import { parseYaml } from "./parse.ts";
@@ -438,6 +439,9 @@ class Bundler {
         if (typeName === "DiscriminatorMapping" && isRecord(resolved.node)) {
           this.#bundleMapping(resolved.node, resolved.location);
         }
+        if (typeName === "Discriminator" && isRecord(resolved.node) && this.#declares(typeName, "defaultMapping")) {
+          this.#bundleDefaultMapping(resolved.node, resolved.location);
+        }
       }
     }
     if (isRefObject(node)) this.#leaveRef(node, typeName, location, parent, key, resolved);
@@ -527,6 +531,22 @@ class Bundler {
     }
   }
 
+  /** Whether the type tree declares a field on a type, such as OpenAPI 3.2's `defaultMapping` on discriminators. */
+  #declares(typeName: string, field: string): boolean {
+    return this.#tree[typeName]?.properties.some(([name]) => name === field) ?? false;
+  }
+
+  /** Points a discriminator's `defaultMapping` at the component its target was saved as, as Redocly 2 does. */
+  #bundleDefaultMapping(discriminator: JsonObject, location: Location): void {
+    const target = discriminator.defaultMapping;
+    if (typeof target !== "string" || !isMappingRef(target)) return;
+    const resolved = this.#resolve({ $ref: target }, location);
+    if (resolved.node === undefined || resolved.location === undefined) {
+      throw unresolved(target, child(location, "defaultMapping"), resolved.error);
+    }
+    discriminator.defaultMapping = this.#saveComponent("schemas", resolved.node, resolved.location, location);
+  }
+
   /** Saves a target under `components` and returns the reference to it; `at` is where it was referenced from. */
   #saveComponent(componentType: string, node: unknown, location: Location, at: Location): string {
     if (!isRecord(this.#components[componentType])) this.#components[componentType] = {};
@@ -583,10 +603,15 @@ function replaceRef(ref: JsonObject, target: unknown, parent: JsonObject | undef
   Object.assign(ref, { ...target, ...ref });
 }
 
-/** The type tree for a document's OpenAPI version, as Redocly picks it. */
+/** The type tree Redocly walks a document of each OpenAPI version with: Redocly 1's for 3.0 and 3.1, Redocly 2's for 3.2. */
+const TREES: Readonly<Record<OpenApiVersion, Tree>> = {
+  "3.0": TYPE_TREES.oas3_0,
+  "3.1": TYPE_TREES.oas3_1,
+  "3.2": TYPE_TREES.oas3_2,
+};
+
 function treeFor(document: JsonObject): Tree {
-  const version = String(document.openapi);
-  return version.startsWith("3.0") ? TYPE_TREES.oas3_0 : TYPE_TREES.oas3_1;
+  return TREES[openApiVersion(document)];
 }
 
 /**
