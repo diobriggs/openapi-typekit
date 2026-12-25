@@ -65,11 +65,15 @@
     "build": "node scripts/build.ts",
     "smoke": "node scripts/smoke-test.ts",
     "attw": "attw --pack .",
-    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml",
-    "types": "node scripts/type-matrix.ts"
+    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml && node ../openapi-typekit/src/cli.ts test/e2e/schemas/e2e.yaml -o test/e2e/schemas/e2e.d.ts",
+    "types": "node scripts/type-matrix.ts",
+    "e2e": "playwright test",
+    "size": "node scripts/check-size.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.6",
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2",
     "openapi-fetch": "0.17.0"
   }
 }

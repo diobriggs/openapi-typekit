@@ -2,3 +2,5 @@ node_modules/
 .cache/
 coverage/
 dist/
+test-results/
+playwright-report/

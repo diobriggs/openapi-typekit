@@ -38,6 +38,8 @@ npm run build -w openapi-typekit-fetch   # ES modules and CommonJS, each with ty
 npm run smoke -w openapi-typekit-fetch   # pack the package, install it in an empty project, and check every entry point
 npm run attw -w openapi-typekit-fetch    # check the packed types with "Are the types wrong?" (after a build)
 npm run types -w openapi-typekit-fetch -- --ts 5.2.2   # the type tests against dist with one TypeScript version (after a build)
+npm run e2e -w openapi-typekit-fetch     # the browser tests, against dist (after a build and `npx playwright install`)
+npm run size -w openapi-typekit-fetch    # bundled and gzipped size against openapi-fetch 0.17.0 (after a build)
 ```
 
 ## Making a change
