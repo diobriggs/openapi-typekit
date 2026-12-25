@@ -22,7 +22,8 @@ import type {
 export type Fetch = (input: Request, requestInitExt?: Record<string, unknown>) => Promise<Response>;
 
 /** Options for each client instance. */
-export interface ClientOptions extends Omit<RequestInit, "headers"> {
+// A call always sets its own method and body, so neither is a client option.
+export interface ClientOptions extends Omit<RequestInit, "headers" | "method" | "body"> {
   /** The root URL of every request. */
   baseUrl?: string;
   /** The `fetch` to call (default: `globalThis.fetch`). */

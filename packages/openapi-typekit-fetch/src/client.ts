@@ -171,8 +171,8 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       redirect: "follow",
       ...baseOptions,
       ...init,
-      // A Request treats a missing body as no body, as it would `undefined`.
-      ...(serializedBody === undefined ? {} : { body: serializedBody }),
+      // Every call sets its body, null for none, so nothing from the client's options reaches it.
+      body: serializedBody ?? null,
       headers: finalHeaders,
     };
 
