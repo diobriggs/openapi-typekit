@@ -14,8 +14,8 @@ import { ensureUpstream } from "./upstream.ts";
  *   npm run bench -- [--candidate <cli.js>] [--runs <n>]
  */
 
-const repositoryRoot = path.resolve(import.meta.dirname, "..");
-const REFERENCE_CLI = path.join(repositoryRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
+const packageRoot = path.resolve(import.meta.dirname, "..");
+const REFERENCE_CLI = path.join(packageRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
 const EXAMPLES = [
   "examples/github-api.yaml",
   "examples/stripe-api.yaml",
@@ -49,11 +49,11 @@ async function main(argv: readonly string[]): Promise<void> {
     args: [...argv],
     options: { candidate: { type: "string" }, runs: { type: "string", default: "5" } },
   });
-  const candidate = path.resolve(values.candidate ?? path.join(repositoryRoot, "src", "cli.ts"));
+  const candidate = path.resolve(values.candidate ?? path.join(packageRoot, "src", "cli.ts"));
   const runs = Number(values.runs);
   if (!Number.isInteger(runs) || runs < 1)
     throw new Error(`--runs takes a whole number above 0, not "${values.runs}".`);
-  const upstream = await ensureUpstream(path.join(repositoryRoot, ".cache"), () => {
+  const upstream = await ensureUpstream(path.join(packageRoot, ".cache"), () => {
     console.log("Downloading upstream's examples at the 7.13.0 release (first run only)...");
   });
   const timings: Timing[] = [];

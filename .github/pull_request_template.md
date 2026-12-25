@@ -3,5 +3,5 @@
 ## How it's tested
 
 - [ ] `npm run validate` passes
-- [ ] `npm run parity` shows no new differences, or the change is a listed fix in `docs/differences.md`
-- [ ] User-facing changes have a line in `CHANGELOG.md`
+- [ ] For the generator: `npm run parity -w openapi-typekit` shows no new differences, or the change is a listed fix in `packages/openapi-typekit/docs/differences.md`
+- [ ] User-facing changes have a line in the package's `CHANGELOG.md`
