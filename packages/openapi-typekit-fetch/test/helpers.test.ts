@@ -1,0 +1,138 @@
+import { describe, expectTypeOf, test } from "vitest";
+import type {
+  $Read,
+  $Write,
+  ErrorResponse,
+  ErrorResponseJSON,
+  ErrorStatus,
+  FilterKeys,
+  FirstErrorStatus,
+  GetResponseContent,
+  HttpMethod,
+  IsOperationRequestBodyOptional,
+  JSONLike,
+  MediaType,
+  OKStatusUnion,
+  OkStatus,
+  OperationRequestBody,
+  OperationRequestBodyContent,
+  OperationRequestBodyMediaContent,
+  PathsWithMethod,
+  Readable,
+  RequestBodyJSON,
+  RequiredKeysOf,
+  ResponseContent,
+  ResponseObjectMap,
+  SuccessResponse,
+  SuccessResponseJSON,
+  Writable,
+} from "openapi-typekit-fetch/helpers";
+
+import type * as Helpers from "openapi-typekit-fetch/helpers";
+
+interface Operation {
+  parameters: { query?: { page?: number } };
+  requestBody: { content: { "application/json": { name: string } } };
+  responses: {
+    200: { content: { "application/json": { id: string } } };
+    404: { content: { "application/json": { message: string } } };
+  };
+}
+
+describe("the helper types", () => {
+  test("upstream's deprecated aliases and internal inference helpers aren't exported", () => {
+    // @ts-expect-error -- deprecated upstream; FilterKeys replaces it
+    expectTypeOf<Helpers.GetValueWithDefault<object, string, never>>().toBeAny();
+    // @ts-expect-error -- deprecated upstream; RequiredKeysOf replaces it
+    expectTypeOf<Helpers.FindRequiredKeys<object, never>>().toBeAny();
+    // @ts-expect-error -- deprecated upstream; RequiredKeysOf replaces it
+    expectTypeOf<Helpers.HasRequiredKeys<object>>().toBeAny();
+    // @ts-expect-error -- an internal inference helper upstream
+    expectTypeOf<Helpers.OperationObject>().toBeAny();
+    // @ts-expect-error -- an internal inference helper upstream
+    expectTypeOf<Helpers.PathItemObject>().toBeAny();
+  });
+
+  test("HttpMethod is the eight methods of an OpenAPI 3.0 and 3.1 path item", () => {
+    expectTypeOf<HttpMethod>().toEqualTypeOf<
+      "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace"
+    >();
+  });
+
+  test("PathsWithMethod finds the paths that have a method", () => {
+    expectTypeOf<
+      PathsWithMethod<{ "/a": { get: Operation }; "/b": { post: Operation } }, "get">
+    >().toEqualTypeOf<"/a">();
+  });
+
+  test("ErrorStatus lists the error statuses and OkStatus the 2XX ones", () => {
+    expectTypeOf<500>().toExtend<ErrorStatus>();
+    expectTypeOf<"5XX">().toExtend<ErrorStatus>();
+    expectTypeOf<404>().toExtend<ErrorStatus>();
+    expectTypeOf<"default">().toExtend<ErrorStatus>();
+    expectTypeOf<200>().not.toExtend<ErrorStatus>();
+    expectTypeOf<204>().toExtend<OkStatus>();
+    expectTypeOf<OKStatusUnion<{ 200: "ok"; 404: "missing" }>>().toEqualTypeOf<"ok">();
+  });
+
+  test("FirstErrorStatus takes 5XX before 4XX, each in order, then default", () => {
+    expectTypeOf<FirstErrorStatus<{ 404: "missing"; 500: "broken" }>>().toEqualTypeOf<"broken">();
+    expectTypeOf<FirstErrorStatus<{ 400: "bad"; "4XX": "client" }>>().toEqualTypeOf<"bad">();
+    expectTypeOf<FirstErrorStatus<{ "5XX": "server"; 503: "unavailable" }>>().toEqualTypeOf<"unavailable">();
+    expectTypeOf<FirstErrorStatus<{ default: "other" }>>().toEqualTypeOf<"other">();
+    expectTypeOf<FirstErrorStatus<{ 200: "ok" }>>().toBeNever();
+  });
+
+  test("the operation helpers read an operation's parts", () => {
+    expectTypeOf<ResponseObjectMap<Operation>>().toEqualTypeOf<Operation["responses"]>();
+    expectTypeOf<ResponseObjectMap<{ parameters: object }>>().toBeUnknown();
+    expectTypeOf<ResponseContent<{ content: { "text/plain": string } }>>().toEqualTypeOf<{ "text/plain": string }>();
+    expectTypeOf<ResponseContent<{ description: string }>>().toBeUnknown();
+    expectTypeOf<OperationRequestBody<Operation>>().toEqualTypeOf<Operation["requestBody"]>();
+    expectTypeOf<IsOperationRequestBodyOptional<Operation>>().toEqualTypeOf<false>();
+    expectTypeOf<OperationRequestBodyMediaContent<Operation>>().toEqualTypeOf<{
+      "application/json": { name: string };
+    }>();
+    expectTypeOf<OperationRequestBodyContent<Operation>>().toEqualTypeOf<{ name: string }>();
+    expectTypeOf<RequestBodyJSON<Operation>>().toEqualTypeOf<{ name: string }>();
+  });
+
+  test("the response helpers pick success and error content", () => {
+    expectTypeOf<SuccessResponse<Operation["responses"]>>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<ErrorResponse<Operation["responses"]>>().toEqualTypeOf<{ message: string }>();
+    expectTypeOf<SuccessResponseJSON<Operation>>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<ErrorResponseJSON<Operation>>().toEqualTypeOf<{ message: string }>();
+    expectTypeOf<GetResponseContent<Operation["responses"], MediaType, 404>>().toEqualTypeOf<{ message: string }>();
+  });
+
+  test("the JSON response helpers include +json media types", () => {
+    interface ProblemOperation {
+      responses: {
+        200: { content: { "application/vnd.api+json": { data: string } } };
+        400: { content: { "application/problem+json": { title: string } } };
+      };
+    }
+    expectTypeOf<SuccessResponseJSON<ProblemOperation>>().toEqualTypeOf<{ data: string }>();
+    expectTypeOf<ErrorResponseJSON<ProblemOperation>>().toEqualTypeOf<{ title: string }>();
+  });
+
+  test("the generic helpers", () => {
+    expectTypeOf<
+      FilterKeys<{ "application/json": "json"; "text/plain": "text" }, `${string}/json`>
+    >().toEqualTypeOf<"json">();
+    expectTypeOf<JSONLike<{ "application/vnd.api+json": "api"; "text/plain": "text" }>>().toEqualTypeOf<"api">();
+    expectTypeOf<"application/json">().toExtend<MediaType>();
+    expectTypeOf<RequiredKeysOf<{ a: string; b?: number }>>().toEqualTypeOf<"a">();
+    expectTypeOf<RequiredKeysOf<{ b?: number }>>().toBeNever();
+  });
+
+  test("Readable and Writable resolve read-only and write-only markers", () => {
+    interface User {
+      id: $Read<string>;
+      password: $Write<string>;
+      name: string;
+    }
+    expectTypeOf<Readable<User>>().toEqualTypeOf<{ id: string; name: string }>();
+    expectTypeOf<Writable<User>>().toEqualTypeOf<{ password: string; name: string } & { id?: never }>();
+  });
+});
