@@ -15,6 +15,8 @@ updates:
       # The types of the oldest supported Node.js line, so the code can't use APIs it lacks.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # The client's differential tests compare it with exactly openapi-fetch 0.17.0.
+      - dependency-name: openapi-fetch
     # The root covers every workspace package. packages/openapi-typekit/reference/ stays on openapi-typescript 7.13.0,
     # the version the output must match, so it isn't listed here.
   - package-ecosystem: github-actions
