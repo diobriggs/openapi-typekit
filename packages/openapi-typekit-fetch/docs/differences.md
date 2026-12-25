@@ -1,6 +1,6 @@
 # Switching from openapi-fetch
 
-openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0. Requests and responses behave the same, and tests compare the two on the same inputs. Where the API differs, it is cleaner or more correct; each difference is listed here with the change to make.
+openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0. Requests and responses behave the same apart from the fixes below, and tests compare the two on the same inputs. Where the API differs, it is cleaner or more correct; each difference is listed here with the change to make.
 
 ## Imports
 

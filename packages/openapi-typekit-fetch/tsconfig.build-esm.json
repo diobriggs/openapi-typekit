@@ -1,6 +1,9 @@
 {
+  // The shipped code is held to ES2022, the runtimes openapi-fetch ran on (Safari 15 and later, for one).
   "extends": "./tsconfig.src.json",
   "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
     "noEmit": false,
     "rootDir": "src",
     "outDir": "dist/esm",

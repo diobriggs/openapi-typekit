@@ -1,0 +1,88 @@
+# openapi-typekit-fetch
+
+A typed `fetch` client for the TypeScript types openapi-typekit generates from OpenAPI 3.0, 3.1 and 3.2 documents.
+
+openapi-typekit-fetch is a maintained TypeScript port of [openapi-fetch](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-fetch) 0.17.0 and openapi-typescript-helpers 0.1.0, part of openapi-typescript, which went into maintenance mode in September 2026. Apart from its fixes, requests and responses work as they do with openapi-fetch: tests send the same random calls through both clients and compare what they send and return. It fixes [the openapi-fetch bugs listed here](docs/differences.md#fixed), checks every parameter, body property and option a call passes, and adds OpenAPI 3.2's QUERY and custom methods. It has no dependencies. It is not affiliated with openapi-typescript.
+
+## Install
+
+```sh
+npm install openapi-typekit-fetch
+npm install --save-dev openapi-typekit
+```
+
+It runs wherever `fetch` does on ES2022: it is tested on Node.js 22, 24 and 26 and in Chromium, Firefox and WebKit. Its types need TypeScript 5.2 or later. It ships ES modules and CommonJS.
+
+## Use
+
+Generate the types for your document with [openapi-typekit](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit), then create a client from them:
+
+```sh
+npx openapi-typekit ./openapi.yaml -o ./src/api-types.ts
+```
+
+```ts
+import { createClient } from "openapi-typekit-fetch";
+import type { paths } from "./api-types.ts";
+
+const client = createClient<paths>({ baseUrl: "https://api.example.com/v1/" });
+
+const { data, error } = await client.GET("/pets/{petId}", {
+  params: { path: { petId: 12 }, query: { include: "owner" } },
+});
+if (data) {
+  console.log(data.name); // typed from the operation's success response
+}
+
+await client.POST("/pets", { body: { name: "Rex" } });
+```
+
+Each call is typed from its operation: the path, its parameters and its body are checked as you write them, a key the document doesn't have is an error, and `data` and `error` take the types of the success and error responses. `response` is the `Response` itself.
+
+Middleware sees every request and response:
+
+```ts
+client.use({
+  onRequest({ request }) {
+    request.headers.set("Authorization", `Bearer ${token}`);
+    return request;
+  },
+});
+```
+
+A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
+
+## Switching from openapi-fetch
+
+1. Replace the packages: `npm uninstall openapi-fetch openapi-typescript-helpers && npm install openapi-typekit-fetch`.
+2. Change the imports. `import createClient from "openapi-fetch"` becomes `import { createClient } from "openapi-typekit-fetch"`, and `openapi-typescript-helpers` becomes `openapi-typekit-fetch/helpers`.
+3. Fix what the stricter types find, such as a parameter or body property the document doesn't have.
+
+[Switching from openapi-fetch](docs/differences.md) lists every difference, each with the change to make, and the openapi-fetch bugs this fixes.
+
+## OpenAPI 3.2
+
+For a 3.2 document, openapi-typekit types QUERY operations, custom methods and `querystring` parameters, and the client calls them:
+
+```ts
+const { data } = await client.QUERY("/items", { body: { q: "rex" } });
+await client.request("copy", "/items", { params: { query: { to: "archive" } } });
+
+// A form-encoded querystring is written like query parameters.
+await client.GET("/search", { params: { querystring: { tag: "dogs", page: 2 } } });
+// Any other media type needs a querystringSerializer, which the types require.
+await client.GET("/filter", {
+  params: { querystring: { q: "rex" } },
+  querystringSerializer: (filter) => encodeURIComponent(JSON.stringify(filter)),
+});
+```
+
+A custom method from a path's `additionalOperations` goes through `client.request`, typed from that operation, and is sent exactly as the document writes it.
+
+## Security
+
+[SECURITY.md](https://github.com/diobriggs/openapi-typekit/blob/main/SECURITY.md) says how to report a vulnerability.
+
+## License
+
+[MIT](LICENSE). Ported from openapi-fetch and openapi-typescript-helpers, MIT-licensed by Drew Powers; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

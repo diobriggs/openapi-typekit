@@ -160,3 +160,8 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
 - The exact random-input generators and seed counts for the differential tests.
 - How upstream's test files are organized in the new package, keeping each file's cases intact.
 - The README and docs pages for the client, including a switching guide that mirrors the generator's.
+
+## After 1.0
+
+- **1.1: typed streams,** with one design across both packages. The generator records how a stream frames its items, and the client reads streams as typed async iterators. (`querystring` parameters moved into 1.0: the generator keys them by media type, and the client writes a form-encoded one itself and any other through a `querystringSerializer`.)
+- **`error` stays the error response's body** ([#2530](https://github.com/openapi-ts/openapi-typescript/issues/2530), [#2291](https://github.com/openapi-ts/openapi-typescript/issues/2291)), so it is `undefined` when that body is empty. Giving it an invented value would put a shape in the types that no document describes; check `data`, or `response.ok`.
