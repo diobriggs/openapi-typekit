@@ -18,6 +18,5 @@
     "allowUnusedLabels": false,
     "skipLibCheck": true,
     "noEmit": true
-  },
-  "include": ["src", "scripts", "parity", "test", "vitest.config.ts"]
+  }
 }

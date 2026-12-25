@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest and newest releases of each supported line (package.json engines), on Linux, and the current
+        # The oldest and newest releases of each supported line (the generator's engines), on Linux, and the current
         # line on Windows and macOS.
         os: [ubuntu-latest]
         node: ["22.20.0", "22", "24.8.0", "24", "26"]
@@ -53,10 +53,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm run reference:install
+      - run: npm run reference:install -w openapi-typekit
       - run: npm test
-      - name: Smoke test the packed package
-        run: npm run smoke
+      - name: Smoke test the packed generator
+        run: npm run smoke -w openapi-typekit
 
   dependency-review:
     name: Dependency review
@@ -80,8 +80,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run reference:install
-      - run: npm run parity
-      - run: npm run build
+      - run: npm run reference:install -w openapi-typekit
+      - run: npm run parity -w openapi-typekit
+      - run: npm run build -w openapi-typekit
       - name: Benchmark the built CLI (informational)
-        run: npm run bench -- --candidate dist/cli.js
+        run: npm run bench -w openapi-typekit -- --candidate dist/cli.js

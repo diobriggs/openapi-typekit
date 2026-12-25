@@ -8,8 +8,8 @@ import { type CaseResult, runParity } from "./run-parity.ts";
 import type { CliRun } from "./run-cli.ts";
 import { ensureUpstream } from "./upstream.ts";
 
-const repositoryRoot = path.resolve(import.meta.dirname, "..");
-const REFERENCE_CLI = path.join(repositoryRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
+const packageRoot = path.resolve(import.meta.dirname, "..");
+const REFERENCE_CLI = path.join(packageRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
 
 /** A missing file the harness needs, reported as a message without a stack trace. */
 class MissingFileError extends Error {
@@ -17,7 +17,7 @@ class MissingFileError extends Error {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  const command = parseCommand(argv, process.env, process.cwd(), path.join(repositoryRoot, "src", "cli.ts"));
+  const command = parseCommand(argv, process.env, process.cwd(), path.join(packageRoot, "src", "cli.ts"));
   if (command.help) {
     console.log(USAGE);
     return 0;
@@ -27,7 +27,7 @@ async function main(argv: readonly string[]): Promise<number> {
   await requireFile(options.candidate, `Candidate CLI not found: ${options.candidate}`);
   for (const spec of options.privateSpecs) await requireFile(spec, `Document not found: ${spec}`);
 
-  const upstreamDir = await ensureUpstream(path.join(repositoryRoot, ".cache"), () => {
+  const upstreamDir = await ensureUpstream(path.join(packageRoot, ".cache"), () => {
     console.log("Downloading upstream's examples and test fixtures at the 7.13.0 release (first run only)...");
   });
   const cases = filterCases(

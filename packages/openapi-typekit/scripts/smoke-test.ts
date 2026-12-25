@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -12,10 +13,12 @@ import path from "node:path";
  *   npm run smoke [-- package.tgz]
  */
 
-const repository = path.resolve(import.meta.dirname, "..");
-const { version } = JSON.parse(readFileSync(path.join(repository, "package.json"), "utf8")) as { version: string };
-const typescript = path.join(repository, "node_modules", "typescript", "bin", "tsc");
-const typeRoots = path.join(repository, "node_modules", "@types");
+const packageRoot = path.resolve(import.meta.dirname, "..");
+const { version } = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")) as { version: string };
+// Resolved as Node resolves them, so dev dependencies hoisted to the workspace root are found.
+const require = createRequire(import.meta.url);
+const typescript = path.join(path.dirname(require.resolve("typescript/package.json")), "bin", "tsc");
+const typeRoots = path.dirname(path.dirname(require.resolve("@types/node/package.json")));
 
 // npm runs its own JavaScript entry for scripts, named in npm_execpath; running it with Node works on every platform
 // without a shell.
@@ -86,8 +89,8 @@ const project = mkdtempSync(path.join(os.tmpdir(), "typekit-smoke-"));
 try {
   let tarball: string;
   if (process.argv[2] === undefined) {
-    npm(["run", "build", "--silent"], repository);
-    tarball = path.join(project, npm(["pack", "--silent", "--pack-destination", project], repository).trim());
+    npm(["run", "build", "--silent"], packageRoot);
+    tarball = path.join(project, npm(["pack", "--silent", "--pack-destination", project], packageRoot).trim());
   } else {
     tarball = path.resolve(process.argv[2]);
   }

@@ -1,12 +1,13 @@
 name: Release
 
-# Pushing a tag such as v1.0.0 stages that version on npm through trusted publishing (no npm token is stored), with
-# provenance. A maintainer then approves it with two-factor authentication, on npmjs.com or with `npm stage approve`,
-# before it is public.
+# Pushing a tag named <package>@<version>, such as openapi-typekit@1.0.0, stages that version of that package on npm
+# through trusted publishing (no npm token is stored), with provenance. A maintainer then approves it with two-factor
+# authentication, on npmjs.com or with `npm stage approve`, before it is public.
 
 on:
   push:
-    tags: ["v*"]
+    # One pattern per package: a glob's `*` matches only after the literal name, so each package needs its own.
+    tags: ["openapi-typekit@*", "openapi-typekit-fetch@*"]
 
 permissions:
   contents: read
@@ -28,28 +29,43 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false # A release build never uses a cache.
       - run: npm ci
-      - name: Check the tag matches the package version
+      - name: Find the package the tag names, and check its version
+        id: package
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version="v$(node -p "require('./package.json').version")"
-          if [ "$TAG" != "$version" ]; then
-            echo "The tag $TAG doesn't match the package version $version." >&2
+          name="${TAG%@*}"
+          version="${TAG##*@}"
+          manifest="packages/$name/package.json"
+          if [ ! -f "$manifest" ] || [ "$(node -p "require('./$manifest').name")" != "$name" ]; then
+            echo "The tag $TAG doesn't name a package in packages/." >&2
             exit 1
           fi
-      - run: npm run reference:install
+          actual="$(node -p "require('./$manifest').version")"
+          if [ "$actual" != "$version" ]; then
+            echo "The tag $TAG doesn't match $name's version $actual." >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - run: npm run reference:install -w openapi-typekit
       - run: npm run validate
-      - run: npm run parity
+      - if: steps.package.outputs.name == 'openapi-typekit'
+        run: npm run parity -w openapi-typekit
       # The build is explicit: the project's .npmrc sets ignore-scripts, which also skips prepack.
-      - run: npm run build
+      - run: npm run build -w "$PACKAGE"
+        env:
+          PACKAGE: ${{ steps.package.outputs.name }}
       - name: Pack
         id: pack
-        run: echo "tarball=$(npm pack --silent)" >> "$GITHUB_OUTPUT"
-      - name: Smoke test the tarball
-        run: npm run smoke -- "$TARBALL"
         env:
+          PACKAGE: ${{ steps.package.outputs.name }}
+        run: echo "tarball=$RUNNER_TEMP/$(npm pack -w "$PACKAGE" --silent --pack-destination "$RUNNER_TEMP")" >> "$GITHUB_OUTPUT"
+      - name: Smoke test the tarball
+        run: npm run smoke -w "$PACKAGE" -- "$TARBALL"
+        env:
+          PACKAGE: ${{ steps.package.outputs.name }}
           TARBALL: ${{ steps.pack.outputs.tarball }}
       - name: Stage it on npm
-        run: npm stage publish "./$TARBALL"
+        run: npm stage publish "$TARBALL"
         env:
           TARBALL: ${{ steps.pack.outputs.tarball }}

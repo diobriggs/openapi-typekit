@@ -1,0 +1,57 @@
+{
+  "name": "openapi-typekit",
+  "version": "1.0.0",
+  "description": "Generate TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents. A maintained, drop-in successor to openapi-typescript.",
+  "keywords": [
+    "openapi",
+    "openapi3",
+    "openapi31",
+    "typescript",
+    "types",
+    "codegen",
+    "openapi-typescript"
+  ],
+  "homepage": "https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit#readme",
+  "bugs": "https://github.com/diobriggs/openapi-typekit/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diobriggs/openapi-typekit.git",
+    "directory": "packages/openapi-typekit"
+  },
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "openapi-typekit": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": "^22.20.0 || >=24.8.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "build": "node --eval \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "smoke": "node scripts/smoke-test.ts",
+    "reference:install": "npm ci --prefix reference --ignore-scripts",
+    "parity": "node parity/cli.ts",
+    "bench": "node parity/bench.ts",
+    "generate:oas-types": "node scripts/generate-oas-types.ts"
+  },
+  "dependencies": {
+    "js-yaml": "^5.6.1"
+  }
+}
