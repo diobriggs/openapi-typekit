@@ -9,5 +9,5 @@
     }
   },
   "include": ["src", "scripts", "test", "vitest.config.ts"],
-  "exclude": ["test/upstream"]
+  "exclude": ["test/upstream", "test/types"]
 }

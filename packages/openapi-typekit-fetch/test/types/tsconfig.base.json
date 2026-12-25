@@ -1,0 +1,15 @@
+{
+  // What the type matrix checks: the tests, compiled against the built package as a consumer installs it, with
+  // upstream's strictness (strict, noUncheckedIndexedAccess).
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["../upstream", "../helpers.test.ts"],
+  "exclude": ["../upstream/no-strict-null-checks"]
+}
