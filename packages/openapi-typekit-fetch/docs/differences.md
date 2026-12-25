@@ -20,6 +20,8 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 - **A `fetch` that rejects with a falsy value** (`undefined`, `null`) is rethrown when no middleware answers it with a response. openapi-fetch carried on and failed reading a response that didn't exist.
 - **The error for an `onError` middleware returning something other than a `Response` or `Error`** carries the original error as its `cause`.
 - **Every key of a call's options is checked, at every level** ([#2329](https://github.com/openapi-ts/openapi-typescript/issues/2329), [#1525](https://github.com/openapi-ts/openapi-typescript/issues/1525), [#1769](https://github.com/openapi-ts/openapi-typescript/issues/1769)). A query, path or header parameter, a body property or an option that the document or the options don't have is a type error; openapi-fetch accepted any key at any level. Options a custom `fetch` reads belong on `RequestInit` (declare them there, as Next.js does for `next`); a call's `Request` class is now a typed option.
+- **OpenAPI 3.2's QUERY and custom methods.** `client.QUERY(path, init)` and the path-based `.QUERY()` call a path's `query` operation. `client.request(method, path, init)` also takes the custom methods in a path's `additionalOperations`, typed from them, and sends each exactly as the document writes it (`copy` stays `copy`), as OpenAPI 3.2 requires; it still sends the standard methods in uppercase. openapi-fetch uppercased every method.
+- **A path-based client has only the methods its path defines.** openapi-fetch's types gave every path all eight methods, plus a `PARAMETERS` method made from the path item's `parameters`. Calling a method the path doesn't define is now an error at the method, not at its options.
 - **`ClientMethod` and the other call types infer only `parseAs`**, not the whole options object; that's what lets TypeScript check the options. Code that names their type parameters changes from `Init` to `Parse`.
 
 ## Helper types
@@ -28,6 +30,7 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-t
 - **Removed: `OperationObject` and `PathItemObject`.** openapi-typescript-helpers marked them as internal ("DO NOT USE"), and nothing used them.
 - **`RequiredKeysOf` gives only the required keys.** For an object with required and optional keys, openapi-typescript-helpers also gave `undefined` (`RequiredKeysOf<{ a: string; b?: number }>` was `"a" | undefined`); now it is `"a"`. An object with no required keys still gives `never`.
 - **`JSONLike`, `SuccessResponseJSON` and `ErrorResponseJSON` include `+json` media types**, such as `application/problem+json` and `application/vnd.api+json`, as `JSONLike`'s documentation always said. Before, they matched only media types ending in `/json`.
+- **`HttpMethod` includes `"query"`**, OpenAPI 3.2's QUERY, so `PathsWithMethod<paths, "query">` works with no second union to learn. An exhaustive `Record<HttpMethod, …>` needs a `query` key.
 - **`$Read` and `$Write` are interfaces.** They have the same shape, so generated types that use their own `$Read` and `$Write` markers still match.
 
 ## Fixed

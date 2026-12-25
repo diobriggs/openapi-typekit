@@ -25,6 +25,7 @@ class PathCallForwarder {
   HEAD = (init?: CallOptions): Promise<CallResult> => this.#client.HEAD(this.#url, init);
   PATCH = (init?: CallOptions): Promise<CallResult> => this.#client.PATCH(this.#url, init);
   TRACE = (init?: CallOptions): Promise<CallResult> => this.#client.TRACE(this.#url, init);
+  QUERY = (init?: CallOptions): Promise<CallResult> => this.#client.QUERY(this.#url, init);
 }
 
 /** Wraps a client so that it is called by path. */

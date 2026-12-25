@@ -13,6 +13,7 @@ const generator = path.join(packageRoot, "..", "openapi-typekit", "src", "cli.ts
 const runs: readonly (readonly string[])[] = [
   ["--redocly", "test/upstream/redocly.yaml"],
   ["test/e2e/schemas/e2e.yaml", "-o", "test/e2e/schemas/e2e.d.ts"],
+  ["test/openapi32/schemas/openapi32.yaml", "-o", "test/openapi32/schemas/openapi32.d.ts"],
   ["test/visibility/schemas/visibility.yaml", "-o", "test/visibility/schemas/visibility.d.ts"],
   ["test/visibility/schemas/visibility.yaml", "--immutable", "-o", "test/visibility/schemas/visibility.immutable.d.ts"],
 ];

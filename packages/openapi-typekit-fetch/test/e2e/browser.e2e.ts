@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { paths as paths32 } from "../openapi32/schemas/openapi32.ts";
 import type { paths } from "./schemas/e2e.ts";
 
 /*
@@ -57,6 +58,30 @@ test("POST a body with a file, as openapi-fetch's test sends it", async ({ page 
   })) as unknown as Echo;
   // The default serializer sends JSON, where a File becomes {}.
   expect(data).toMatchObject({ method: "POST", text: JSON.stringify({ message: "Form", file: {} }) });
+});
+
+test("QUERY, with its body (OpenAPI 3.2)", async ({ page }) => {
+  const data = (await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const { data } = await createClient<paths32>({ baseUrl: "/api/v1" }).QUERY("/items", { body: { q: "x" } });
+    return data;
+  })) as unknown as Echo;
+  expect(data).toMatchObject({ method: "QUERY", contentType: "application/json", text: JSON.stringify({ q: "x" }) });
+});
+
+test("a custom method, sent as the document writes it (OpenAPI 3.2)", async ({ page }) => {
+  // Node's HTTP parser accepts only its own list of uppercase methods, so a route answers this one instead of the server.
+  await page.route("**/api/v1/items?to=b", (route) => route.fulfill({ status: 201, json: { id: "a" } }));
+  const sent = page.waitForRequest("**/api/v1/items?to=b");
+  const data = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const { data } = await createClient<paths32>({ baseUrl: "/api/v1" }).request("copy", "/items", {
+      params: { query: { to: "b" } },
+    });
+    return data;
+  });
+  expect((await sent).method()).toBe("copy");
+  expect(data).toEqual({ id: "a" });
 });
 
 test("a multipart body's Content-Length is its byte length (#2328)", async ({ page }) => {

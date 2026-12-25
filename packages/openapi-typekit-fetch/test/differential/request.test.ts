@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { createBoth, Random, settle, snapshotRequest } from "./harness.ts";
-import { intendedDifference, type IntendedDifference } from "./intended-differences.ts";
+import { createBoth, Random, settle, snapshotBody, snapshotRequest, type RequestSnapshot } from "./harness.ts";
+import { withIntendedChanges, type IntendedChange } from "./intended-differences.ts";
 
 /** A random call: client options and the call's own options. */
 interface RequestCase {
@@ -10,16 +10,24 @@ interface RequestCase {
   readonly init: Record<string, unknown>;
 }
 
+/** OpenAPI 3.2 custom methods, one written in lowercase. */
+const CUSTOM_METHODS: readonly string[] = ["LINK", "copy"];
+
 /** Where the requests are meant to differ; see docs/differences.md. */
-export const REQUEST_DIFFERENCES: readonly IntendedDifference<RequestCase>[] = [
+export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapshot>[] = [
   {
     issue: "#2555, #2382",
     reason: "A string body under a text/* content type is sent as written; openapi-fetch JSON-encoded it.",
     matches: (testCase) =>
       typeof testCase.init.body === "string" && contentType(testCase)?.startsWith("text/") === true,
-    check: (ours, upstream, testCase) => {
-      expect(ours).toEqual({ ...(upstream as object), body: testCase.init.body });
-    },
+    apply: (upstream, testCase) => ({ ...upstream, body: snapshotBody(String(testCase.init.body)) }),
+  },
+  {
+    issue: "OpenAPI 3.2 custom methods",
+    reason:
+      "A custom method is sent exactly as the document writes it; openapi-fetch uppercased every method, which its types allowed only for the standard ones.",
+    matches: (testCase) => CUSTOM_METHODS.includes(testCase.method),
+    apply: (upstream, testCase) => ({ ...upstream, method: testCase.method }),
   },
 ];
 
@@ -43,7 +51,21 @@ const PATHS = [
   "/items/{;id*}",
   "/a/{x}/b/{y}",
 ] as const;
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "get", "post"] as const;
+/** Standard methods in any case, QUERY, and custom methods. */
+const METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+  "HEAD",
+  "get",
+  "post",
+  "Patch",
+  "query",
+  ...CUSTOM_METHODS,
+];
 const QUERY_NAMES = ["page", "tag", "ids", "filter", "q"] as const;
 const CONTENT_TYPES = ["application/json", "application/x-www-form-urlencoded", "text/plain"] as const;
 
@@ -175,11 +197,6 @@ describe("requests match openapi-fetch 0.17.0", () => {
     );
     const ourRequest = sent.ours ? await snapshotRequest(sent.ours) : undefined;
     const upstreamRequest = sent.upstream ? await snapshotRequest(sent.upstream) : undefined;
-    const difference = intendedDifference(REQUEST_DIFFERENCES, testCase);
-    if (difference && ourRequest && upstreamRequest) {
-      difference.check(ourRequest, upstreamRequest, testCase);
-      return;
-    }
-    expect(ourRequest).toEqual(upstreamRequest);
+    expect(ourRequest).toEqual(upstreamRequest && withIntendedChanges(REQUEST_CHANGES, upstreamRequest, testCase));
   });
 });

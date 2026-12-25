@@ -91,7 +91,7 @@ describe("responses are read as openapi-fetch 0.17.0 reads them", () => {
     );
     const difference = intendedDifference(RESPONSE_DIFFERENCES, testCase);
     if (difference) {
-      difference.check(ourOutcome, upstreamOutcome, testCase);
+      difference.check(ourOutcome, upstreamOutcome);
       return;
     }
     expect(ourOutcome).toEqual(upstreamOutcome);
