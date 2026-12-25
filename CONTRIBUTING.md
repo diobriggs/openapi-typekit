@@ -37,6 +37,7 @@ openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0. Requests and
 npm run build -w openapi-typekit-fetch   # ES modules and CommonJS, each with types
 npm run smoke -w openapi-typekit-fetch   # pack the package, install it in an empty project, and check every entry point
 npm run attw -w openapi-typekit-fetch    # check the packed types with "Are the types wrong?" (after a build)
+npm run types -w openapi-typekit-fetch -- --ts 5.2.2   # the type tests against dist with one TypeScript version (after a build)
 ```
 
 ## Making a change

@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "strictNullChecks": false },
+  "include": ["../upstream/no-strict-null-checks"],
+  "exclude": []
+}

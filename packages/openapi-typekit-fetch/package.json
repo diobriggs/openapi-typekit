@@ -65,7 +65,8 @@
     "build": "node scripts/build.ts",
     "smoke": "node scripts/smoke-test.ts",
     "attw": "attw --pack .",
-    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml"
+    "generate:test-schemas": "node ../openapi-typekit/src/cli.ts --redocly test/upstream/redocly.yaml",
+    "types": "node scripts/type-matrix.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.6"
