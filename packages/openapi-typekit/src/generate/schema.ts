@@ -251,6 +251,21 @@ function requiredIncludes(required: unknown, key: string): boolean | undefined {
   throw new DocumentError(`required must be an array, got ${typeof required}`);
 }
 
+/** The type `binaryAsBlob` gives binary strings. */
+const BLOB = reference("Blob");
+
+/**
+ * Whether a string schema is binary data, which `binaryAsBlob` types as `Blob`: `format: binary`, or, from OpenAPI 3.1,
+ * where JSON Schema's `contentMediaType` describes media, a `contentMediaType` without a `contentEncoding` (which
+ * would make it text, such as base64).
+ */
+function isBinary(schema: JsonObject, options: TransformOptions): boolean {
+  const { ctx } = options;
+  if (!ctx.options.binaryAsBlob) return false;
+  if (schema.format === "binary") return true;
+  return ctx.version !== "3.0" && "contentMediaType" in schema && !("contentEncoding" in schema);
+}
+
 /** The schema's own type, before `allOf`, `anyOf` and `oneOf` (`transformSchemaObjectCore`). */
 function transformSchemaCore(schema: JsonObject, options: TransformOptions): TypeNode | undefined {
   const { ctx } = options;
@@ -259,7 +274,7 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
     if (transformed) return transformed.questionToken ? unionNode([transformed.type, UNDEFINED]) : transformed.type;
     const { type } = schema;
     if (type === "null") return NULL;
-    if (type === "string") return STRING;
+    if (type === "string") return isBinary(schema, options) ? BLOB : STRING;
     if (type === "number" || type === "integer") return NUMBER;
     if (type === "boolean") return BOOLEAN;
     if (type === "array") return arrayType(schema, options);

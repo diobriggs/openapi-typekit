@@ -104,7 +104,10 @@ const DOCUMENT: Json = {
   },
 };
 
-const BOOLEAN_OPTIONS = OPTION_NAMES;
+/** Options openapi-typescript doesn't have, tested on their own below. */
+const TYPEKIT_OPTIONS: ReadonlySet<string> = new Set(["binaryAsBlob"]);
+
+const BOOLEAN_OPTIONS = OPTION_NAMES.filter((name) => !TYPEKIT_OPTIONS.has(name));
 
 describe("options", () => {
   test.each(BOOLEAN_OPTIONS)("%s alone", async (name) => {
@@ -208,5 +211,49 @@ describe("arrayLength, where openapi-typescript's bugs are fixed", () => {
       "        Range: [\n        ] | [\n            string\n        ] | [",
     );
     expect(expected.ok && expected.output).toContain("        TextMaximum: never;");
+  });
+});
+
+describe("binaryAsBlob, an option openapi-typescript doesn't have (openapi-typescript #1214)", () => {
+  /** A document whose Upload schema has a `file` property with the given schema. */
+  const upload = (version: string, file: Json): Json => ({
+    openapi: version,
+    info: { title: "Test", version: "1.0.0" },
+    paths: {},
+    components: { schemas: { Upload: { type: "object", properties: { file, name: { type: "string" } } } } },
+  });
+
+  test("types format: binary as Blob, in OpenAPI 3.0 and 3.1", async () => {
+    for (const version of ["3.0.3", "3.1.0"]) {
+      const output = await generate(upload(version, { type: "string", format: "binary" }), { binaryAsBlob: true });
+      expect(output, version).toContain("file?: Blob;");
+      expect(output, version).toContain("name?: string;");
+    }
+  });
+
+  test("keeps null for a nullable binary", async () => {
+    const nullable30 = upload("3.0.3", { type: "string", format: "binary", nullable: true });
+    const nullable31 = upload("3.1.0", { type: ["string", "null"], format: "binary" });
+    expect(await generate(nullable30, { binaryAsBlob: true })).toContain("file?: Blob | null;");
+    expect(await generate(nullable31, { binaryAsBlob: true })).toContain("file?: Blob | null;");
+  });
+
+  test("from OpenAPI 3.1, also types a string with contentMediaType and no contentEncoding as Blob", async () => {
+    const raw = { type: "string", contentMediaType: "image/png" };
+    const encoded = { type: "string", contentMediaType: "image/png", contentEncoding: "base64" };
+    expect(await generate(upload("3.1.0", raw), { binaryAsBlob: true })).toContain("file?: Blob;");
+    expect(await generate(upload("3.1.0", encoded), { binaryAsBlob: true })).toContain("file?: string;");
+    // contentMediaType isn't an OpenAPI 3.0 keyword.
+    expect(await generate(upload("3.0.3", raw), { binaryAsBlob: true })).toContain("file?: string;");
+  });
+
+  test("leaves base64 text and every string without the option as string, as openapi-typescript does", async () => {
+    expect(await generate(upload("3.0.3", { type: "string", format: "byte" }), { binaryAsBlob: true })).toContain(
+      "file?: string;",
+    );
+    const document = upload("3.1.0", { type: "string", format: "binary" });
+    const expected = await generateWithReference(document);
+    if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
+    expect(await generate(structuredClone(document))).toBe(expected.output);
   });
 });
