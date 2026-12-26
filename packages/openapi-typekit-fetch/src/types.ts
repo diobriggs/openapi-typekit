@@ -271,29 +271,40 @@ export type Middleware =
       onError: MiddlewareOnError;
     };
 
+/** The locations of parameters a client can supply on its own. */
+type SuppliableLocation = "header" | "query" | "cookie";
+
 /**
- * Parameter names a client supplies on its own, by location: headers its middleware or `headers` option sets, query
- * parameters its middleware adds, cookies the browser sends. Path parameters build the URL, so a call always passes them.
+ * Parameter names a client supplies on its own, by location, written as the document writes them: headers its
+ * middleware or `headers` option sets, query parameters its middleware adds, cookies the browser sends. Path and
+ * querystring parameters build the URL, so a call always passes them.
  */
 interface SuppliedParams {
   readonly header?: string;
   readonly query?: string;
   readonly cookie?: string;
+  readonly path?: never;
+  readonly querystring?: never;
 }
 
 /**
  * The paths with the supplied parameters optional in every operation, for a client that supplies them on its own:
- * `createClient<WithSuppliedParams<paths, { header: "authorization" }>>(options)`. A call can still pass them.
+ * `createClient<WithSuppliedParams<paths, { header: "Authorization" }>>(options)`. A call can still pass them.
  */
-export type WithSuppliedParams<Paths, Supplied extends SuppliedParams> = {
-  [Path in keyof Paths]: {
-    [Key in keyof Paths[Path]]: Key extends HttpMethod
-      ? SupplyOperation<Paths[Path][Key], Supplied>
-      : Key extends "additionalOperations"
-        ? { [Method in keyof Paths[Path][Key]]: SupplyOperation<Paths[Path][Key][Method], Supplied> }
-        : Paths[Path][Key];
-  };
-};
+export type WithSuppliedParams<Paths, Supplied extends SuppliedParams> =
+  IsAny<Paths> extends true ? Paths : { [Path in keyof Paths]: SupplyPathItem<Paths[Path], Supplied> };
+
+/** A path item with the supplied parameters optional in its operations, standard and custom. */
+type SupplyPathItem<PathItem, Supplied extends SuppliedParams> =
+  IsAny<PathItem> extends true
+    ? PathItem
+    : {
+        [Key in keyof PathItem]: Key extends HttpMethod
+          ? SupplyOperation<PathItem[Key], Supplied>
+          : Key extends "additionalOperations"
+            ? { [Method in keyof PathItem[Key]]: SupplyOperation<PathItem[Key][Method], Supplied> }
+            : PathItem[Key];
+      };
 
 /** An operation with the supplied parameters optional. */
 type SupplyOperation<Operation, Supplied extends SuppliedParams> = Operation extends { parameters: unknown }
@@ -301,12 +312,12 @@ type SupplyOperation<Operation, Supplied extends SuppliedParams> = Operation ext
   : Operation;
 
 /** The names supplied at a location of an operation's parameters, or `never`. */
-type SuppliedAt<Supplied extends SuppliedParams, Location> = Location extends keyof Supplied
+type SuppliedAt<Supplied extends SuppliedParams, Location> = Location extends SuppliableLocation & keyof Supplied
   ? Exclude<Supplied[Location], undefined>
   : never;
 
-/** A location's parameters with the supplied names optional. */
-type SupplyNames<Params, Names> = [Names] extends [never]
+/** A location's parameters with the supplied names optional; a location with none of them stays as it is. */
+type SupplyNames<Params, Names> = [Extract<keyof Params, Names>] extends [never]
   ? Params
   : Flatten<Omit<Params, Names & PropertyKey> & Partial<Pick<Params, Extract<keyof Params, Names>>>>;
 

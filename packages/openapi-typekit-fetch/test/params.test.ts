@@ -111,6 +111,13 @@ describe("parameters the client supplies on its own (#2073)", () => {
     200: { headers: Record<string, unknown>; content: { "application/json": { name: string } } };
   }
   interface authPaths {
+    "/public": {
+      get: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never };
+        requestBody?: never;
+        responses: Ok;
+      };
+    };
     "/me": {
       parameters: { query?: never; header: { authorization: string }; path?: never; cookie?: never };
       get: {
@@ -203,8 +210,30 @@ describe("parameters the client supplies on its own (#2073)", () => {
     await supplied.GET("/orders/{id}", { params: { path: { id: 1 }, query: { expand: "items" } } });
   });
 
-  test("path parameters can't be supplied, since the client needs them to build the URL", () => {
+  test("path and querystring parameters can't be supplied, since the client needs them to build the URL", () => {
     // @ts-expect-error -- `path` isn't a location a client can supply
     expectTypeOf<WithSuppliedParams<authPaths, { path: "id" }>>().not.toBeNever();
+    // @ts-expect-error -- nor beside a location it can supply
+    expectTypeOf<WithSuppliedParams<authPaths, { header: "authorization"; path: "id" }>>().not.toBeNever();
+    // @ts-expect-error -- nor `querystring`
+    expectTypeOf<WithSuppliedParams<authPaths, { header: "authorization"; querystring: "q" }>>().not.toBeNever();
+  });
+
+  test("an operation without the supplied location keeps refusing it", async () => {
+    const authed = createClient<WithSuppliedParams<authPaths, { header: "authorization" }>>({ baseUrl, fetch });
+    await authed.GET("/public");
+    // @ts-expect-error -- the operation has no header parameters
+    await authed.GET("/public", { params: { header: {} } });
+  });
+
+  test("paths typed as any stay open, as a client of any paths is", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case under test
+    type AnyPaths = any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the case under test
+    type LoosePaths = Record<string, any>;
+    expectTypeOf<WithSuppliedParams<AnyPaths, { header: "a" }>>().toBeAny();
+    await createClient<WithSuppliedParams<AnyPaths, { header: "a" }>>({ baseUrl, fetch }).GET("/x", {});
+    await createClient<WithSuppliedParams<LoosePaths, { header: "a" }>>({ baseUrl, fetch }).GET("/x", {});
+    await createPathBasedClient<WithSuppliedParams<AnyPaths, { header: "a" }>>({ baseUrl, fetch })["/x"]?.GET({});
   });
 });
