@@ -15,6 +15,7 @@ import type {
   PathsWithMethod,
   Readable,
   RequiredKeysOf,
+  ResponseContent,
   ResponseObjectMap,
   SuccessResponse,
   Writable,
@@ -84,20 +85,87 @@ export type ClientBodySerializer = (body: unknown, headers: Headers) => RequestI
 /** Puts the path parameters into the path. */
 export type PathSerializer = (pathname: string, pathParams: Record<string, unknown>) => string;
 
+/**
+ * A server-sent event: its data and event type, and the stream's last event ID and reconnection time in milliseconds
+ * once the stream has set them, as the HTML standard keeps them.
+ */
+export interface ServerSentEvent {
+  data: string;
+  event?: string;
+  id?: string;
+  retry?: number;
+}
+
+declare const streamItems: unique symbol;
+
+/**
+ * A stream whose JSON Lines are `Line` and whose server-sent events are `Event`, for `jsonLines` and `serverSentEvents`
+ * (openapi-typekit-fetch/stream) to read. It is only a type: at runtime the stream is the response's body.
+ */
+export interface StreamOf<Line, Event extends ServerSentEvent> {
+  readonly [streamItems]?: { readonly line: Line; readonly event: Event };
+}
+
+/** A media type without its parameters, in lowercase: `application/x-ndjson; charset=utf-8` is `application/x-ndjson`. */
+type BaseMediaType<Type> = Type extends `${infer Base};${string}`
+  ? Lowercase<TrimEnd<Base>>
+  : Type extends string
+    ? Lowercase<Type>
+    : never;
+
+type TrimEnd<Text extends string> = Text extends `${infer Rest} ` ? TrimEnd<Rest> : Text;
+
+/** The content of the media types in `Types`, in any of the content maps. */
+type ContentOf<Content, Types> = Content extends object
+  ? { [Type in keyof Content]: BaseMediaType<Type> extends Types ? Content[Type] : never }[keyof Content]
+  : never;
+
+/**
+ * One line of JSON Lines (also NDJSON) content. OpenAPI 3.2's `itemSchema` makes the content an array of its lines; a
+ * schema written for one line, as documents before 3.2 do, is the line itself, unless it is an array.
+ */
+type LineOf<Content> = Content extends readonly (infer Line)[] ? Line : Content;
+
+/**
+ * One event of `text/event-stream` content: OpenAPI 3.2's `itemSchema`, which makes the content an array of events,
+ * when it describes an event's fields. A schema written before 3.2 describes the JSON in each event's data instead,
+ * so its events, like those of content without one, are plain `ServerSentEvent`s.
+ */
+type EventOf<Content> = Content extends readonly (infer Event)[] ? AsEvent<Event> : ServerSentEvent;
+
+type AsEvent<Event> = Event extends ServerSentEvent ? Event : ServerSentEvent;
+
+type JsonLinesMediaType = "application/jsonl" | "application/x-jsonlines" | "application/x-ndjson";
+
+/** A stream body for success content: the body, carrying its items when the content is JSON Lines or events. */
+type StreamBody<Content> = BodyOfItems<
+  LineOf<ContentOf<Content, JsonLinesMediaType>>,
+  EventOf<ContentOf<Content, "text/event-stream">>
+>;
+
+/** The body, carrying its lines and events when there are any; a format the content lacks gets the helper's default. */
+type BodyOfItems<Line, Event extends ServerSentEvent> = [Line | Event] extends [never]
+  ? Response["body"]
+  : (NonNullable<Response["body"]> & StreamOf<OrDefault<Line, unknown>, OrDefault<Event, ServerSentEvent>>) | null;
+
+type OrDefault<Type, Default> = [Type] extends [never] ? Default : Type;
+
 /** What each `parseAs` reads the response body as. */
-interface BodyType<T = unknown> {
+interface BodyType<T = unknown, Stream = Response["body"]> {
   json: T;
   text: Awaited<ReturnType<Response["text"]>>;
   blob: Awaited<ReturnType<Response["blob"]>>;
   arrayBuffer: Awaited<ReturnType<Response["arrayBuffer"]>>;
-  stream: Response["body"];
+  stream: Stream;
 }
 
 /** How the response body is read. Default: `json`. */
 export type ParseAs = keyof BodyType;
 
 /** The type of `data` for the options' `parseAs`. */
-type ParseAsResponse<T, Options> = Options extends { parseAs: ParseAs } ? BodyType<T>[Options["parseAs"]] : T;
+type ParseAsResponse<T, Options, Stream> = Options extends { parseAs: ParseAs }
+  ? BodyType<T, Stream>[Options["parseAs"]]
+  : T;
 
 /** The `params` of a call whose operation has no parameters. */
 export interface DefaultParamsOption {
@@ -179,7 +247,11 @@ export type FetchResponse<
   Media extends MediaType,
 > =
   | {
-      data: ParseAsResponse<Readable<SuccessResponse<ResponseObjectMap<T>, Media>>, Options>;
+      data: ParseAsResponse<
+        Readable<SuccessResponse<ResponseObjectMap<T>, Media>>,
+        Options,
+        StreamBody<Readable<ResponseContent<Extract<OKStatusUnion<ResponseObjectMap<T>>, { content: unknown }>>>>
+      >;
       error?: never;
       response: Response;
     }

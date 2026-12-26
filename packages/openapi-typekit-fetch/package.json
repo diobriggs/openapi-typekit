@@ -43,6 +43,16 @@
         "default": "./dist/cjs/helpers/index.js"
       }
     },
+    "./stream": {
+      "import": {
+        "types": "./dist/esm/stream.d.ts",
+        "default": "./dist/esm/stream.js"
+      },
+      "require": {
+        "types": "./dist/cjs/stream.d.ts",
+        "default": "./dist/cjs/stream.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/cjs/index.js",
@@ -51,6 +61,9 @@
     "*": {
       "helpers": [
         "./dist/cjs/helpers/index.d.ts"
+      ],
+      "stream": [
+        "./dist/cjs/stream.d.ts"
       ]
     }
   },

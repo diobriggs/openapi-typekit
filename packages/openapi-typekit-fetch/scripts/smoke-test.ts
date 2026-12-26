@@ -23,6 +23,7 @@ const typescript = path.join(path.dirname(require.resolve("typescript/package.js
 const RUNTIME_EXPORTS: Record<string, readonly string[]> = {
   "openapi-typekit-fetch": ["createClient", "createPathBasedClient", "wrapAsPathBasedClient"],
   "openapi-typekit-fetch/helpers": [],
+  "openapi-typekit-fetch/stream": ["jsonLines", "serverSentEvents"],
 };
 
 // npm runs its own JavaScript entry for scripts, named in npm_execpath; running it with Node works on every platform
@@ -43,9 +44,10 @@ process.stdout.write(JSON.stringify([${ENTRY_POINTS.map((_, index) => `Object.ke
 const CJS = `process.stdout.write(JSON.stringify([${ENTRY_POINTS.map((entry) => `Object.keys(require("${entry}")).sort()`).join(", ")}]));
 `;
 
-// A typed call, which only compiles when both entry points' types resolve.
+// A typed call, which only compiles when every entry point's types resolve.
 const CONSUMER = `import { createClient } from "openapi-typekit-fetch";
 import type { HttpMethod } from "openapi-typekit-fetch/helpers";
+import { jsonLines } from "openapi-typekit-fetch/stream";
 
 interface paths {
   "/pets/{id}": {
@@ -60,6 +62,11 @@ export const method: HttpMethod = "get";
 export async function petName(): Promise<string | undefined> {
   const { data } = await createClient<paths>().GET("/pets/{id}", { params: { path: { id: 1 } } });
   return data?.name;
+}
+
+export async function firstLine(body: ReadableStream<Uint8Array>): Promise<unknown> {
+  for await (const line of jsonLines(body)) return line;
+  return undefined;
 }
 `;
 

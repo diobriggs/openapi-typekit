@@ -72,6 +72,19 @@ await client.POST("/uploads", {
 
 Each array item is its own part, and an object field is sent as JSON text. A `FormData` you build is sent as it is, with the `Content-Type` fetch gives it, and so is a binary body, such as a `Blob`, a `File` or a `Uint8Array`: `client.PUT("/avatar", { body: file })`. A `bodySerializer` of your own gets those bodies too, as in openapi-fetch.
 
+A response streamed as JSON Lines (or NDJSON) or as server-sent events is read item by item with `openapi-typekit-fetch/stream`, a separate import, so a client that never streams doesn't carry it. With OpenAPI 3.2's `itemSchema`, or a `schema` that is an array of the items, which 3.2 reads the same way, the items are typed from the document:
+
+```ts
+import { jsonLines, serverSentEvents } from "openapi-typekit-fetch/stream";
+
+const { data } = await client.POST("/chat", { body: { prompt }, parseAs: "stream" });
+if (data) {
+  for await (const chunk of jsonLines(data)) console.log(chunk.delta);
+}
+```
+
+`serverSentEvents(data)` gives each event's `data` and `event` type, with the stream's last event `id` and `retry` time once it has set them, as browsers keep them. An event stream whose schema describes the JSON in each event's data, as documents before 3.2 write it, gives plain `ServerSentEvent`s: parse `event.data` yourself. Stopping the loop early cancels the response.
+
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
 ## Switching from openapi-fetch

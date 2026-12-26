@@ -1,0 +1,136 @@
+openapi: 3.2.0
+info:
+  title: Streamed responses
+  version: 1.0.0
+paths:
+  /chat:
+    post:
+      operationId: chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+      responses:
+        "200":
+          description: The answer, one JSON object per line.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+  /chat/ndjson:
+    post:
+      operationId: chatNdjson
+      responses:
+        "200":
+          description: The answer as NDJSON, described by a schema for one line, as documents before OpenAPI 3.2 write it.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/Chunk"
+  /events:
+    get:
+      operationId: events
+      responses:
+        "200":
+          description: Server-sent events.
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data]
+                properties:
+                  event:
+                    type: string
+                  data:
+                    type: string
+                  id:
+                    type: string
+                  retry:
+                    type: integer
+  /events/described-before-3.2:
+    get:
+      operationId: eventsBefore32
+      responses:
+        "200":
+          description: Server-sent events whose schema describes the JSON in each event's data, as OpenAI's document does.
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/Chunk"
+  /events/undescribed:
+    get:
+      operationId: eventsUndescribed
+      responses:
+        "200":
+          description: Server-sent events without a schema.
+          content:
+            text/event-stream: {}
+  /chat/charset:
+    post:
+      operationId: chatCharset
+      responses:
+        "200":
+          description: NDJSON under a media type with a charset parameter.
+          content:
+            application/x-ndjson; charset=utf-8:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+  /chat/either:
+    get:
+      operationId: chatEither
+      responses:
+        "200":
+          description: JSON Lines or server-sent events, as the request asks.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data, event]
+                properties:
+                  event:
+                    type: string
+                    enum: [chunk]
+                  data:
+                    type: string
+  /chat/or-nothing:
+    get:
+      operationId: chatOrNothing
+      responses:
+        "200":
+          description: The answer, one JSON object per line.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+        "204":
+          description: Nothing to answer.
+  /download:
+    get:
+      operationId: download
+      responses:
+        "200":
+          description: A file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+components:
+  schemas:
+    Chunk:
+      type: object
+      required: [delta]
+      properties:
+        delta:
+          type: string
+        done:
+          type: boolean

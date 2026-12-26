@@ -10,6 +10,7 @@ export default defineConfig({
     alias: [
       { find: /^openapi-typekit-fetch$/, replacement: source("./src/index.ts") },
       { find: /^openapi-typekit-fetch\/helpers$/, replacement: source("./src/helpers/index.ts") },
+      { find: /^openapi-typekit-fetch\/stream$/, replacement: source("./src/stream.ts") },
     ],
   },
   test: {

@@ -4,8 +4,9 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 /*
- * Checks the client stays under LIMIT once an app bundles it: bundled and minified by esbuild, then gzipped.
- * openapi-fetch 0.17.0's ES module build, measured the same way, is printed beside it. Build first.
+ * Checks the client stays under LIMIT once an app bundles it, and the stream helpers under STREAM_LIMIT: bundled and
+ * minified by esbuild, then gzipped. openapi-fetch 0.17.0's ES module build, measured the same way, is printed beside
+ * the client. Build first.
  *
  *   npm run build && npm run size
  */
@@ -15,6 +16,9 @@ import { build } from "esbuild";
  * catches a dependency or a polyfill pulled in by mistake, which costs kilobytes.
  */
 const LIMIT = 4096;
+
+/** The most the stream helpers (openapi-typekit-fetch/stream) may weigh for an app that imports them, in bytes. */
+const STREAM_LIMIT = 1024;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 
@@ -34,5 +38,12 @@ console.log(
 );
 if (ours > LIMIT) {
   console.error(`openapi-typekit-fetch is ${String(ours - LIMIT)} bytes over its limit.`);
+  process.exitCode = 1;
+}
+
+const stream = await bundledSize(path.join(packageRoot, "dist", "esm", "stream.js"));
+console.log(`openapi-typekit-fetch/stream: ${String(stream)} bytes; limit ${String(STREAM_LIMIT)} (minified, gzipped)`);
+if (stream > STREAM_LIMIT) {
+  console.error(`openapi-typekit-fetch/stream is ${String(stream - STREAM_LIMIT)} bytes over its limit.`);
   process.exitCode = 1;
 }
