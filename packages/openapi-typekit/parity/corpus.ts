@@ -24,6 +24,9 @@ export function differsAsIntended(parityCase: ParityCase, differences: readonly 
 const ARRAY_LENGTH_FIX =
   "openapi-typescript writes the wrong tuple lengths for minItems/maxItems ranges, fixed here (see docs/design.md)";
 
+const ALLOF_FIX =
+  "openapi-typescript drops the required of allOf members that add no type, and intersects empty objects as Record<string, never>, fixed here (see docs/differences.md); every difference in this spec is that fix";
+
 const GITHUB_API = "./examples/github-api.yaml";
 
 /** Upstream's CLI snapshot tests (test/cli.test.ts at 7.13.0), with the arguments exactly as upstream passes them. */
@@ -37,7 +40,11 @@ const SNAPSHOT_CASES: readonly Omit<ParityCase, "cwd">[] = [
   { name: "octokit-ghes-3.6-diff-to-api", args: ["./examples/octokit-ghes-3.6-diff-to-api.json"] },
   { name: "stripe-api", args: ["./examples/stripe-api.yaml"] },
   { name: "stripe-api-stdin", args: [], stdin: "./examples/stripe-api.yaml" },
-  { name: "digital-ocean-api", args: ["./examples/digital-ocean-api/DigitalOcean-public.v2.yaml"] },
+  {
+    name: "digital-ocean-api",
+    args: ["./examples/digital-ocean-api/DigitalOcean-public.v2.yaml"],
+    intendedDifference: ALLOF_FIX,
+  },
   {
     name: "enum-root-types",
     args: ["./examples/enum-root-types.yaml", "--root-types", "--root-types-no-schema-prefix", "--enum"],
