@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { paths as paths32 } from "../openapi32/schemas/openapi32.ts";
+import type { paths as streamPaths } from "../stream/schemas/stream.ts";
 import type { paths } from "./schemas/e2e.ts";
 
 /*
@@ -115,4 +116,42 @@ test("a fetch that fails calls onError once, with the error (#2557)", async ({ p
     return { seen, status: response.status };
   });
   expect(result).toEqual({ seen: ["TypeError"], status: 503 });
+});
+
+test("JSON Lines arrive item by item, across chunks (#2432)", async ({ page }) => {
+  const chunks = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const { jsonLines } = await import("openapi-typekit-fetch/stream");
+    const client = createClient<streamPaths>({ baseUrl: "/api/v1/stream" });
+    const { data } = await client.POST("/chat", { body: { prompt: "hi" }, parseAs: "stream" });
+    const received: { delta: string }[] = [];
+    if (data) for await (const chunk of jsonLines(data)) received.push(chunk);
+    return received;
+  });
+  expect(chunks).toEqual([{ delta: "Hello" }, { delta: " caf\u00e9" }]);
+});
+
+test("server-sent events arrive event by event, and stopping early cancels the body (#2432)", async ({ page }) => {
+  const events = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const { serverSentEvents } = await import("openapi-typekit-fetch/stream");
+    const client = createClient<streamPaths>({ baseUrl: "/api/v1/stream" });
+    const all: unknown[] = [];
+    const { data } = await client.GET("/events", { parseAs: "stream" });
+    if (data) for await (const event of serverSentEvents(data)) all.push(event);
+    const first: unknown[] = [];
+    const again = await client.GET("/events", { parseAs: "stream" });
+    if (again.data) {
+      for await (const event of serverSentEvents(again.data)) {
+        first.push(event);
+        break;
+      }
+    }
+    // The second event was never read: a body that is done now was cancelled.
+    const rest = again.data ? await again.data.getReader().read() : null;
+    return { all, first, restDone: rest?.done ?? null };
+  });
+  expect(events.all).toEqual([{ event: "update", id: "1", data: "first" }, { data: "second" }]);
+  expect(events.first).toEqual([{ event: "update", id: "1", data: "first" }]);
+  expect(events.restDone).toBe(true);
 });

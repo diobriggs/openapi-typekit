@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import path from "node:path";
 
 /*
@@ -16,10 +16,38 @@ const PAGE = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <script type="importmap">{ "imports": { "openapi-typekit-fetch": "/dist/index.js" } }</script>
+    <script type="importmap">
+      { "imports": { "openapi-typekit-fetch": "/dist/index.js", "openapi-typekit-fetch/stream": "/dist/stream.js" } }
+    </script>
   </head>
   <body></body>
 </html>`;
+
+/** The streamed answers, in chunks that split lines, a multi-byte character and a CRLF, as a network may. */
+const STREAMS: Readonly<Record<string, { contentType: string; chunks: readonly Buffer[] }>> = {
+  "/api/v1/stream/chat": {
+    contentType: "application/jsonl",
+    chunks: [
+      Buffer.from('{"delta":"Hel'),
+      Buffer.from('lo"}\r'),
+      Buffer.from('\n{"delta":" caf\u00e9"}\n').subarray(0, 14),
+      Buffer.from('\n{"delta":" caf\u00e9"}\n').subarray(14),
+    ],
+  },
+  "/api/v1/stream/events": {
+    contentType: "text/event-stream",
+    chunks: [Buffer.from(": hello\n\nevent: update\nid: 1\nda"), Buffer.from("ta: first\n\ndata: second\n\n")],
+  },
+};
+
+/** Writes each chunk on its own, a moment apart, so the browser receives them separately. */
+async function writeChunks(response: ServerResponse, chunks: readonly Buffer[]): Promise<void> {
+  for (const chunk of chunks) {
+    response.write(chunk);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  response.end();
+}
 
 createServer((request, response) => {
   void (async () => {
@@ -39,6 +67,12 @@ createServer((request, response) => {
       } catch {
         response.writeHead(404).end();
       }
+      return;
+    }
+    const streamed = STREAMS[pathname];
+    if (streamed) {
+      response.writeHead(200, { "Content-Type": streamed.contentType });
+      await writeChunks(response, streamed.chunks);
       return;
     }
     if (pathname.startsWith("/api/v1/")) {

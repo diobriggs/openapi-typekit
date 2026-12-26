@@ -6,7 +6,8 @@ import { build } from "esbuild";
 /*
  * Checks the client stays within ALLOWANCE bytes of openapi-fetch 0.17.0 once an app bundles it: both entry points
  * bundled and minified by esbuild with the same settings, then gzipped. Growth past the limit, such as a dependency or
- * a polyfill pulled in by mistake, fails until someone finds it or raises ALLOWANCE in a reviewed change. Build first.
+ * a polyfill pulled in by mistake, fails until someone finds it or raises ALLOWANCE in a reviewed change. The stream
+ * helpers, a separate entry point, have their own limit. Build first.
  *
  *   npm run build && npm run size
  */
@@ -16,6 +17,12 @@ import { build } from "esbuild";
  * and query strings, its fixes, and the URL checks that keep names and values from changing a URL's structure).
  */
 const ALLOWANCE = 350;
+
+/**
+ * The most the stream helpers (openapi-typekit-fetch/stream) may add for an app that imports them. openapi-fetch has
+ * nothing to compare them with, so this is a fixed budget with a little room.
+ */
+const STREAM_LIMIT = 560;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 
@@ -38,5 +45,12 @@ if (ours > limit) {
   console.error(
     `openapi-typekit-fetch is ${String(ours - limit)} bytes over its limit, openapi-fetch's size plus ${String(ALLOWANCE)}.`,
   );
+  process.exitCode = 1;
+}
+
+const stream = await bundledSize(path.join(packageRoot, "dist", "esm", "stream.js"));
+console.log(`openapi-typekit-fetch/stream: ${String(stream)} bytes; limit ${String(STREAM_LIMIT)} (minified, gzipped)`);
+if (stream > STREAM_LIMIT) {
+  console.error(`openapi-typekit-fetch/stream is ${String(stream - STREAM_LIMIT)} bytes over its limit.`);
   process.exitCode = 1;
 }

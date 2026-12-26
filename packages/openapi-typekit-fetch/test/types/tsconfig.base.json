@@ -11,6 +11,6 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["../upstream", "../*.test.ts", "../visibility", "../openapi32"],
+  "include": ["../upstream", "../*.test.ts", "../visibility", "../openapi32", "../stream"],
   "exclude": ["../upstream/no-strict-null-checks"]
 }

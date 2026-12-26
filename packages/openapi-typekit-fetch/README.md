@@ -61,6 +61,19 @@ await client.GET("/me"); // no `params.header.Authorization` needed
 
 Names are written as the document writes them: HTTP reads header names in any case, but the generated types keep the document's spelling. It also takes `query` names, for a parameter such as an API key that middleware adds, and `cookie` names, for cookies the browser sends (the client never sends `params.cookie` itself). Path and querystring parameters build the URL, so every call passes them, and naming them is a type error.
 
+A response streamed as JSON Lines (or NDJSON) or as server-sent events is read item by item with `openapi-typekit-fetch/stream`, a separate import, so a client that never streams doesn't carry it. With OpenAPI 3.2's `itemSchema`, the items are typed from the document:
+
+```ts
+import { jsonLines, serverSentEvents } from "openapi-typekit-fetch/stream";
+
+const { data } = await client.POST("/chat", { body: { prompt }, parseAs: "stream" });
+if (data) {
+  for await (const chunk of jsonLines(data)) console.log(chunk.delta);
+}
+```
+
+`serverSentEvents(data)` gives each event with the `data`, `event`, `id` and `retry` its block set. Stopping the loop early cancels the response.
+
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
 ## Switching from openapi-fetch

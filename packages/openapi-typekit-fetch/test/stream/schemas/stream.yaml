@@ -1,0 +1,76 @@
+openapi: 3.2.0
+info:
+  title: Streamed responses
+  version: 1.0.0
+paths:
+  /chat:
+    post:
+      operationId: chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+      responses:
+        "200":
+          description: The answer, one JSON object per line.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+  /chat/ndjson:
+    post:
+      operationId: chatNdjson
+      responses:
+        "200":
+          description: The answer as NDJSON, described by a schema for one line, as documents before OpenAPI 3.2 write it.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/Chunk"
+  /events:
+    get:
+      operationId: events
+      responses:
+        "200":
+          description: Server-sent events.
+          content:
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data]
+                properties:
+                  event:
+                    type: string
+                  data:
+                    type: string
+                  id:
+                    type: string
+                  retry:
+                    type: integer
+  /download:
+    get:
+      operationId: download
+      responses:
+        "200":
+          description: A file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+components:
+  schemas:
+    Chunk:
+      type: object
+      required: [delta]
+      properties:
+        delta:
+          type: string
+        done:
+          type: boolean

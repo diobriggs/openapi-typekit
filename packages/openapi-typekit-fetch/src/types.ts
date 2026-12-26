@@ -14,6 +14,7 @@ import type {
   PathsWithMethod,
   Readable,
   RequiredKeysOf,
+  ResponseContent,
   ResponseObjectMap,
   SuccessResponse,
   Writable,
@@ -83,20 +84,49 @@ export type ClientBodySerializer = (body: unknown, headers: Headers) => RequestI
 /** Puts the path parameters into the path. */
 export type PathSerializer = (pathname: string, pathParams: Record<string, unknown>) => string;
 
-/** What each `parseAs` reads the response body as. */
-interface BodyType<T = unknown> {
+declare const streamItem: unique symbol;
+
+/**
+ * A stream whose items are `Item`, for `jsonLines` and `serverSentEvents` (openapi-typekit-fetch/stream) to read the
+ * item type from. It is only a type: at runtime the stream is the response's body.
+ */
+export interface StreamOf<Item> {
+  readonly [streamItem]?: Item;
+}
+
+/** The media types whose content is a sequence of items: JSON Lines (also NDJSON) and server-sent events. */
+type SequenceMediaType = "application/jsonl" | "application/x-jsonlines" | "application/x-ndjson" | "text/event-stream";
+
+/**
+ * One item of a sequence's content. OpenAPI 3.2's `itemSchema` makes the content an array of its items; a schema
+ * written for one item, as documents before 3.2 do, is the item itself.
+ */
+type SequenceItem<Content> = Content extends readonly (infer Item)[] ? Item : Content;
+
+/** The items of an operation's success responses that are sequences, or `never` when none is. */
+type StreamItem<Operation> =
+  ResponseContent<OKStatusUnion<ResponseObjectMap<Operation>>> extends infer Content
+    ? Content extends object
+      ? { [Type in keyof Content]: Type extends SequenceMediaType ? SequenceItem<Content[Type]> : never }[keyof Content]
+      : never
+    : never;
+
+/** What each `parseAs` reads the response body as; a stream of items the document describes carries their type. */
+interface BodyType<T = unknown, Item = never> {
   json: T;
   text: Awaited<ReturnType<Response["text"]>>;
   blob: Awaited<ReturnType<Response["blob"]>>;
   arrayBuffer: Awaited<ReturnType<Response["arrayBuffer"]>>;
-  stream: Response["body"];
+  stream: [Item] extends [never] ? Response["body"] : (NonNullable<Response["body"]> & StreamOf<Item>) | null;
 }
 
 /** How the response body is read. Default: `json`. */
 export type ParseAs = keyof BodyType;
 
 /** The type of `data` for the options' `parseAs`. */
-type ParseAsResponse<T, Options> = Options extends { parseAs: ParseAs } ? BodyType<T>[Options["parseAs"]] : T;
+type ParseAsResponse<T, Options, Item> = Options extends { parseAs: ParseAs }
+  ? BodyType<T, Item>[Options["parseAs"]]
+  : T;
 
 /** The `params` of a call whose operation has no parameters. */
 export interface DefaultParamsOption {
@@ -167,7 +197,7 @@ export type FetchResponse<
   Media extends MediaType,
 > =
   | {
-      data: ParseAsResponse<Readable<SuccessResponse<ResponseObjectMap<T>, Media>>, Options>;
+      data: ParseAsResponse<Readable<SuccessResponse<ResponseObjectMap<T>, Media>>, Options, Readable<StreamItem<T>>>;
       error?: never;
       response: Response;
     }
