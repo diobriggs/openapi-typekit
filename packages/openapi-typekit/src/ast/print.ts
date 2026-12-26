@@ -34,7 +34,8 @@ function printStatement(writer: Writer, statement: Statement): void {
       writer.write(";");
       return;
     case "enum":
-      printEnum(writer, statement.name, statement.members);
+      if (statement.form === "const-object") printEnumObject(writer, statement.name, statement.members);
+      else printEnum(writer, statement.name, statement.members);
       return;
     case "const":
       writer.write(`export const ${statement.name}: `);
@@ -67,6 +68,32 @@ function printEnum(writer: Writer, name: string, members: readonly EnumMember[])
   writer.decreaseIndent();
   writer.writeLine();
   writer.write("}");
+}
+
+/**
+ * An enum as an `as const` object and a union type of the same name, its members laid out as `printEnum` lays them
+ * out: one per line, each member's line comment on the line above it.
+ */
+function printEnumObject(writer: Writer, name: string, members: readonly EnumMember[]): void {
+  writer.write(`export const ${name} = {`);
+  writer.writeLine();
+  writer.increaseIndent();
+  members.forEach((member, index) => {
+    if (index > 0) {
+      writer.write(",");
+      writer.writeLine();
+    }
+    if (member.comment !== undefined) {
+      writer.write(`//${member.comment}`);
+      writer.writeLine();
+    }
+    writer.write(`${member.name}: ${literalText(member.value)}`);
+  });
+  writer.decreaseIndent();
+  writer.writeLine();
+  writer.write("} as const;");
+  writer.writeLine();
+  writer.write(`export type ${name} = (typeof ${name})[keyof typeof ${name}];`);
 }
 
 /** A string or number literal expression as TypeScript prints it. */

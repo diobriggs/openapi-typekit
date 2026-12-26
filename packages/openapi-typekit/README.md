@@ -20,7 +20,7 @@ npx openapi-typekit https://example.com/openapi.json -o ./src/api-types.ts
 npx openapi-typekit ./openapi.yaml -o ./src/api-types.ts --check   # fails when the file is out of date
 ```
 
-Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). One more, off by default: `--binary-as-blob` (`binaryAsBlob` in the Node API) types binary strings (`format: binary`) as `Blob`, for file uploads and downloads. With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
+Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). Two more, off by default: `--binary-as-blob` (`binaryAsBlob` in the Node API) types binary strings (`format: binary`) as `Blob`, for file uploads and downloads, and `--enum-objects` (`enumObjects`) writes `--enum`'s enums as `as const` objects with union types, which Node's type stripping and `erasableSyntaxOnly` accept. With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
 
 ## Switching from openapi-typescript
 

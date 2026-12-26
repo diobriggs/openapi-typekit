@@ -38,6 +38,7 @@ export const BOOLEAN_FLAGS = [
   "makePathsEnum",
   "generatePathParams",
   "readWriteMarkers",
+  "enumObjects",
   "binaryAsBlob",
 ] as const;
 

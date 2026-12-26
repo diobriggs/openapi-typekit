@@ -98,6 +98,7 @@ export function enumDeclaration(
       kind: "enum",
       name: enumName,
       members: values.map((value, index) => enumMember(value, metadata[index])),
+      form: ctx.options.enumObjects ? "const-object" : "enum",
     },
   };
   if (cache) ctx.enumCache.set(key, entry);

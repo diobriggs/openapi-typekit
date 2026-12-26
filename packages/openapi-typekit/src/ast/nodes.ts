@@ -69,7 +69,13 @@ export interface EnumMember {
 export type Statement =
   | { readonly kind: "interface"; readonly name: string; readonly members: readonly Member[] }
   | { readonly kind: "type-alias"; readonly name: string; readonly type: TypeNode }
-  | { readonly kind: "enum"; readonly name: string; readonly members: readonly EnumMember[] }
+  /** An enum, as a TypeScript `enum` or as an `as const` object with a union type of the same name. */
+  | {
+      readonly kind: "enum";
+      readonly name: string;
+      readonly members: readonly EnumMember[];
+      readonly form: "enum" | "const-object";
+    }
   /** `export const name: type = [values];` */
   | {
       readonly kind: "const";

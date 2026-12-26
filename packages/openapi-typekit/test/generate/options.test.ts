@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { generate } from "../../src/generate.ts";
 import { type GenerateOptions, OPTION_NAMES } from "../../src/generate/options.ts";
@@ -105,7 +106,7 @@ const DOCUMENT: Json = {
 };
 
 /** Options openapi-typescript doesn't have, tested on their own below. */
-const TYPEKIT_OPTIONS: ReadonlySet<string> = new Set(["binaryAsBlob"]);
+const TYPEKIT_OPTIONS: ReadonlySet<string> = new Set(["binaryAsBlob", "enumObjects"]);
 
 const BOOLEAN_OPTIONS = OPTION_NAMES.filter((name) => !TYPEKIT_OPTIONS.has(name));
 
@@ -255,5 +256,73 @@ describe("binaryAsBlob, an option openapi-typescript doesn't have (openapi-types
     const expected = await generateWithReference(document);
     if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
     expect(await generate(structuredClone(document))).toBe(expected.output);
+  });
+});
+
+/** TypeScript's errors for generated types, compiled on their own with the given options. */
+function compileErrors(source: string, options: ts.CompilerOptions): string[] {
+  const fileName = "/generated.ts";
+  const compilerOptions = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2022, ...options };
+  const host = ts.createCompilerHost(compilerOptions);
+  const readFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, version) =>
+    name === fileName ? ts.createSourceFile(name, source, version) : readFile(name, version);
+  const program = ts.createProgram([fileName], compilerOptions, host);
+  return ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+}
+
+describe("enumObjects, an option openapi-typescript doesn't have (openapi-typescript #2366, #941)", () => {
+  const document: Json = {
+    openapi: "3.1.0",
+    info: { title: "Test", version: "1.0.0" },
+    paths: {},
+    components: {
+      schemas: {
+        Status: { type: "string", enum: ["available", "sold out"], "x-enum-descriptions": ["In stock", "None left"] },
+        Level: { type: "integer", enum: [1, 2] },
+        Pet: { type: "object", required: ["status"], properties: { status: { $ref: "#/components/schemas/Status" } } },
+      },
+    },
+  };
+
+  test("with enum, exports each enum as an as const object and a union type of the same name", async () => {
+    const output = await generate(structuredClone(document), { enum: true, enumObjects: true });
+    expect(output).toContain(`export const Status = {
+    // In stock
+    available: "available",
+    // None left
+    sold_out: "sold out"
+} as const;
+export type Status = (typeof Status)[keyof typeof Status];`);
+    expect(output).toContain(`export const Level = {
+    Value1: 1,
+    Value2: 2
+} as const;
+export type Level = (typeof Level)[keyof typeof Level];`);
+    expect(output).not.toContain("export enum");
+  });
+
+  test("compiles under erasableSyntaxOnly, which TypeScript enums don't", async () => {
+    const objects = await generate(structuredClone(document), { enum: true, enumObjects: true });
+    const enums = await generate(structuredClone(document), { enum: true });
+    expect(compileErrors(objects, { erasableSyntaxOnly: true })).toEqual([]);
+    expect(compileErrors(enums, { erasableSyntaxOnly: true }).join(" ")).toContain("erasableSyntaxOnly");
+  });
+
+  test("writes makePathsEnum's ApiPaths the same way", async () => {
+    const withPaths = { ...(document as Record<string, Json>), paths: { "/pets": { get: { responses: {} } } } };
+    const output = await generate(withPaths, { makePathsEnum: true, enumObjects: true });
+    expect(output).toContain(`export const ApiPaths = {
+    GetPets: "/pets"
+} as const;
+export type ApiPaths = (typeof ApiPaths)[keyof typeof ApiPaths];`);
+  });
+
+  test("changes nothing without enum or makePathsEnum", async () => {
+    const expected = await generateWithReference(document);
+    if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
+    expect(await generate(structuredClone(document), { enumObjects: true })).toBe(expected.output);
   });
 });

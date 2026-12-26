@@ -41,6 +41,7 @@ Options
   --root-types-keep-casing   Keep casing of root types (should only be used with --root-types)
   --make-paths-enum          Generate ApiPaths enum for all paths
   --read-write-markers       Generate $Read/$Write markers for readOnly/writeOnly properties
+  --enum-objects             Write enums (--enum, --make-paths-enum) as \`as const\` objects with union types
   --binary-as-blob           Type binary strings (format: binary) as Blob, for file uploads and downloads
 `;
 
