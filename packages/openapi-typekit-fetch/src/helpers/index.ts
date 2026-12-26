@@ -237,38 +237,53 @@ type IsMarked<Value, Marker> = [NonNullable<Value>] extends [never]
  */
 type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Item[] : readonly Item[];
 
+/**
+ * The global `Blob`, which `Readable` and `Writable` leave as it is, read from `globalThis` so the helpers compile in a
+ * project without the DOM's or Node's types, where it is `never`. It is `never` too where the project types Blob as
+ * `any`, which would match every type. @types/node declares its own globals the same way.
+ */
+type GlobalBlob = typeof globalThis extends { Blob: { prototype: infer Instance } }
+  ? unknown extends Instance
+    ? never
+    : Instance
+  : never;
+
 /** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
 export type Readable<T> =
   IsAny<T> extends true
     ? T
-    : T extends $Write<unknown>
-      ? never
-      : T extends $Read<infer U>
-        ? Readable<U>
-        : T extends readonly unknown[]
-          ? number extends T["length"]
-            ? MappedArray<T, Readable<T[number]>>
-            : { [K in keyof T]: Readable<T[K]> }
-          : T extends object
-            ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
-            : T;
+    : T extends GlobalBlob
+      ? T
+      : T extends $Write<unknown>
+        ? never
+        : T extends $Read<infer U>
+          ? Readable<U>
+          : T extends readonly unknown[]
+            ? number extends T["length"]
+              ? MappedArray<T, Readable<T[number]>>
+              : { [K in keyof T]: Readable<T[K]> }
+            : T extends object
+              ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
+              : T;
 
 /** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
 export type Writable<T> =
   IsAny<T> extends true
     ? T
-    : T extends $Read<unknown>
-      ? never
-      : T extends $Write<infer U>
-        ? Writable<U>
-        : T extends readonly unknown[]
-          ? number extends T["length"]
-            ? MappedArray<T, Writable<T[number]>>
-            : { [K in keyof T]: Writable<T[K]> }
-          : T extends object
-            ? Flatten<
-                { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
-                  [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
-                }
-              >
-            : T;
+    : T extends GlobalBlob
+      ? T
+      : T extends $Read<unknown>
+        ? never
+        : T extends $Write<infer U>
+          ? Writable<U>
+          : T extends readonly unknown[]
+            ? number extends T["length"]
+              ? MappedArray<T, Writable<T[number]>>
+              : { [K in keyof T]: Writable<T[K]> }
+            : T extends object
+              ? Flatten<
+                  { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
+                    [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
+                  }
+                >
+              : T;

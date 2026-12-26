@@ -61,6 +61,80 @@ test("POST a body with a file, as openapi-fetch's test sends it", async ({ page 
   expect(data).toMatchObject({ method: "POST", text: JSON.stringify({ message: "Form", file: {} }) });
 });
 
+test("an iframe's File, Date and FormData are sent as form data by what they are (#1214)", async ({ page }) => {
+  const sent = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const realm = frame.contentWindow as unknown as typeof globalThis;
+    let request: Request | undefined;
+    const client = createClient<paths>({
+      baseUrl: "/api/v1",
+      fetch: (sentRequest) => {
+        request = sentRequest;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    const headers = { "Content-Type": "multipart/form-data" };
+    const file = new realm.File(["Hello, World!"], "hello.txt");
+    await client.POST("/multi-form", { body: { message: "Form", file, at: new realm.Date(0) } as never, headers });
+    const objectForm = await request?.formData();
+    const fields = new realm.FormData();
+    fields.append("message", "FormData");
+    await client.POST("/multi-form", { body: fields as never, headers });
+    const type = request?.headers.get("Content-Type");
+    const fieldsForm = await request?.formData();
+    const uploaded = objectForm?.get("file");
+    return {
+      file: uploaded instanceof Blob ? await uploaded.text() : uploaded,
+      at: objectForm?.get("at"),
+      message: fieldsForm?.get("message"),
+      type,
+    };
+  });
+  expect(sent).toMatchObject({ file: "Hello, World!", at: "1970-01-01T00:00:00.000Z", message: "FormData" });
+  expect(sent.type).toMatch(/^multipart\/form-data; boundary=/);
+});
+
+test("an iframe's Headers, and a Response its middleware returns, are recognized", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const realm = frame.contentWindow as unknown as typeof globalThis;
+    let sent: Request | undefined;
+    const client = createClient<paths>({
+      baseUrl: "/api/v1",
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(Response.json({ answered: "fetch" }));
+      },
+    });
+    await client.GET("/get", { headers: new realm.Headers({ "X-From-Frame": "yes" }) });
+    const header = sent?.headers.get("X-From-Frame");
+    const answered = await client.GET("/get", {
+      middleware: [{ onRequest: () => realm.Response.json({ answered: "middleware" }) }],
+    });
+    return { header, data: answered.data };
+  });
+  expect(result).toEqual({ header: "yes", data: { answered: "middleware" } });
+});
+
+test("a Blob or bytes body is sent as it is, with the Content-Type fetch gives it", async ({ page }) => {
+  const echoes = (await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const client = createClient<paths>({ baseUrl: "/api/v1" });
+    // The document types the body as an object; a binary body is sent as it is.
+    const blob = await client.POST("/post", { body: new Blob(["image bytes"], { type: "image/png" }) as never });
+    const bytes = await client.POST("/post", { body: new TextEncoder().encode("raw bytes") as never });
+    return [blob.data, bytes.data];
+  })) as unknown as Echo[];
+  expect(echoes).toMatchObject([
+    { contentType: "image/png", text: "image bytes" },
+    { contentType: null, text: "raw bytes" },
+  ]);
+});
+
 test("QUERY, with its body (OpenAPI 3.2)", async ({ page }) => {
   const data = (await page.evaluate(async () => {
     const { createClient } = await import("openapi-typekit-fetch");
@@ -91,8 +165,8 @@ test("a multipart body's Content-Length is its byte length (#2328)", async ({ pa
     const form = new FormData();
     form.append("message", "Form");
     form.append("file", new Blob(["x".repeat(10_000)], { type: "text/plain" }), "notes.txt");
-    // The document types the body as an object; FormData is sent as it is, as multipart.
-    const { data } = await createClient<paths>({ baseUrl: "/api/v1" }).POST("/multi-form", { body: form as never });
+    // FormData is a body for a multipart operation, sent as it is.
+    const { data } = await createClient<paths>({ baseUrl: "/api/v1" }).POST("/multi-form", { body: form });
     return data;
   })) as unknown as Echo;
   expect(data.contentType).toMatch(/^multipart\/form-data; boundary=/);

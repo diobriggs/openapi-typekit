@@ -11,6 +11,7 @@ import type {
   IsOperationRequestBodyOptional,
   MediaType,
   OperationRequestBodyContent,
+  OperationRequestBodyMediaContent,
   PathsWithMethod,
   Readable,
   RequiredKeysOf,
@@ -221,8 +222,19 @@ type RequestBodyOption<T> =
   Writable<OperationRequestBodyContent<T>> extends never
     ? { body?: never }
     : IsOperationRequestBodyOptional<T> extends true
-      ? { body?: Writable<OperationRequestBodyContent<T>> }
-      : { body: Writable<OperationRequestBodyContent<T>> };
+      ? { body?: CallBody<T> }
+      : { body: CallBody<T> };
+
+/**
+ * A call's body: its operation's request body, or `FormData` where that can be `multipart/form-data`, which the default
+ * serializer sends as it is. A call's `bodySerializer` stays typed by the operation's body, as in openapi-fetch, though
+ * it gets whatever body the call passes.
+ */
+type CallBody<T> =
+  Writable<OperationRequestBodyContent<T>> | FormDataFor<NonNullable<OperationRequestBodyMediaContent<T>>>;
+
+/** `FormData` for request body content that can be `multipart/form-data`; `never` for none, as with no request body. */
+type FormDataFor<Content> = Content extends { "multipart/form-data": unknown } ? FormData : never;
 
 /** The options of a call. */
 export type FetchOptions<T> = RequestOptions<T> & Omit<RequestInit, "body" | "headers">;

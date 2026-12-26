@@ -61,6 +61,17 @@ await client.GET("/me"); // no `params.header.Authorization` needed
 
 Names are written as the document writes them: HTTP reads header names in any case, but the generated types keep the document's spelling. It also takes `query` names, for a parameter such as an API key that middleware adds, and `cookie` names, for cookies the browser sends (the client never sends `params.cookie` itself). Path and querystring parameters build the URL, so every call passes them, and naming them is a type error.
 
+A file upload sends an object as multipart form data. Generate the types with `--binary-as-blob` so file fields are `Blob`:
+
+```ts
+await client.POST("/uploads", {
+  body: { file, description: "Receipt" }, // file: a Blob or File
+  headers: { "Content-Type": "multipart/form-data" },
+});
+```
+
+Each array item is its own part, and an object field is sent as JSON text. A `FormData` you build is sent as it is, with the `Content-Type` fetch gives it, and so is a binary body, such as a `Blob`, a `File` or a `Uint8Array`: `client.PUT("/avatar", { body: file })`. A `bodySerializer` of your own gets those bodies too, as in openapi-fetch.
+
 A response streamed as JSON Lines (or NDJSON) or as server-sent events is read item by item with `openapi-typekit-fetch/stream`, a separate import, so a client that never streams doesn't carry it. With OpenAPI 3.2's `itemSchema`, or a `schema` that is an array of the items, which 3.2 reads the same way, the items are typed from the document:
 
 ```ts

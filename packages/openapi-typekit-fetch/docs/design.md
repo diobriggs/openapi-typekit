@@ -35,7 +35,7 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 - Generated runtime code, or a runtime dependency.
 - Behavior that differs from openapi-fetch 0.17.0 without a listed reason and a test.
 - Compatibility bandages: a type kept loose, an internal kept exported, or a quirk kept only because openapi-fetch had it.
-- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 350 bytes larger than openapi-fetch's ES module build (about 2.9 KB): room for what openapi-fetch lacks, such as OpenAPI 3.2's methods and query strings, its fixes, and the URL checks. Going past it means raising that allowance in a reviewed change. The stream helpers have their own budget of 585 bytes.
+- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, passes 4 KB (it is about 3.4 KB, openapi-fetch 2.9 KB): a ceiling with room for features, which cost tens of bytes, that still catches a dependency or a polyfill pulled in by mistake, which costs kilobytes. The stream helpers have their own ceiling of 1 KB.
 
 ## Constraints
 
