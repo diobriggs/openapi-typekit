@@ -81,7 +81,7 @@ describe("GET", () => {
       params: { path: { id: 123 } },
     });
 
-    assertType<typeof mockError | undefined>(error);
+    assertType<typeof mockError | Record<string, undefined> | undefined>(error);
 
     // assert correct URL was called
     expect(actualPathname).toBe("/posts/123");

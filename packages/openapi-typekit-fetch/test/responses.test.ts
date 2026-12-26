@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { createClient } from "openapi-typekit-fetch";
 
-// Response bodies openapi-fetch 0.17.0 failed on (#1977).
+// Response bodies openapi-fetch 0.17.0 failed on: empty success bodies (#1977) and error responses without a body
+// (#2530, #2291, #2350).
 
 interface paths {
   "/thing": {
@@ -9,6 +10,12 @@ interface paths {
       responses: {
         200: { content: { "application/json": { id: number } } };
         500: { content: { "application/json": { message: string } } };
+      };
+    };
+    head: {
+      responses: {
+        200: { content?: never };
+        404: { content?: never };
       };
     };
   };
@@ -36,13 +43,38 @@ describe("an empty JSON body reads as no data, without throwing (#1977)", () => 
     expect(result.error).toBeUndefined();
   });
 
-  test("an error response with an empty body gives its text as the error, as before", async () => {
-    const result = await clientAnswering(new Response("  ", { status: 500 })).GET("/thing");
-    expect(result.error).toBe("  ");
-  });
-
   test("a JSON body still parses, and broken JSON still throws", async () => {
     expect((await clientAnswering(Response.json({ id: 1 })).GET("/thing")).data).toEqual({ id: 1 });
     await expect(clientAnswering(new Response("{broken", { status: 200 })).GET("/thing")).rejects.toThrow(SyntaxError);
+  });
+});
+
+describe("every 4XX and 5XX response gives a truthy error (#2530, #2291, #2350)", () => {
+  test.each([
+    ["no body", new Response(null, { status: 404 })],
+    ["an empty body", new Response("", { status: 404 })],
+    ["Content-Length: 0", new Response("", { status: 404, headers: { "Content-Length": "0" } })],
+    [
+      "Content-Length: 0 with chunked encoding",
+      new Response("", { status: 404, headers: { "Content-Length": "0", "Transfer-Encoding": "chunked" } }),
+    ],
+    ["a body of whitespace", new Response("  \n", { status: 500 })],
+  ])("%s gives {} as the error, as openapi-fetch's documentation promises", async (_, response) => {
+    const result = await clientAnswering(response).GET("/thing");
+    expect(result.error).toEqual({});
+    expect(result.data).toBeUndefined();
+  });
+
+  test("so does a HEAD request's error response", async () => {
+    const { error } = await clientAnswering(new Response(null, { status: 404 })).HEAD("/thing");
+    expect(error).toEqual({});
+  });
+
+  test("a body is still the error: JSON, text, or a falsy JSON value, which is real content", async () => {
+    const errorOf = async (body: string): Promise<unknown> =>
+      (await clientAnswering(new Response(body, { status: 500 })).GET("/thing")).error;
+    expect(await errorOf('{"message":"down"}')).toEqual({ message: "down" });
+    expect(await errorOf("Service unavailable")).toBe("Service unavailable");
+    expect(await errorOf("null")).toBeNull();
   });
 });

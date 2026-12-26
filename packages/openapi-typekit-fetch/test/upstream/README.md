@@ -12,6 +12,7 @@ upstream wrote them, apart from:
 - **`helpers.ts`:** a `@ts-expect-error` for a missing `lib` setting is gone, since `dom.iterable` is set.
 - **`path-based-client/path-based-client.test.ts`:** a path-based client has only the methods its path defines, so calling `POST` on a path without one fails at `.POST`; the `@ts-expect-error` on that call's `path` parameter is gone.
 - **`common/params.test.ts` and `common/request.test.ts`:** two calls pass a key the document or the options don't have, and now carry a `@ts-expect-error`, since this package checks every key.
+- **`common/response.test.ts` and `never-response/never-response.test.ts`:** an error status without a body gives `{}` as the error, typed `Record<string, undefined>`, where openapi-fetch typed it `undefined`; their type assertions say so.
 - **`http-methods/head.test.ts`:** `describe` comes from Vitest; upstream imported it from `node:test` by mistake.
 - **Formatting:** Prettier, as everywhere in this repository.
 

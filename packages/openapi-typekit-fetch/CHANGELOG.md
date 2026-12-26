@@ -11,6 +11,7 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - OpenAPI 3.2: `client.QUERY` and the path-based `.QUERY()`, custom methods through `client.request`, sent exactly as the document writes them, and `querystring` parameters, form-encoded by the query serializer or written by a `querystringSerializer` for other media types. `HttpMethod` includes `"query"`.
 - A path-based client has only the methods its path defines.
 - An empty or blank JSON body is no data, instead of a parse error.
+- Every 4XX and 5XX response gives a truthy `error`: its body, or `{}` when it has none, so `if (error)` always tells a failure from a success.
 - Query names and object keys are percent-encoded, and a path parameter that would make a `.` or `..` segment is an error, so no name, key or value can change the URL's structure.
 - A string body under a `text/*` content type is sent as written, a form content type with parameters is still URL-encoded, and headers given as a list of pairs are sent by name.
 

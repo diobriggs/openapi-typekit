@@ -64,6 +64,12 @@ export interface RuntimeClient {
   eject(...middleware: Middleware[]): void;
 }
 
+/**
+ * The `error` of an error response without a body: an empty object, so every 4XX and 5XX response gives a truthy
+ * `error`, as openapi-fetch's documentation promises. A new one each time, so no caller can change another's.
+ */
+const EMPTY_ERROR = (): Record<string, undefined> => ({});
+
 /** The methods a path item has fields for. */
 const HTTP_METHODS: ReadonlySet<string> = new Set<HttpMethod>([
   "get",
@@ -287,7 +293,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     ) {
       return finalResponse.ok
         ? { data: undefined, response: finalResponse }
-        : { error: undefined, response: finalResponse };
+        : { error: EMPTY_ERROR(), response: finalResponse };
     }
 
     if (finalResponse.ok) {
@@ -302,8 +308,11 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       return { data: await finalResponse[parseAs](), response: finalResponse };
     }
 
-    // An error response's body, parsed as JSON when it is JSON.
+    // An error response's body, parsed as JSON when it is JSON; an empty or blank one is no body.
     const text = await finalResponse.text();
+    if (!text.trim()) {
+      return { error: EMPTY_ERROR(), response: finalResponse };
+    }
     let error: unknown = text;
     try {
       error = JSON.parse(text);
