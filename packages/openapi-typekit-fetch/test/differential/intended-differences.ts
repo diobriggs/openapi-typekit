@@ -21,19 +21,21 @@ export interface IntendedDifference<Case> extends Difference<Case> {
 
 /** An intended change to what is sent. Every change a case matches applies, so changes to different parts combine. */
 export interface IntendedChange<Case, Sent> extends Difference<Case> {
-  /** What openapi-fetch sent, with this package's change. */
-  readonly apply: (upstream: Sent, testCase: Case) => Sent;
+  /** What openapi-fetch sent, with this package's change; a change that has fetch encode a body resolves later. */
+  readonly apply: (upstream: Sent, testCase: Case) => Sent | Promise<Sent>;
 }
 
-/** What this package should send: what openapi-fetch sent, with every change the case matches. */
-export function withIntendedChanges<Case, Sent>(
+/** What this package should send: what openapi-fetch sent, with every change the case matches, in order. */
+export async function withIntendedChanges<Case, Sent>(
   changes: readonly IntendedChange<Case, Sent>[],
   upstream: Sent,
   testCase: Case,
-): Sent {
-  return changes
-    .filter((change) => change.matches(testCase))
-    .reduce((sent, change) => change.apply(sent, testCase), upstream);
+): Promise<Sent> {
+  let sent = upstream;
+  for (const change of changes) {
+    if (change.matches(testCase)) sent = await change.apply(sent, testCase);
+  }
+  return sent;
 }
 
 /** The first difference a case matches, if any. */

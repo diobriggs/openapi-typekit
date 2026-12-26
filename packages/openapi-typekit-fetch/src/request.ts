@@ -2,6 +2,7 @@
  * Building a request's URL and headers. Ported from openapi-fetch 0.17.0 (MIT, Drew Powers; see THIRD-PARTY-NOTICES.md).
  */
 
+import { isInstance } from "./platform.ts";
 import type { HeadersOptions, MiddlewareRequestParams, PathSerializer } from "./types.ts";
 
 /** A cheap ID for one call, not cryptographically secure. Courtesy of @imranbarbhuiya. */
@@ -66,8 +67,11 @@ export function mergeHeaders(...allHeaders: (HeadersOptions | Record<string, unk
       continue;
     }
     // Headers, a list of name and value pairs, or an object of names.
-    const entries: Iterable<[string, unknown]> =
-      headers instanceof Headers ? headers.entries() : Array.isArray(headers) ? headers : Object.entries(headers);
+    const entries: Iterable<[string, unknown]> = isInstance(headers, "Headers")
+      ? headers.entries()
+      : Array.isArray(headers)
+        ? headers
+        : Object.entries(headers);
     for (const [name, value] of entries) {
       if (value === null) {
         finalHeaders.delete(name);

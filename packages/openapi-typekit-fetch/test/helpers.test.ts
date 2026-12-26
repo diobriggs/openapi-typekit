@@ -126,6 +126,11 @@ describe("the helper types", () => {
     expectTypeOf<RequiredKeysOf<{ b?: number }>>().toBeNever();
   });
 
+  test("Readable and Writable leave a Blob as it is, which --binary-as-blob gives files", () => {
+    expectTypeOf<Writable<{ file: Blob; name: string }>>().toEqualTypeOf<{ file: Blob; name: string }>();
+    expectTypeOf<Readable<{ file: Blob; name: string }>>().toEqualTypeOf<{ file: Blob; name: string }>();
+  });
+
   test("Readable and Writable resolve read-only and write-only markers", () => {
     interface User {
       id: $Read<string>;

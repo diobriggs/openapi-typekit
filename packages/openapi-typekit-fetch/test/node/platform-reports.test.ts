@@ -70,7 +70,7 @@ describe("what the platform's fetch sends", () => {
     const form = new FormData();
     form.append("name", "notes");
     form.append("file", new Blob(["x".repeat(10_000)], { type: "text/plain" }), "notes.txt");
-    await createClient<paths>({ baseUrl }).POST("/upload", { body: form as unknown as Record<string, unknown> });
+    await createClient<paths>({ baseUrl }).POST("/upload", { body: form });
     const [request] = received;
     expect(request?.contentLength).toBe(String(request?.bytes));
     expect(request?.bytes).toBeGreaterThan(10_000);

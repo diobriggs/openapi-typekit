@@ -4,6 +4,7 @@
 
 import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
+import { isInstance, isSentAsIs } from "./platform.ts";
 import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
 import type {
   Client,
@@ -162,23 +163,33 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     const serializedBody =
       body === undefined ? undefined : bodySerializer(body, mergeHeaders(baseHeaders, headers, params.header));
     const finalHeaders = mergeHeaders(
-      // No body means no Content-Type; for FormData, fetch sets the Content-Type with its boundary itself.
-      serializedBody === undefined || serializedBody instanceof FormData ? {} : { "Content-Type": "application/json" },
+      // A body the default serializer sends as it is, such as a Blob, gets the Content-Type fetch gives it. Any other is
+      // serialized, as JSON by default, so its Content-Type is JSON unless the call says otherwise, as in openapi-fetch.
+      serializedBody === undefined || (bodySerializer === defaultBodySerializer && isSentAsIs(body))
+        ? {}
+        : { "Content-Type": "application/json" },
       baseHeaders,
       headers,
       params.header,
     );
+    // fetch gives a FormData body its own Content-Type, with the boundary it picks, which one set by hand can't know.
+    if (isInstance(serializedBody, "FormData")) {
+      finalHeaders.delete("Content-Type");
+    }
 
     // Client-level middleware runs before request-level middleware. Falsy entries are skipped, as `use` skips them.
     const finalMiddlewares = [...globalMiddlewares, ...requestMiddlewares.filter(Boolean)];
 
-    const requestInit: RequestInit = {
+    // `duplex` is in the Fetch standard but not yet in TypeScript's RequestInit.
+    const requestInit: RequestInit & { duplex?: "half" } = {
       redirect: "follow",
       ...baseOptions,
       ...init,
       // Every call sets its body, null for none, so nothing from the client's options reaches it.
       body: serializedBody ?? null,
       headers: finalHeaders,
+      // The Fetch standard requires it for a stream body.
+      ...(isInstance(serializedBody, "ReadableStream") ? { duplex: "half" as const } : {}),
     };
 
     let request = new Request(
@@ -214,9 +225,9 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       if (typeof middleware.onRequest === "function") {
         const result = await middleware.onRequest({ request, schemaPath, params, options, id });
         if (result) {
-          if (result instanceof Request) {
+          if (isInstance(result, "Request")) {
             request = result;
-          } else if (result instanceof Response) {
+          } else if (isInstance(result, "Response")) {
             response = result;
             break;
           } else {
@@ -244,7 +255,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
             });
             if (result) {
               // A Response handles the error, and the remaining middleware is skipped.
-              if (result instanceof Response) {
+              if (isInstance(result, "Response")) {
                 errorAfterMiddleware = undefined;
                 response = result;
                 break;
@@ -275,7 +286,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
             id,
           });
           if (result) {
-            if (!(result instanceof Response)) {
+            if (!isInstance(result, "Response")) {
               throw new Error("onResponse: must return new Response() when modifying the response");
             }
             response = result;

@@ -18,13 +18,20 @@ interface RequestCase {
 /** OpenAPI 3.2 custom methods, one written in lowercase. */
 const CUSTOM_METHODS: readonly string[] = ["LINK", "copy"];
 
+/** Whether a case's body goes through the default serializer: neither the call nor the client passes its own. */
+function defaultSerializer(testCase: RequestCase): boolean {
+  return testCase.init.bodySerializer === undefined && testCase.client.bodySerializer === undefined;
+}
+
 /** Where the requests are meant to differ; see docs/differences.md. */
 export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapshot>[] = [
   {
     issue: "#2555, #2382",
     reason: "A string body under a text/* content type is sent as written; openapi-fetch JSON-encoded it.",
     matches: (testCase) =>
-      typeof testCase.init.body === "string" && contentType(testCase)?.startsWith("text/") === true,
+      defaultSerializer(testCase) &&
+      typeof testCase.init.body === "string" &&
+      contentType(testCase)?.startsWith("text/") === true,
     apply: (upstream, testCase) => ({ ...upstream, body: snapshotBody(String(testCase.init.body)) }),
   },
   {
@@ -34,10 +41,67 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     matches: (testCase) => CUSTOM_METHODS.includes(testCase.method),
     apply: (upstream, testCase) => ({ ...upstream, method: testCase.method }),
   },
+  // The two below come last: they send the request again with fetch, so they need the method as it is sent.
+  {
+    issue: "#1214",
+    reason:
+      "An object body under a multipart/form-data Content-Type is sent as form data: each array item as its own part, another object as JSON text, and anything else as text. openapi-fetch sent it as JSON.",
+    matches: (testCase) =>
+      defaultSerializer(testCase) &&
+      typeof testCase.init.body === "object" &&
+      testCase.init.body !== null &&
+      !(testCase.init.body instanceof FormData) &&
+      !(testCase.init.body instanceof Blob) &&
+      contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "multipart/form-data",
+    apply: (upstream, testCase) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(testCase.init.body as object)) {
+        for (const item of Array.isArray(value) ? (value as unknown[]) : [value]) {
+          form.append(name, typeof item === "object" ? JSON.stringify(item) : String(item));
+        }
+      }
+      return sentAsForm(upstream, form);
+    },
+  },
+  {
+    issue: "FormData Content-Type",
+    reason:
+      "A FormData body goes out with the Content-Type fetch gives it, which carries the boundary; openapi-fetch kept one set by hand, which can't.",
+    matches: (testCase) =>
+      defaultSerializer(testCase) && testCase.init.body instanceof FormData && contentType(testCase) !== undefined,
+    apply: (upstream, testCase) => sentAsForm(upstream, testCase.init.body as FormData),
+  },
+  {
+    issue: "binary bodies",
+    reason:
+      "A Blob body is sent as it is, with the Content-Type set by hand or else its own type; openapi-fetch JSON-encoded it as {} under application/json.",
+    matches: (testCase) => defaultSerializer(testCase) && testCase.init.body instanceof Blob,
+    apply: async (upstream, testCase) => {
+      const blob = testCase.init.body as Blob;
+      const sent = await snapshotRequest(new Request(upstream.url, { method: upstream.method, body: blob }));
+      const type = contentType(testCase) ?? blob.type;
+      return {
+        ...upstream,
+        headers: upstream.headers.map(([name, value]) => [name, name === "content-type" ? type : value]),
+        body: sent.body,
+      };
+    },
+  },
 ];
 
-/** Calls this package refuses where openapi-fetch sent them; see docs/differences.md. */
-export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
+/** The request with this form as its body, as fetch encodes it, and the Content-Type fetch gives it. */
+async function sentAsForm(upstream: RequestSnapshot, form: FormData): Promise<RequestSnapshot> {
+  const sent = await snapshotRequest(new Request(upstream.url, { method: upstream.method, body: form }));
+  const formType = sent.headers.find(([name]) => name === "content-type")?.[1] ?? "";
+  return {
+    ...upstream,
+    headers: upstream.headers.map(([name, value]) => [name, name === "content-type" ? formType : value]),
+    body: sent.body,
+  };
+}
+
+/** Calls whose outcome differs from openapi-fetch's, one throwing where the other sends; see docs/differences.md. */
+export const REQUEST_OUTCOMES: readonly IntendedDifference<RequestCase>[] = [
   {
     issue: "path traversal",
     reason:
@@ -53,6 +117,23 @@ export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
       const thrown = (ours as { thrown?: { name?: unknown; message?: unknown } }).thrown;
       expect(thrown?.name).toBe("TypeError");
       expect(String(thrown?.message)).toMatch(/^path parameter id can't be/);
+    },
+  },
+  {
+    issue: "binary bodies",
+    reason:
+      "A Blob body under a URL-encoded Content-Type is sent as it is; openapi-fetch threw, converting it to URLSearchParams.",
+    matches: (testCase) =>
+      defaultSerializer(testCase) &&
+      testCase.init.body instanceof Blob &&
+      contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded",
+    // This package either sent the Blob or, for a GET or HEAD, failed as fetch fails for any body there.
+    check: (ours, upstream) => {
+      expect((upstream as { thrown?: { message?: unknown } }).thrown?.message).toBe(
+        "Cannot convert a Symbol value to a string",
+      );
+      const thrown = (ours as { thrown?: { message?: unknown } }).thrown;
+      if (thrown) expect(String(thrown.message)).toMatch(/GET\/HEAD/);
     },
   },
 ];
@@ -84,6 +165,12 @@ function contentType(testCase: RequestCase): string | undefined {
   return fromHeaders(testCase.init.headers) ?? fromHeaders(testCase.client.headers);
 }
 
+/** Serializers a call or client passes of its own; each makes JSON of any body, as such serializers do. */
+const SERIALIZERS: readonly ((body: unknown) => RequestInit["body"])[] = [
+  (body) => JSON.stringify(body instanceof FormData ? Object.fromEntries(body) : body),
+  (body) => new TextEncoder().encode(JSON.stringify(body)),
+];
+
 const PRIMITIVES = ["a", "hello world", "ü", "a/b?c#d", "x&y=z", "50%", "", 0, 42, -1.5, true, false] as const;
 const PATHS = [
   "/items",
@@ -111,7 +198,13 @@ const METHODS = [
   ...CUSTOM_METHODS,
 ];
 const QUERY_NAMES = ["page", "tag", "ids", "filter", "q"] as const;
-const CONTENT_TYPES = ["application/json", "application/x-www-form-urlencoded", "text/plain"] as const;
+const CONTENT_TYPES = [
+  "application/json",
+  "application/x-www-form-urlencoded",
+  "text/plain",
+  "multipart/form-data",
+  "Multipart/Form-Data; charset=utf-8",
+] as const;
 
 function primitive(random: Random): unknown {
   return random.pick(PRIMITIVES);
@@ -155,7 +248,7 @@ function headers(random: Random, name: string): Record<string, unknown> | undefi
 }
 
 function body(random: Random): { readonly body?: unknown } {
-  switch (random.int(8)) {
+  switch (random.int(9)) {
     case 0:
       return {};
     case 1:
@@ -172,6 +265,8 @@ function body(random: Random): { readonly body?: unknown } {
     }
     case 5:
       return { body: { a: "1", b: "two words" } };
+    case 6:
+      return { body: new Blob(["binary"], { type: "text/plain" }) };
     default:
       return random.chance(0.5) ? {} : { body: { nested: { deep: [1, 2] } } };
   }
@@ -193,6 +288,7 @@ function requestCase(seed: number): RequestCase {
       baseUrl: random.pick(["https://api.example.com", "https://api.example.com/", "https://api.example.com/v1/"]),
       ...(clientQuerySerializer ? { querySerializer: clientQuerySerializer } : {}),
       ...(random.chance(0.5) ? { headers: headers(random, "x-client") } : {}),
+      ...(random.chance(0.15) ? { bodySerializer: random.pick(SERIALIZERS) } : {}),
     },
     init: {
       params: {
@@ -203,6 +299,7 @@ function requestCase(seed: number): RequestCase {
       ...(callQuerySerializer ? { querySerializer: callQuerySerializer } : {}),
       ...(random.chance(0.5) ? { headers: headers(random, "x-call") } : {}),
       ...(random.chance(0.2) ? { baseUrl: "https://other.example.com/" } : {}),
+      ...(random.chance(0.15) ? { bodySerializer: random.pick(SERIALIZERS) } : {}),
       ...body(random),
     },
   };
@@ -229,9 +326,9 @@ describe("requests match openapi-fetch 0.17.0", () => {
     const ourOutcome = await settle(() => send(ours, testCase));
     sending = "upstream";
     const upstreamOutcome = await settle(() => send(upstream, testCase));
-    const refusal = intendedDifference(REQUEST_REFUSALS, testCase);
-    if (refusal) {
-      refusal.check(ourOutcome, upstreamOutcome);
+    const outcome = intendedDifference(REQUEST_OUTCOMES, testCase);
+    if (outcome) {
+      outcome.check(ourOutcome, upstreamOutcome);
       return;
     }
     expect("thrown" in ourOutcome ? ourOutcome.thrown : undefined).toEqual(
@@ -239,6 +336,8 @@ describe("requests match openapi-fetch 0.17.0", () => {
     );
     const ourRequest = sent.ours ? await snapshotRequest(sent.ours) : undefined;
     const upstreamRequest = sent.upstream ? await snapshotRequest(sent.upstream) : undefined;
-    expect(ourRequest).toEqual(upstreamRequest && withIntendedChanges(REQUEST_CHANGES, upstreamRequest, testCase));
+    expect(ourRequest).toEqual(
+      upstreamRequest && (await withIntendedChanges(REQUEST_CHANGES, upstreamRequest, testCase)),
+    );
   });
 });
