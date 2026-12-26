@@ -37,7 +37,7 @@ if (data) {
 await client.POST("/pets", { body: { name: "Rex" } });
 ```
 
-Each call is typed from its operation: the path, its parameters and its body are checked as you write them, a key the document doesn't have is an error, and `data` and `error` take the types of the success and error responses. Every 4XX and 5XX response gives a truthy `error`, `{}` when it has no body, so `if (error)` tells a failure from a success. `response` is the `Response` itself.
+Each call is typed from its operation: the path, its parameters and its body are checked as you write them, a key the document doesn't have is an error, and `data` and `error` take the types of the success and error responses. Every 4XX and 5XX response gives a truthy `error`, `{}` when it has no body, so `if (error)` tells a failure from a success. `response` is the `Response` itself. A response that isn't JSON, such as a file or text, is read with `parseAs`, which the types require for it: `client.GET("/report", { parseAs: "blob" })`.
 
 Middleware sees every request and response:
 
