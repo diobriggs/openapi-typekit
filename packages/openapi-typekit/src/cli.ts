@@ -165,7 +165,7 @@ async function generateApis(
         const warnings: string[] = [];
         const root = await loadFromLocation(new URL(api.root, base), loader);
         const onWarning = (warning: string) => warnings.push(warning);
-        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning, decorators: config.decorators })}`;
+        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning, decoratorsFor: config.decoratorsFor })}`;
         return { api, types, warnings };
       } catch (error) {
         return { api, error };
@@ -254,7 +254,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const result = `${HEADER}${await generateTypes(root, loader, {
     options,
     onWarning: output ? warn : undefined,
-    decorators: config?.decorators,
+    decoratorsFor: config?.decoratorsFor,
   })}`;
   if (!output) {
     process.stdout.write(result);

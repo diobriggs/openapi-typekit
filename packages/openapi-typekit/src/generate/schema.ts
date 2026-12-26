@@ -183,7 +183,9 @@ function oneOfSource(schema: JsonObject): unknown {
 
 function listOf(value: unknown, keyword: string): readonly unknown[] {
   if (!Array.isArray(value)) throw new DocumentError(`${keyword} must be an array, got ${typeof value}`);
-  return value;
+  // A hole, where a redocly.yaml decorator deleted a member it emptied, is read as `undefined`, as openapi-typescript's
+  // loops read it: a oneOf or anyOf member that is `never`.
+  return Array.from(value);
 }
 
 function unionMembers(items: readonly unknown[], keyword: string, options: TransformOptions): TypeNode[] {
@@ -227,10 +229,13 @@ function addsOnlyRequired(item: JsonObject, options: TransformOptions): boolean 
  */
 function allOfMembers(items: readonly unknown[], parentRequired: unknown, options: TransformOptions): TypeNode[] {
   const { ctx } = options;
-  const members = items.map((item) => {
-    if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${options.path}`);
-    return item;
-  });
+  // A member a decorator emptied adds nothing (openapi-typescript stops on it).
+  const members = items
+    .filter((item) => item !== undefined)
+    .map((item) => {
+      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${options.path}`);
+      return item;
+    });
   const requiredOnly = members.filter((item) => addsOnlyRequired(item, options));
   const typed = members.filter((item) => !requiredOnly.includes(item));
   const required =

@@ -395,8 +395,6 @@ class Bundler {
   readonly #map: RefMap;
   readonly #decorators: DecoratorRun | undefined;
   readonly #seen = new Map<string, Set<unknown>>();
-  /** Lists a decorator took an emptied node out of, leaving a hole so the walk's positions stay as Redocly's. */
-  readonly #holed = new Set<unknown[]>();
   #components: JsonObject = {};
 
   constructor(root: LoadedDocument, tree: Tree, map: RefMap, decorators: DecoratorRun | undefined) {
@@ -409,7 +407,6 @@ class Bundler {
   /** Bundles the root document and returns the warnings openapi-typescript prints while bundling. */
   run(): readonly string[] {
     this.#walk(this.#root.parsed, "Root", { document: this.#root, pointer: "#/" }, undefined, "");
-    for (const list of this.#holed) closeHoles(list);
     return this.#warnings;
   }
 
@@ -436,13 +433,13 @@ class Bundler {
       // Redocly walks each node once per type, calling its visitors on that first visit.
       if (!seen.has(resolved.node)) {
         seen.add(resolved.node);
+        if (this.#decorators !== undefined && isRecord(resolved.node)) {
+          this.#decorate(this.#decorators, resolved.node, typeName, resolved.location, parent, key);
+        }
         if (typeName === "Root" && isRecord(resolved.node)) {
           // Redocly replaces a missing or falsy `components` (an empty YAML key is null), and fails on other values.
           if (!isRecord(resolved.node.components)) resolved.node.components = {};
           this.#components = resolved.node.components as JsonObject;
-        }
-        if (this.#decorators !== undefined && isRecord(resolved.node)) {
-          this.#decorate(this.#decorators, resolved.node, typeName, resolved.location, parent, key);
         }
         this.#walkChildren(node, resolved.node, typeName, location, resolved.location);
         if (typeName === "DiscriminatorMapping" && isRecord(resolved.node)) {
@@ -497,8 +494,8 @@ class Bundler {
   }
 
   /**
-   * Redocly's decorators on entering a node, after the bundle visitor and before its children are walked. A node they
-   * leave empty is removed from its parent; in a list, its place stays empty until the walk is done.
+   * Redocly's decorators on entering a node, before the bundle visitor (which sets up the root's `components`) and before
+   * its children are walked. A node they leave empty is deleted from its parent, which leaves a hole in a list.
    */
   #decorate(
     decorators: DecoratorRun,
@@ -515,19 +512,20 @@ class Bundler {
       node,
       holder: parent,
       isObject: (childKey) => this.#isObject(spec, node, childKey),
-      resolve: (child) => this.#resolve(child, location).node,
+      resolve: (child) => (isRefObject(child) ? this.#resolve(child, location).node : undefined),
     });
-    if (!empty || parent === undefined) return;
-    Reflect.deleteProperty(parent, key);
-    if (Array.isArray(parent)) this.#holed.add(parent);
+    if (empty && parent !== undefined) Reflect.deleteProperty(parent, key);
   }
 
-  /** Whether the walk types a node's child as an OpenAPI object, rather than a map of them or data. */
+  /**
+   * Whether the walk types a node's child as an OpenAPI object, rather than a map of them or data. Extensions are
+   * typed as maps of data.
+   */
   #isObject(spec: TypeSpec, node: JsonObject, key: string | number): boolean {
     const type = Array.isArray(node)
       ? fieldType(spec.items, undefined, "", this.#tree)
       : propertyType(spec, String(key), node[key], this.#tree);
-    if (type === undefined || type === SCALAR || type === SPEC_EXTENSION) return false;
+    if (type === undefined || type === SCALAR) return false;
     return this.#tree[type.name]?.additional === undefined;
   }
 
@@ -635,13 +633,6 @@ interface Resolved {
   readonly node: unknown;
   readonly location: Location | undefined;
   readonly error?: Error | undefined;
-}
-
-/** Closes the holes a decorator left in a list. */
-function closeHoles(list: unknown[]): void {
-  for (let index = list.length - 1; index >= 0; index -= 1) {
-    if (!Object.hasOwn(list, index)) list.splice(index, 1);
-  }
 }
 
 /** Redocly's `replaceRef`: the target's content in place of the reference, the reference's own keys winning. */

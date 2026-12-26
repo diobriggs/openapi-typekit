@@ -188,6 +188,13 @@ describe("options", () => {
       generate(structuredClone(SPEC), { redocly: { preprocessors: { "my-preprocessor": "on" } } }),
     ).rejects.toThrow("the redocly option sets preprocessors");
   });
+
+  test("accepts preprocessors that Redocly reads as off", async () => {
+    const preprocessors = { empty: null, blank: "", off: "off", silenced: { severity: "off" } };
+    await expect(generate(structuredClone(SPEC), { redocly: { preprocessors } })).resolves.toBe(
+      await generate(structuredClone(SPEC)),
+    );
+  });
 });
 
 /** A hook written both ways: for this tool, with type text, and for openapi-typescript, with syntax nodes. */

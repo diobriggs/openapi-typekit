@@ -21,8 +21,8 @@ interface GenerateSettings extends NodeApiSettings {
   readonly options?: Partial<GenerateOptions> | undefined;
   /** Receives the warnings openapi-typescript prints, such as a component renamed while bundling. */
   readonly onWarning?: ((message: string) => void) | undefined;
-  /** A Redocly config's decorators for each OpenAPI version, applied to the bundled document. */
-  readonly decorators?: Readonly<Record<OpenApiVersion, readonly Decorator[]>> | undefined;
+  /** A Redocly config's decorators for a document of each OpenAPI version, applied while it is bundled. */
+  readonly decoratorsFor?: ((version: OpenApiVersion) => readonly Decorator[]) | undefined;
 }
 
 /**
@@ -33,10 +33,10 @@ interface GenerateSettings extends NodeApiSettings {
 export async function generateTypes(
   root: LoadedDocument,
   loader: DocumentLoader,
-  { options = {}, onWarning, decorators, ...nodeApi }: GenerateSettings = {},
+  { options = {}, onWarning, decoratorsFor, ...nodeApi }: GenerateSettings = {},
 ): Promise<string> {
   const document = checkOpenApiVersion(root.parsed);
-  const versionDecorators = decorators?.[openApiVersion(document)];
+  const versionDecorators = decoratorsFor?.(openApiVersion(document));
   for (const warning of await bundleDocument(root, loader, versionDecorators)) onWarning?.(warning);
   return printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }, nodeApi));
 }

@@ -10,8 +10,8 @@ import { isRefObject } from "./ref.ts";
  * Redocly checks every child of a node, which also catches what a decorator isn't about. Here a decorator checks only
  * the children the bundle walk types as OpenAPI objects: never data (examples, defaults, enums, extensions), and never
  * a map, whose keys name its entries (filtering by `tags` doesn't empty a schema with a property named `tags`, as
- * Redocly's reading of its `properties` map does). A node left empty in a list is taken out of the list, where Redocly
- * leaves a hole that openapi-typescript then fails on.
+ * Redocly's reading of its `properties` map does). A node left empty in a list leaves a hole there, as in Redocly; the
+ * types read it as openapi-typescript does (see `listOf` in generate/schema.ts).
  */
 
 export type Decorator =
@@ -31,7 +31,7 @@ export interface EnteredNode {
   readonly holder: JsonObject | undefined;
   /** Whether the walk types the child at a key or index as an OpenAPI object, rather than a map of them or data. */
   readonly isObject: (key: string | number) => boolean;
-  /** The target of a child that is a reference, as the walk resolves it. */
+  /** The target of a child that is a reference, as the walk resolves it, or `undefined` for any other child. */
   readonly resolve: (child: unknown) => unknown;
 }
 
@@ -63,18 +63,22 @@ function removes(decorator: Decorator, child: unknown): boolean {
 /** The decorators of one bundle walk. */
 export class DecoratorRun {
   readonly #decorators: readonly Decorator[];
-  readonly #keepsMappings: boolean;
-  /** Each discriminator mapping as written, before the bundle points its references at components. */
-  readonly #writtenMappings = new WeakMap<JsonObject, JsonObject>();
+  /** Whether `remove-x-internal` is on: it removes the discriminator mapping entries of the references it removes. */
+  readonly #unmaps: boolean;
+  /**
+   * The discriminator mapping the walk entered last, as written, before the bundle pointed it at components. As in
+   * Redocly, it is one copy for the whole walk: a mapping inside a schema the holder's mapping leads to replaces it.
+   */
+  #writtenMapping: JsonObject = {};
 
   constructor(decorators: readonly Decorator[]) {
     this.#decorators = decorators;
-    this.#keepsMappings = decorators.some((decorator) => decorator.name === "remove-x-internal");
+    this.#unmaps = decorators.some((decorator) => decorator.name === "remove-x-internal");
   }
 
   /** Notes a discriminator mapping as written, when the walk enters it. */
   enterMapping(mapping: JsonObject): void {
-    if (this.#keepsMappings) this.#writtenMappings.set(mapping, { ...mapping });
+    if (this.#unmaps) this.#writtenMapping = { ...mapping };
   }
 
   /** Applies each decorator in turn to a node the walk enters. Returns whether it is left empty, to be removed. */
@@ -88,38 +92,34 @@ export class DecoratorRun {
 
   /** Removes the children a decorator matches, directly or through their reference. Returns whether none are left. */
   #apply(decorator: Decorator, { node, holder, isObject, resolve }: EnteredNode): boolean {
-    const matched = (child: unknown, key: string | number): boolean =>
-      isObject(key) && (removes(decorator, child) || removes(decorator, resolve(child)));
     let removed = false;
     if (Array.isArray(node)) {
       for (let index = node.length - 1; index >= 0; index -= 1) {
         const item: unknown = node[index];
-        if (!matched(item, index)) continue;
+        if (!isObject(index)) continue;
+        const byTarget = removes(decorator, resolve(item));
+        if (!byTarget && !removes(decorator, item)) continue;
         node.splice(index, 1);
         removed = true;
-        if (decorator.name === "remove-x-internal") this.#unmap(holder, item);
+        // As in Redocly, only a reference removed for its target takes its mapping entries with it.
+        if (byTarget && decorator.name === "remove-x-internal") this.#unmap(holder, item);
       }
       return removed && node.length === 0;
     }
     for (const [key, child] of Object.entries(node)) {
-      if (!matched(child, key)) continue;
+      if (!isObject(key) || !(removes(decorator, child) || removes(decorator, resolve(child)))) continue;
       Reflect.deleteProperty(node, key);
       removed = true;
     }
     return removed && Object.keys(node).length === 0;
   }
 
-  /**
-   * Removes the holder's discriminator mapping entries that point where a removed reference does. Both are compared as
-   * written, since the bundle may have pointed the mapping at components already; a mapping the walk hasn't entered is
-   * still as written.
-   */
+  /** Removes the holder's discriminator mapping entries that the written mapping points where a removed reference does. */
   #unmap(holder: JsonObject | undefined, item: unknown): void {
     const mapping = isRecord(holder?.discriminator) ? holder.discriminator.mapping : undefined;
     if (!isPlainObject(mapping) || !isRefObject(item)) return;
-    const written = this.#writtenMappings.get(mapping) ?? mapping;
-    for (const [name, target] of Object.entries(written)) {
-      if (target === item.$ref) Reflect.deleteProperty(mapping, name);
+    for (const name of Object.keys(mapping)) {
+      if (this.#writtenMapping[name] === item.$ref) Reflect.deleteProperty(mapping, name);
     }
   }
 }
