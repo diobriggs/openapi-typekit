@@ -72,10 +72,16 @@ type ErrorStatusOrder = [
 /** 4XX and 5XX statuses, and `default`. */
 export type ErrorStatus = ErrorStatusOrder[number];
 
-/** A response map's keys whose status is a success: any 2xx status, or `2XX`. */
-type SuccessStatusKey<T> = {
+/** A response map's keys whose status is 2xx: any 2xx status, or `2XX`. */
+type TwoXXStatusKey<T> = {
   [K in keyof T]-?: `${K & (string | number)}` extends `2${string}` ? K : never;
 }[keyof T];
+
+/**
+ * A response map's keys whose status is a success: its 2xx statuses, or `default` when it has none, since `default`
+ * then describes the successes too.
+ */
+type SuccessStatusKey<T> = [TwoXXStatusKey<T>] extends [never] ? Extract<keyof T, "default"> : TwoXXStatusKey<T>;
 
 /** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX` or `default`. */
 type ErrorStatusKey<T> = {
