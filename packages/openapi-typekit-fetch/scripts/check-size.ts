@@ -16,7 +16,7 @@ import { build } from "esbuild";
  * and query strings, its fixes, the URL checks that keep names and values from changing a URL's structure, and
  * multipart bodies from objects).
  */
-const ALLOWANCE = 400;
+const ALLOWANCE = 350;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 

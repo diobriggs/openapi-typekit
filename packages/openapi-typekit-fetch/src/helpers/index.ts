@@ -237,11 +237,17 @@ type IsMarked<Value, Marker> = [NonNullable<Value>] extends [never]
  */
 type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Item[] : readonly Item[];
 
+/**
+ * The global `Blob`, which `Readable` and `Writable` leave as it is, read from `globalThis` so the helpers compile in a
+ * project without the DOM's or Node's types, where it is `never`. @types/node declares its own globals the same way.
+ */
+type GlobalBlob = typeof globalThis extends { Blob: { prototype: infer Instance } } ? Instance : never;
+
 /** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
 export type Readable<T> =
   IsAny<T> extends true
     ? T
-    : T extends Blob
+    : T extends GlobalBlob
       ? T
       : T extends $Write<unknown>
         ? never
@@ -259,7 +265,7 @@ export type Readable<T> =
 export type Writable<T> =
   IsAny<T> extends true
     ? T
-    : T extends Blob
+    : T extends GlobalBlob
       ? T
       : T extends $Read<unknown>
         ? never

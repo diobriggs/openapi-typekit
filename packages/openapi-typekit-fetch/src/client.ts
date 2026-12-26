@@ -4,7 +4,7 @@
 
 import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
-import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer, mediaType } from "./serialize.ts";
+import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
 import type {
   Client,
   ClientBodySerializer,
@@ -162,14 +162,14 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     const serializedBody =
       body === undefined ? undefined : bodySerializer(body, mergeHeaders(baseHeaders, headers, params.header));
     const finalHeaders = mergeHeaders(
-      // No body means no Content-Type; for FormData, fetch sets the Content-Type with its boundary itself.
-      serializedBody === undefined || serializedBody instanceof FormData ? {} : { "Content-Type": "application/json" },
+      // No body means no Content-Type.
+      serializedBody === undefined ? {} : { "Content-Type": "application/json" },
       baseHeaders,
       headers,
       params.header,
     );
-    // fetch gives a FormData body its Content-Type, with the boundary; a multipart one set by hand can't know it.
-    if (serializedBody instanceof FormData && mediaType(finalHeaders.get("Content-Type")) === "multipart/form-data") {
+    // fetch gives a FormData body its own Content-Type, with the boundary it picks, which one set by hand can't know.
+    if (serializedBody instanceof FormData) {
       finalHeaders.delete("Content-Type");
     }
 

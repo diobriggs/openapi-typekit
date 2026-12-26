@@ -34,7 +34,45 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     matches: (testCase) => CUSTOM_METHODS.includes(testCase.method),
     apply: (upstream, testCase) => ({ ...upstream, method: testCase.method }),
   },
+  // The two below come last: they send the request again with fetch, so they need the method as it is sent.
+  {
+    issue: "#1214",
+    reason:
+      "An object body under a multipart/form-data Content-Type is sent as form data: each array item as its own part, another object as JSON text, and anything else as text. openapi-fetch sent it as JSON.",
+    matches: (testCase) =>
+      typeof testCase.init.body === "object" &&
+      testCase.init.body !== null &&
+      !(testCase.init.body instanceof FormData) &&
+      contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "multipart/form-data",
+    apply: (upstream, testCase) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(testCase.init.body as object)) {
+        for (const item of Array.isArray(value) ? (value as unknown[]) : [value]) {
+          form.append(name, typeof item === "object" ? JSON.stringify(item) : String(item));
+        }
+      }
+      return sentAsForm(upstream, form);
+    },
+  },
+  {
+    issue: "FormData Content-Type",
+    reason:
+      "A FormData body goes out with the Content-Type fetch gives it, which carries the boundary; openapi-fetch kept one set by hand, which can't.",
+    matches: (testCase) => testCase.init.body instanceof FormData && contentType(testCase) !== undefined,
+    apply: (upstream, testCase) => sentAsForm(upstream, testCase.init.body as FormData),
+  },
 ];
+
+/** The request with this form as its body, as fetch encodes it, and the Content-Type fetch gives it. */
+async function sentAsForm(upstream: RequestSnapshot, form: FormData): Promise<RequestSnapshot> {
+  const sent = await snapshotRequest(new Request(upstream.url, { method: upstream.method, body: form }));
+  const formType = sent.headers.find(([name]) => name === "content-type")?.[1] ?? "";
+  return {
+    ...upstream,
+    headers: upstream.headers.map(([name, value]) => [name, name === "content-type" ? formType : value]),
+    body: sent.body,
+  };
+}
 
 /** Calls this package refuses where openapi-fetch sent them; see docs/differences.md. */
 export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
@@ -111,7 +149,13 @@ const METHODS = [
   ...CUSTOM_METHODS,
 ];
 const QUERY_NAMES = ["page", "tag", "ids", "filter", "q"] as const;
-const CONTENT_TYPES = ["application/json", "application/x-www-form-urlencoded", "text/plain"] as const;
+const CONTENT_TYPES = [
+  "application/json",
+  "application/x-www-form-urlencoded",
+  "text/plain",
+  "multipart/form-data",
+  "Multipart/Form-Data; charset=utf-8",
+] as const;
 
 function primitive(random: Random): unknown {
   return random.pick(PRIMITIVES);
@@ -239,6 +283,8 @@ describe("requests match openapi-fetch 0.17.0", () => {
     );
     const ourRequest = sent.ours ? await snapshotRequest(sent.ours) : undefined;
     const upstreamRequest = sent.upstream ? await snapshotRequest(sent.upstream) : undefined;
-    expect(ourRequest).toEqual(upstreamRequest && withIntendedChanges(REQUEST_CHANGES, upstreamRequest, testCase));
+    expect(ourRequest).toEqual(
+      upstreamRequest && (await withIntendedChanges(REQUEST_CHANGES, upstreamRequest, testCase)),
+    );
   });
 });

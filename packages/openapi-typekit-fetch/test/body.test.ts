@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { createClient, type FetchOptions, type HeadersOptions } from "openapi-typekit-fetch";
 
 // How request bodies and headers are sent, where openapi-fetch 0.17.0 got them wrong.
@@ -113,10 +113,14 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
   }
 
   /** The request an upload sends, and its body read back as form data. */
-  async function upload(init: Parameters<ReturnType<typeof createClient<uploadPaths>>["POST"]>[1]) {
+  async function upload(
+    init: Parameters<ReturnType<typeof createClient<uploadPaths>>["POST"]>[1],
+    clientHeaders?: HeadersOptions,
+  ) {
     let sent: Request | undefined;
     const client = createClient<uploadPaths>({
       baseUrl: "https://api.example.com",
+      ...(clientHeaders === undefined ? {} : { headers: clientHeaders }),
       fetch: (request) => {
         sent = request;
         return Promise.resolve(new Response(null, { status: 204 }));
@@ -158,5 +162,109 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
     const { request, form } = await upload({ body: data, headers: { "Content-Type": "multipart/form-data" } });
     expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
     expect(form.get("name")).toBe("notes");
+  });
+
+  test.each([
+    [
+      "in mixed case, with parameters",
+      { headers: { "Content-Type": "Multipart/Form-Data; charset=utf-8" } },
+      undefined,
+    ],
+    ["as a Headers instance", { headers: new Headers({ "Content-Type": "multipart/form-data" }) }, undefined],
+    ["on the client", {}, { "Content-Type": "multipart/form-data" }],
+  ] as const)("the multipart Content-Type is read %s", async (_, init, clientHeaders) => {
+    const { request, form } = await upload({ body: { file: new Blob(["x"]), name: "notes" }, ...init }, clientHeaders);
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(form.get("name")).toBe("notes");
+  });
+
+  test("a class instance is sent as form data from its own properties", async () => {
+    class Upload {
+      readonly file: Blob;
+      readonly name: string;
+      constructor(file: Blob, name: string) {
+        this.file = file;
+        this.name = name;
+      }
+    }
+    const { request, form } = await upload({
+      body: new Upload(new Blob(["x"]), "notes"),
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(form.get("file")).toBeInstanceOf(File);
+    expect(form.get("name")).toBe("notes");
+  });
+
+  test("a Blob that isn't a File is a file part named blob, and an empty list sends no part", async () => {
+    const { form } = await upload({
+      body: { file: new Blob(["x"]), name: "notes", tags: [] },
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    expect((form.get("file") as File).name).toBe("blob");
+    expect(form.has("tags")).toBe(false);
+  });
+
+  test.each(["multipart/mixed", "application/json", "Multipart/Form-Data; boundary=chosen-by-hand"])(
+    "FormData goes out with fetch's own Content-Type, not a hand-set %s",
+    async (contentType) => {
+      const data = new FormData();
+      data.append("name", "notes");
+      const { request, form } = await upload({ body: data, headers: { "Content-Type": contentType } });
+      const sentType = request.headers.get("Content-Type");
+      expect(sentType).toMatch(/^multipart\/form-data; boundary=/);
+      expect(sentType).not.toBe(contentType);
+      expect(form.get("name")).toBe("notes");
+    },
+  );
+
+  test("a body serializer that returns FormData gets fetch's own Content-Type, and is typed for FormData", async () => {
+    const { request, form } = await upload({
+      body: { file: new Blob(["x"]), name: "notes" },
+      headers: { "Content-Type": "multipart/form-data" },
+      bodySerializer: (body) => {
+        // A call can pass FormData as the body, so the serializer can be given one.
+        expectTypeOf<FormData>().toExtend<typeof body>();
+        const data = new FormData();
+        data.append("name", body instanceof FormData ? "form" : body.name);
+        return data;
+      },
+    });
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(form.get("name")).toBe("notes");
+  });
+
+  test("FormData is a body only where the request body can be multipart/form-data", () => {
+    interface otherPaths {
+      "/pets": {
+        get: {
+          parameters: { query?: never; header?: never; path?: never; cookie?: never };
+          requestBody?: never;
+          responses: { 204: { headers: Record<string, unknown>; content?: never } };
+        };
+        post: {
+          parameters: { query?: never; header?: never; path?: never; cookie?: never };
+          requestBody?: never;
+          responses: { 204: { headers: Record<string, unknown>; content?: never } };
+        };
+        put: {
+          parameters: { query?: never; header?: never; path?: never; cookie?: never };
+          requestBody: { content: { "application/json": { name: string } } };
+          responses: { 204: { headers: Record<string, unknown>; content?: never } };
+        };
+      };
+    }
+    const client = createClient<otherPaths>();
+    const form = new FormData();
+    // Never called: only the types are checked.
+    const calls = () => [
+      // @ts-expect-error -- a GET without a request body
+      client.GET("/pets", { body: form }),
+      // @ts-expect-error -- a POST without a request body
+      client.POST("/pets", { body: form }),
+      // @ts-expect-error -- a request body that is JSON only
+      client.PUT("/pets", { body: form }),
+    ];
+    expectTypeOf(calls).toBeFunction();
   });
 });

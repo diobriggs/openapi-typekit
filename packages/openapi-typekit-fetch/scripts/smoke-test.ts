@@ -63,25 +63,41 @@ export async function petName(): Promise<string | undefined> {
 }
 `;
 
-/** The compiler options for each module resolution, and the consumer file each one checks. */
+// The helpers alone, in a project with neither the DOM's types nor Node's: they name no global such as Blob.
+const HELPERS_CONSUMER = `import type { HttpMethod, Readable, Writable } from "openapi-typekit-fetch/helpers";
+
+export const method: HttpMethod = "get";
+export type Pet = Readable<{ name: string }> & Writable<{ name: string }>;
+`;
+
+/** The compiler options for each check, and the consumer file it checks. */
 const TYPE_CHECKS: readonly {
-  readonly resolution: string;
+  readonly name: string;
   readonly file: string;
   readonly options: readonly string[];
 }[] = [
-  { resolution: "bundler", file: "consumer.ts", options: ["--module", "preserve", "--moduleResolution", "bundler"] },
   {
-    resolution: "node16 from ES modules",
+    name: "under bundler resolution",
+    file: "consumer.ts",
+    options: ["--module", "preserve", "--moduleResolution", "bundler"],
+  },
+  {
+    name: "for the helpers alone, without the DOM's or Node's types",
+    file: "helpers-consumer.ts",
+    options: ["--module", "preserve", "--moduleResolution", "bundler", "--lib", "es2022"],
+  },
+  {
+    name: "under node16 from ES modules resolution",
     file: "consumer.mts",
     options: ["--module", "node16", "--moduleResolution", "node16"],
   },
   {
-    resolution: "node16 from CommonJS",
+    name: "under node16 from CommonJS resolution",
     file: "consumer.cts",
     options: ["--module", "node16", "--moduleResolution", "node16"],
   },
   {
-    resolution: "node10",
+    name: "under node10 resolution",
     file: "consumer.ts",
     // TypeScript 6 deprecates node10 resolution; projects still on it are what this check is for.
     options: ["--module", "commonjs", "--moduleResolution", "node10", "--ignoreDeprecations", "6.0"],
@@ -123,15 +139,16 @@ try {
   writeFileSync(path.join(project, "imported.mjs"), ESM);
   writeFileSync(path.join(project, "required.cjs"), CJS);
   for (const file of ["consumer.ts", "consumer.mts", "consumer.cts"]) writeFileSync(path.join(project, file), CONSUMER);
+  writeFileSync(path.join(project, "helpers-consumer.ts"), HELPERS_CONSUMER);
   npm(["install", "--no-audit", "--no-fund", "--ignore-scripts", tarball], project);
 
   const expected = JSON.stringify(Object.values(RUNTIME_EXPORTS));
   check(node(["imported.mjs"], project) === expected, "import gives exactly the listed runtime exports");
   check(node(["required.cjs"], project) === expected, "require() gives exactly the listed runtime exports");
 
-  for (const { resolution, file, options } of TYPE_CHECKS) {
+  for (const { name, file, options } of TYPE_CHECKS) {
     const output = node([typescript, "--noEmit", "--strict", "--target", "es2022", ...options, file], project);
-    check(output === "", `the types check under ${resolution} resolution`);
+    check(output === "", `the types check ${name}`);
   }
 } finally {
   rmSync(project, { recursive: true, force: true });

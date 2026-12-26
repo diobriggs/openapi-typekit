@@ -70,6 +70,8 @@ await client.POST("/uploads", {
 });
 ```
 
+Each array item is its own part, and an object field is sent as JSON text. A `FormData` you build is sent as it is, with the `Content-Type` fetch gives it.
+
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
 ## Switching from openapi-fetch

@@ -75,8 +75,8 @@ export interface QuerySerializerOptions {
   allowReserved?: boolean;
 }
 
-/** Serializes an operation's request body, given the request's headers. */
-export type BodySerializer<T> = (body: OperationRequestBodyContent<T>, headers: Headers) => RequestInit["body"];
+/** Serializes an operation's request body as a call passes it, given the request's headers. */
+export type BodySerializer<T> = (body: CallBody<T>, headers: Headers) => RequestInit["body"];
 
 /** Serializes the request body of any operation, given the request's headers. */
 export type ClientBodySerializer = (body: unknown, headers: Headers) => RequestInit["body"];
@@ -159,8 +159,10 @@ type RequestBodyOption<T> =
 
 /** A call's body: its operation's request body, or `FormData` when that can be `multipart/form-data`. */
 type CallBody<T> =
-  | Writable<OperationRequestBodyContent<T>>
-  | ("multipart/form-data" extends keyof NonNullable<OperationRequestBodyMediaContent<T>> ? FormData : never);
+  Writable<OperationRequestBodyContent<T>> | FormDataFor<NonNullable<OperationRequestBodyMediaContent<T>>>;
+
+/** `FormData` for request body content that can be `multipart/form-data`; `never` for none, as with no request body. */
+type FormDataFor<Content> = Content extends { "multipart/form-data": unknown } ? FormData : never;
 
 /** The options of a call. */
 export type FetchOptions<T> = RequestOptions<T> & Omit<RequestInit, "body" | "headers">;
