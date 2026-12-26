@@ -157,19 +157,15 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     const pathSerializer = requestPathSerializer ?? globalPathSerializer ?? defaultPathSerializer;
     const bodySerializer = requestBodySerializer ?? globalBodySerializer ?? defaultBodySerializer;
 
-    // A body fetch sends as it is, such as FormData or a Blob, goes to it unchanged; no serializer sees it. Another is
-    // serialized, and the body serializer sees every header the call sets, so it can read the content type. The merged
-    // headers are built again below with the default Content-Type first, where any header the call sets overrides it.
-    // A `null` header removes one, so this can't be a simple check for presence.
+    // The body serializer sees every header the call sets, so it can read the content type. The merged headers are
+    // built again below with the default Content-Type first, where any header the call sets overrides it. A `null`
+    // header removes one, so this can't be a simple check for presence.
     const serializedBody =
-      body === undefined
-        ? undefined
-        : isSentAsIs(body)
-          ? body
-          : bodySerializer(body, mergeHeaders(baseHeaders, headers, params.header));
+      body === undefined ? undefined : bodySerializer(body, mergeHeaders(baseHeaders, headers, params.header));
     const finalHeaders = mergeHeaders(
-      // A string body is JSON unless the call says otherwise; fetch gives any other body its own Content-Type, if any.
-      typeof serializedBody === "string" ? { "Content-Type": "application/json" } : {},
+      // A body passed as fetch sends it, such as a Blob, gets the Content-Type fetch gives it. Any other is serialized,
+      // as JSON by default, so its Content-Type is JSON unless the call says otherwise, as in openapi-fetch.
+      serializedBody === undefined || isSentAsIs(body) ? {} : { "Content-Type": "application/json" },
       baseHeaders,
       headers,
       params.header,

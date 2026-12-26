@@ -4,7 +4,7 @@
  * THIRD-PARTY-NOTICES.md).
  */
 
-import { isInstance } from "./platform.ts";
+import { isInstance, isSentAsIs } from "./platform.ts";
 import type { QuerySerializerOptions } from "./types.ts";
 
 type ObjectStyle = "simple" | "label" | "matrix" | "form" | "deepObject";
@@ -246,11 +246,14 @@ function mediaType(contentType: string | null): string | undefined {
 }
 
 /**
- * A body as `fetch` sends it: form data for an object under `multipart/form-data` (an array is no object of fields),
- * URL-encoded for that content type, a string as written for a `text/*` one, and JSON otherwise. A body `fetch` sends
- * as it is, such as FormData or a Blob, never reaches it.
+ * A body as `fetch` sends it: one `fetch` sends as it is, such as FormData or a Blob, unchanged; form data for an
+ * object under `multipart/form-data` (an array is no object of fields); URL-encoded for that content type; a string as
+ * written for a `text/*` one; and JSON otherwise.
  */
 export function defaultBodySerializer(body: unknown, headers: Headers): RequestInit["body"] {
+  if (isSentAsIs(body)) {
+    return body;
+  }
   const type = mediaType(headers.get("Content-Type"));
   if (type === "multipart/form-data" && typeof body === "object" && body !== null && !Array.isArray(body)) {
     return formDataOf(body);

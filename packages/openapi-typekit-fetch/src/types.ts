@@ -158,8 +158,9 @@ type RequestBodyOption<T> =
       : { body: CallBody<T> };
 
 /**
- * A call's body: its operation's request body, or `FormData` where that can be `multipart/form-data`. FormData is sent
- * as it is, so a `bodySerializer`, typed for the operation's body, never sees it.
+ * A call's body: its operation's request body, or `FormData` where that can be `multipart/form-data`, which the default
+ * serializer sends as it is. A call's `bodySerializer` stays typed by the operation's body, as in openapi-fetch, though
+ * it gets whatever body the call passes.
  */
 type CallBody<T> =
   Writable<OperationRequestBodyContent<T>> | FormDataFor<NonNullable<OperationRequestBodyMediaContent<T>>>;
