@@ -37,3 +37,46 @@ describe("statuses are classified by their first digit", () => {
     >();
   });
 });
+
+interface morePaths {
+  "/users/{id}": {
+    get: {
+      parameters: { query?: never; header?: never; path: { id: string }; cookie?: never };
+      requestBody?: never;
+      responses: {
+        200: { headers: Record<string, unknown>; content: { "application/json": { id: string } } };
+        404: { headers: Record<string, unknown>; content: { "application/json": { message: string } } };
+        422: {
+          headers: Record<string, unknown>;
+          content: { "application/json": { errors: Record<string, string[]> } };
+        };
+      };
+    };
+  };
+  "/versions": {
+    get: {
+      parameters: { query?: never; header?: never; path?: never; cookie?: never };
+      requestBody?: never;
+      responses: {
+        default: { headers: Record<string, unknown>; content: { "application/json": { specifiedVersion: string } } };
+      };
+    };
+  };
+}
+
+describe("error and data types across statuses", () => {
+  const client = createClient<morePaths>({
+    baseUrl: "https://api.example.com",
+    fetch: () => Promise.resolve(Response.json({})),
+  });
+
+  test("error is the union of every error status's body (#1723)", async () => {
+    const { error } = await client.GET("/users/{id}", { params: { path: { id: "1" } } });
+    expectTypeOf(error).toEqualTypeOf<{ message: string } | { errors: Record<string, string[]> } | undefined>();
+  });
+
+  test("an operation whose only response is default types data from it (#1862)", async () => {
+    const { data } = await client.GET("/versions");
+    expectTypeOf(data).toEqualTypeOf<{ specifiedVersion: string } | undefined>();
+  });
+});
