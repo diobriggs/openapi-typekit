@@ -345,6 +345,7 @@ describe("printStatements", () => {
       {
         kind: "enum",
         name: "UserStatus",
+        form: "enum",
         members: [
           { name: "active", value: "active", comment: " Active one" },
           { name: "in_review", value: "in-review", comment: undefined },
@@ -353,7 +354,7 @@ describe("printStatements", () => {
           { name: "Value1_5", value: 1.5, comment: " last" },
         ],
       },
-      { kind: "enum", name: "Empty", members: [] },
+      { kind: "enum", name: "Empty", members: [], form: "enum" },
       {
         kind: "const",
         name: "statusValues",

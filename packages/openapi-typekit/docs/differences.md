@@ -16,6 +16,8 @@ Off by default, so the output stays openapi-typescript's until you turn them on.
 
 - **`--binary-as-blob`** (`binaryAsBlob` in the Node API) types binary strings as `Blob`, for file uploads and downloads ([openapi-typescript #1214](https://github.com/openapi-ts/openapi-typescript/issues/1214)): `format: binary`, and from OpenAPI 3.1 a string with `contentMediaType` and no `contentEncoding`, which is how 3.1 describes a file part. A string with `contentEncoding` (such as base64) and `format: byte` stay `string`. A `File` is a `Blob`, so either can be sent.
 
+- **`--enum-objects`** (`enumObjects` in the Node API) writes the enums `--enum` and `--make-paths-enum` export as `as const` objects, each with a union type of the same name, instead of TypeScript enums ([openapi-typescript #2366](https://github.com/openapi-ts/openapi-typescript/issues/2366), [#941](https://github.com/openapi-ts/openapi-typescript/issues/941)): `export const Status = { available: "available" } as const;` and `export type Status = (typeof Status)[keyof typeof Status];`. Code using `Status.available` or the `Status` type keeps working, and the output is erasable syntax, which Node's type stripping and TypeScript's `erasableSyntaxOnly` accept; TypeScript enums aren't. Member names, comments and `--dedupe-enums` work as with TypeScript enums.
+
 ## OpenAPI 3.2 documents get 3.2's additions
 
 openapi-typescript reads an OpenAPI 3.2 document by 3.1's rules and leaves out what 3.2 adds; a QUERY operation is dropped, for example. openapi-typekit reads it by 3.2's rules. OpenAPI 3.0 and 3.1 documents are unchanged. In a document whose `openapi` field is 3.2:
