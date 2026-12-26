@@ -50,6 +50,15 @@ client.use({
 });
 ```
 
+A file upload sends an object as multipart form data. Generate the types with `--binary-as-blob` so file fields are `Blob`:
+
+```ts
+await client.POST("/uploads", {
+  body: { file, description: "Receipt" }, // file: a Blob or File
+  headers: { "Content-Type": "multipart/form-data" },
+});
+```
+
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
 ## Switching from openapi-fetch

@@ -90,8 +90,8 @@ test("a multipart body's Content-Length is its byte length (#2328)", async ({ pa
     const form = new FormData();
     form.append("message", "Form");
     form.append("file", new Blob(["x".repeat(10_000)], { type: "text/plain" }), "notes.txt");
-    // The document types the body as an object; FormData is sent as it is, as multipart.
-    const { data } = await createClient<paths>({ baseUrl: "/api/v1" }).POST("/multi-form", { body: form as never });
+    // FormData is a body for a multipart operation, sent as it is.
+    const { data } = await createClient<paths>({ baseUrl: "/api/v1" }).POST("/multi-form", { body: form });
     return data;
   })) as unknown as Echo;
   expect(data.contentType).toMatch(/^multipart\/form-data; boundary=/);

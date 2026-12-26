@@ -89,3 +89,74 @@ describe("client options", () => {
     ]);
   });
 });
+
+describe("multipart bodies (openapi-typescript #1214)", () => {
+  interface uploadPaths {
+    "/uploads": {
+      post: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never };
+        requestBody: {
+          content: {
+            "multipart/form-data": {
+              file: Blob;
+              name: string;
+              tags?: string[];
+              meta?: { size: number };
+              at?: Date;
+              note?: string | null;
+            };
+          };
+        };
+        responses: { 204: { headers: Record<string, unknown>; content?: never } };
+      };
+    };
+  }
+
+  /** The request an upload sends, and its body read back as form data. */
+  async function upload(init: Parameters<ReturnType<typeof createClient<uploadPaths>>["POST"]>[1]) {
+    let sent: Request | undefined;
+    const client = createClient<uploadPaths>({
+      baseUrl: "https://api.example.com",
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    await client.POST("/uploads", init);
+    if (!sent) throw new Error("no request was sent");
+    return { request: sent, form: await sent.clone().formData() };
+  }
+
+  test("an object under a multipart/form-data Content-Type is sent as FormData", async () => {
+    const { request, form } = await upload({
+      body: {
+        file: new File(["hello"], "hello.txt", { type: "text/plain" }),
+        name: "notes",
+        tags: ["a", "b"],
+        meta: { size: 5 },
+        at: new Date("2026-12-25T00:00:00.000Z"),
+        note: null,
+      },
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    const file = form.get("file");
+    expect(file).toBeInstanceOf(File);
+    expect(await (file as File).text()).toBe("hello");
+    expect((file as File).name).toBe("hello.txt");
+    expect(form.get("name")).toBe("notes");
+    expect(form.getAll("tags")).toEqual(["a", "b"]);
+    expect(form.get("meta")).toBe('{"size":5}');
+    expect(form.get("at")).toBe("2026-12-25T00:00:00.000Z");
+    expect(form.has("note")).toBe(false);
+  });
+
+  test("FormData is a body for a multipart operation, sent with fetch's own boundary", async () => {
+    const data = new FormData();
+    data.append("name", "notes");
+    // A Content-Type set by hand can't know the boundary fetch picks, so it is left to fetch.
+    const { request, form } = await upload({ body: data, headers: { "Content-Type": "multipart/form-data" } });
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(form.get("name")).toBe("notes");
+  });
+});

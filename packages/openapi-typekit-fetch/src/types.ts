@@ -10,6 +10,7 @@ import type {
   IsOperationRequestBodyOptional,
   MediaType,
   OperationRequestBodyContent,
+  OperationRequestBodyMediaContent,
   PathsWithMethod,
   Readable,
   RequiredKeysOf,
@@ -152,8 +153,13 @@ type RequestBodyOption<T> =
   Writable<OperationRequestBodyContent<T>> extends never
     ? { body?: never }
     : IsOperationRequestBodyOptional<T> extends true
-      ? { body?: Writable<OperationRequestBodyContent<T>> }
-      : { body: Writable<OperationRequestBodyContent<T>> };
+      ? { body?: CallBody<T> }
+      : { body: CallBody<T> };
+
+/** A call's body: its operation's request body, or `FormData` when that can be `multipart/form-data`. */
+type CallBody<T> =
+  | Writable<OperationRequestBodyContent<T>>
+  | ("multipart/form-data" extends keyof NonNullable<OperationRequestBodyMediaContent<T>> ? FormData : never);
 
 /** The options of a call. */
 export type FetchOptions<T> = RequestOptions<T> & Omit<RequestInit, "body" | "headers">;

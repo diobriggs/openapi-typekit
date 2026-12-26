@@ -13,9 +13,9 @@ import { build } from "esbuild";
 
 /**
  * How many bytes larger than openapi-fetch the client may be: room for what openapi-fetch lacks (OpenAPI 3.2's methods
- * and query strings, its fixes, and the URL checks that keep names and values from changing a URL's structure).
+ * and query strings, its fixes, the URL checks that keep names and values from changing a URL's structure, and multipart bodies from objects).
  */
-const ALLOWANCE = 350;
+const ALLOWANCE = 550;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 

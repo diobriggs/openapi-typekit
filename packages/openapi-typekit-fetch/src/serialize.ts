@@ -240,19 +240,22 @@ export function defaultPathSerializer(pathname: string, pathParams: Record<strin
 }
 
 /** The media type of a Content-Type value, lowercase and without parameters such as `charset`. */
-function mediaType(contentType: string | null): string | undefined {
+export function mediaType(contentType: string | null): string | undefined {
   return contentType?.split(";")[0]?.trim().toLowerCase();
 }
 
 /**
- * A body as `fetch` sends it: `FormData` as is, URL-encoded for that content type, a string as written for a `text/*`
- * one, and JSON otherwise.
+ * A body as `fetch` sends it: `FormData` as is, form data for a plain object under `multipart/form-data`, URL-encoded
+ * for that content type, a string as written for a `text/*` one, and JSON otherwise.
  */
 export function defaultBodySerializer(body: unknown, headers: Headers): RequestInit["body"] {
   if (body instanceof FormData) {
     return body;
   }
   const type = mediaType(headers.get("Content-Type"));
+  if (type === "multipart/form-data" && isPlainObject(body)) {
+    return formDataOf(body);
+  }
   if (typeof body === "string" && type?.startsWith("text/")) {
     return body;
   }
@@ -261,4 +264,46 @@ export function defaultBodySerializer(body: unknown, headers: Headers): RequestI
     return new URLSearchParams(body as ConstructorParameters<typeof URLSearchParams>[0]).toString();
   }
   return JSON.stringify(body);
+}
+
+/** An object made with `{}` or `Object.create(null)`, not a class instance such as a Blob or a Date. */
+function isPlainObject(value: unknown): value is object {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * An object as multipart form data: a Blob as a file part (a File keeps its name), each item of an array as its own
+ * part, a Date as its ISO string, another object as JSON text, and anything else as text. `null` and `undefined` are
+ * left out, as a form has no value for them.
+ */
+function formDataOf(body: object): FormData {
+  const form = new FormData();
+  const append = (name: string, value: unknown): void => {
+    if (value === undefined || value === null) {
+      return;
+    }
+    if (value instanceof Blob) {
+      form.append(name, value);
+    } else if (value instanceof Date) {
+      form.append(name, value.toISOString());
+    } else if (typeof value === "object") {
+      form.append(name, JSON.stringify(value));
+    } else {
+      form.append(name, text(value));
+    }
+  };
+  for (const [name, value] of Object.entries(body)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        append(name, item);
+      }
+    } else {
+      append(name, value);
+    }
+  }
+  return form;
 }

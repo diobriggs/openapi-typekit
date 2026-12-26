@@ -244,17 +244,19 @@ type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Ite
 export type Readable<T> =
   IsAny<T> extends true
     ? T
-    : T extends $Write<unknown>
-      ? never
-      : T extends $Read<infer U>
-        ? Readable<U>
-        : T extends readonly unknown[]
-          ? number extends T["length"]
-            ? MappedArray<T, Readable<T[number]>>
-            : { [K in keyof T]: Readable<T[K]> }
-          : T extends object
-            ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
-            : T;
+    : T extends Blob
+      ? T
+      : T extends $Write<unknown>
+        ? never
+        : T extends $Read<infer U>
+          ? Readable<U>
+          : T extends readonly unknown[]
+            ? number extends T["length"]
+              ? MappedArray<T, Readable<T[number]>>
+              : { [K in keyof T]: Readable<T[K]> }
+            : T extends object
+              ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
+              : T;
 
 /**
  * An intersection as one object type. TypeScript rejects a value that shares no property with an object type whose
@@ -266,18 +268,20 @@ type Flatten<T> = { [K in keyof T]: T[K] };
 export type Writable<T> =
   IsAny<T> extends true
     ? T
-    : T extends $Read<unknown>
-      ? never
-      : T extends $Write<infer U>
-        ? Writable<U>
-        : T extends readonly unknown[]
-          ? number extends T["length"]
-            ? MappedArray<T, Writable<T[number]>>
-            : { [K in keyof T]: Writable<T[K]> }
-          : T extends object
-            ? Flatten<
-                { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
-                  [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
-                }
-              >
-            : T;
+    : T extends Blob
+      ? T
+      : T extends $Read<unknown>
+        ? never
+        : T extends $Write<infer U>
+          ? Writable<U>
+          : T extends readonly unknown[]
+            ? number extends T["length"]
+              ? MappedArray<T, Writable<T[number]>>
+              : { [K in keyof T]: Writable<T[K]> }
+            : T extends object
+              ? Flatten<
+                  { [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? never : K]: Writable<T[K]> } & {
+                    [K in keyof T as IsMarked<T[K], $Read<unknown>> extends true ? K : never]?: never;
+                  }
+                >
+              : T;

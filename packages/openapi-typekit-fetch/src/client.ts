@@ -4,7 +4,7 @@
 
 import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
-import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
+import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer, mediaType } from "./serialize.ts";
 import type {
   Client,
   ClientBodySerializer,
@@ -167,6 +167,10 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       headers,
       params.header,
     );
+    // fetch gives a FormData body its Content-Type, with the boundary; a multipart one set by hand can't know it.
+    if (serializedBody instanceof FormData && mediaType(finalHeaders.get("Content-Type")) === "multipart/form-data") {
+      finalHeaders.delete("Content-Type");
+    }
 
     // Client-level middleware runs before request-level middleware. Falsy entries are skipped, as `use` skips them.
     const finalMiddlewares = [...globalMiddlewares, ...requestMiddlewares.filter(Boolean)];
