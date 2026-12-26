@@ -94,7 +94,7 @@ describe("response", () => {
       });
 
       test("text/html", async () => {
-        const { data } = await client.GET("/media-text");
+        const { data } = await client.GET("/media-text", { parseAs: "text" });
         assertType<string | undefined>(data);
       });
 
