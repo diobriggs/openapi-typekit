@@ -18,13 +18,20 @@ interface RequestCase {
 /** OpenAPI 3.2 custom methods, one written in lowercase. */
 const CUSTOM_METHODS: readonly string[] = ["LINK", "copy"];
 
+/** Whether a case's body goes through the default serializer: neither the call nor the client passes its own. */
+function defaultSerializer(testCase: RequestCase): boolean {
+  return testCase.init.bodySerializer === undefined && testCase.client.bodySerializer === undefined;
+}
+
 /** Where the requests are meant to differ; see docs/differences.md. */
 export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapshot>[] = [
   {
     issue: "#2555, #2382",
     reason: "A string body under a text/* content type is sent as written; openapi-fetch JSON-encoded it.",
     matches: (testCase) =>
-      typeof testCase.init.body === "string" && contentType(testCase)?.startsWith("text/") === true,
+      defaultSerializer(testCase) &&
+      typeof testCase.init.body === "string" &&
+      contentType(testCase)?.startsWith("text/") === true,
     apply: (upstream, testCase) => ({ ...upstream, body: snapshotBody(String(testCase.init.body)) }),
   },
   {
@@ -40,6 +47,7 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     reason:
       "An object body under a multipart/form-data Content-Type is sent as form data: each array item as its own part, another object as JSON text, and anything else as text. openapi-fetch sent it as JSON.",
     matches: (testCase) =>
+      defaultSerializer(testCase) &&
       typeof testCase.init.body === "object" &&
       testCase.init.body !== null &&
       !(testCase.init.body instanceof FormData) &&
@@ -59,14 +67,15 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     issue: "FormData Content-Type",
     reason:
       "A FormData body goes out with the Content-Type fetch gives it, which carries the boundary; openapi-fetch kept one set by hand, which can't.",
-    matches: (testCase) => testCase.init.body instanceof FormData && contentType(testCase) !== undefined,
+    matches: (testCase) =>
+      defaultSerializer(testCase) && testCase.init.body instanceof FormData && contentType(testCase) !== undefined,
     apply: (upstream, testCase) => sentAsForm(upstream, testCase.init.body as FormData),
   },
   {
     issue: "binary bodies",
     reason:
       "A Blob body is sent as it is, with the Content-Type set by hand or else its own type; openapi-fetch JSON-encoded it as {} under application/json.",
-    matches: (testCase) => testCase.init.body instanceof Blob,
+    matches: (testCase) => defaultSerializer(testCase) && testCase.init.body instanceof Blob,
     apply: async (upstream, testCase) => {
       const blob = testCase.init.body as Blob;
       const sent = await snapshotRequest(new Request(upstream.url, { method: upstream.method, body: blob }));
@@ -115,6 +124,7 @@ export const REQUEST_OUTCOMES: readonly IntendedDifference<RequestCase>[] = [
     reason:
       "A Blob body under a URL-encoded Content-Type is sent as it is; openapi-fetch threw, converting it to URLSearchParams.",
     matches: (testCase) =>
+      defaultSerializer(testCase) &&
       testCase.init.body instanceof Blob &&
       contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded",
     // This package either sent the Blob or, for a GET or HEAD, failed as fetch fails for any body there.
@@ -154,6 +164,12 @@ function contentType(testCase: RequestCase): string | undefined {
       : undefined;
   return fromHeaders(testCase.init.headers) ?? fromHeaders(testCase.client.headers);
 }
+
+/** Serializers a call or client passes of its own; each makes JSON of any body, as such serializers do. */
+const SERIALIZERS: readonly ((body: unknown) => RequestInit["body"])[] = [
+  (body) => JSON.stringify(body instanceof FormData ? Object.fromEntries(body) : body),
+  (body) => new TextEncoder().encode(JSON.stringify(body)),
+];
 
 const PRIMITIVES = ["a", "hello world", "ü", "a/b?c#d", "x&y=z", "50%", "", 0, 42, -1.5, true, false] as const;
 const PATHS = [
@@ -272,6 +288,7 @@ function requestCase(seed: number): RequestCase {
       baseUrl: random.pick(["https://api.example.com", "https://api.example.com/", "https://api.example.com/v1/"]),
       ...(clientQuerySerializer ? { querySerializer: clientQuerySerializer } : {}),
       ...(random.chance(0.5) ? { headers: headers(random, "x-client") } : {}),
+      ...(random.chance(0.15) ? { bodySerializer: random.pick(SERIALIZERS) } : {}),
     },
     init: {
       params: {
@@ -282,6 +299,7 @@ function requestCase(seed: number): RequestCase {
       ...(callQuerySerializer ? { querySerializer: callQuerySerializer } : {}),
       ...(random.chance(0.5) ? { headers: headers(random, "x-call") } : {}),
       ...(random.chance(0.2) ? { baseUrl: "https://other.example.com/" } : {}),
+      ...(random.chance(0.15) ? { bodySerializer: random.pick(SERIALIZERS) } : {}),
       ...body(random),
     },
   };

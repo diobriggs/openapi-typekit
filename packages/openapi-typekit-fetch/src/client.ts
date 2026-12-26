@@ -163,9 +163,11 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     const serializedBody =
       body === undefined ? undefined : bodySerializer(body, mergeHeaders(baseHeaders, headers, params.header));
     const finalHeaders = mergeHeaders(
-      // A body passed as fetch sends it, such as a Blob, gets the Content-Type fetch gives it. Any other is serialized,
-      // as JSON by default, so its Content-Type is JSON unless the call says otherwise, as in openapi-fetch.
-      serializedBody === undefined || isSentAsIs(body) ? {} : { "Content-Type": "application/json" },
+      // A body the default serializer sends as it is, such as a Blob, gets the Content-Type fetch gives it. Any other is
+      // serialized, as JSON by default, so its Content-Type is JSON unless the call says otherwise, as in openapi-fetch.
+      serializedBody === undefined || (bodySerializer === defaultBodySerializer && isSentAsIs(body))
+        ? {}
+        : { "Content-Type": "application/json" },
       baseHeaders,
       headers,
       params.header,

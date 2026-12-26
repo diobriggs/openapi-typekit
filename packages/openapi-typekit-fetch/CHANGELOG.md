@@ -14,7 +14,7 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - An empty or blank JSON body is no data, instead of a parse error.
 - A call to an operation whose success responses aren't JSON, such as a file or text, must say how to read them with `parseAs`, instead of failing at runtime.
 - File uploads: with `Content-Type: multipart/form-data`, an object is sent as `FormData`, a `FormData` body is typed for multipart operations, and a `FormData` body always goes out with fetch's own `Content-Type`, which carries the boundary.
-- A binary body, such as a `Blob`, a `File`, bytes or a stream, is sent as it is with the `Content-Type` fetch gives it, instead of as `"{}"`.
+- The default serializer sends a binary body, such as a `Blob`, a `File`, bytes or a stream, as it is with the `Content-Type` fetch gives it, instead of as `"{}"`.
 - Headers, and a Request or Response from middleware, are recognized from another realm, such as an iframe.
 - An operation whose only response is `default` types `data` from it, instead of `never`.
 - Every 4XX and 5XX response gives a truthy `error`: its body, or `{}` when it has none, so `if (error)` always tells a failure from a success.

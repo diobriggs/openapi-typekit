@@ -254,6 +254,23 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
     expect(form?.get("csrf")).toBe("token");
   });
 
+  test("a client-wide serializer that makes JSON of FormData sends it as JSON, as in openapi-fetch", async () => {
+    let sent: Request | undefined;
+    const client = createClient<uploadPaths>({
+      baseUrl: "https://api.example.com",
+      bodySerializer: (body) => JSON.stringify(body instanceof FormData ? Object.fromEntries(body) : body),
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    const data = new FormData();
+    data.append("name", "notes");
+    await client.POST("/uploads", { body: data });
+    expect(sent?.headers.get("Content-Type")).toBe("application/json");
+    expect(await sent?.text()).toBe('{"name":"notes"}');
+  });
+
   test("helpers built on a call's options compile, as with openapi-fetch", () => {
     const client = createClient<uploadPaths>();
     type Init = FetchOptions<uploadPaths["/uploads"]["post"]>;
@@ -427,13 +444,13 @@ describe("bodies fetch sends as it is", () => {
     expect(request.headers.get("Content-Type")).toBe(type);
   });
 
-  test("a call's serializer still gets a Blob body, as in openapi-fetch", async () => {
+  test("a call's serializer still gets a Blob body, and its output the JSON Content-Type, as in openapi-fetch", async () => {
     const { request, text } = await put({
       body: new Blob(["bytes"]),
       bodySerializer: (blob) => new Blob(["sealed:", blob]),
     });
     expect(text).toBe("sealed:bytes");
-    expect(request.headers.get("Content-Type")).toBeNull();
+    expect(request.headers.get("Content-Type")).toBe("application/json");
   });
 
   test("a Content-Type set by hand stays", async () => {
