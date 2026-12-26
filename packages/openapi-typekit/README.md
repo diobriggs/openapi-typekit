@@ -2,7 +2,7 @@
 
 Generate TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents.
 
-openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. For OpenAPI 3.0 and 3.1 documents it generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It also types what OpenAPI 3.2 adds, which openapi-typescript leaves out. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
+openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. For OpenAPI 3.0 and 3.1 documents it generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header and the openapi-typescript bugs it fixes, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It also types what OpenAPI 3.2 adds, which openapi-typescript leaves out. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
 
 ## Install
 

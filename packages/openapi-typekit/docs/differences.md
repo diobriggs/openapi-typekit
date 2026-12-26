@@ -1,6 +1,6 @@
 # Differences from openapi-typescript
 
-For OpenAPI 3.0 and 3.1 documents, openapi-typekit generates the same types as openapi-typescript 7.13.0, byte for byte, with the same command-line flags and Node API. This page lists every difference. Most teams only notice the first one.
+For OpenAPI 3.0 and 3.1 documents, openapi-typekit generates the same types as openapi-typescript 7.13.0, byte for byte apart from the openapi-typescript bugs it fixes (listed below), with the same command-line flags and Node API. This page lists every difference. Most teams only notice the first one.
 
 ## The header names openapi-typekit
 
@@ -43,6 +43,7 @@ These commands and documents gave wrong results in openapi-typescript. Commands 
 - `--flag=VALUE` takes `true` or `false` in any case, and anything else is an error. In openapi-typescript, `--immutable=1` and `--immutable=TRUE` mean false.
 - `--output` without a path is an error. openapi-typescript writes to standard output.
 - `--array-length` writes the right tuple lengths for ranges such as `minItems: 1, maxItems: 3` (1 to 3, not 0 to 2), writes `never` for any maximum below the minimum, and ignores a `maxItems` that isn't a number.
+- An `allOf` member that adds no type of its own, only `required` (`allOf: [{ $ref: Base }, { required: [name] }]`), makes those properties required: `WithRequired<Base, "name">`. openapi-typescript typed the member by itself, as `unknown`, so the properties stayed optional ([#1474](https://github.com/openapi-ts/openapi-typescript/issues/1474)). An empty object member (`{ type: object }`) adds nothing, where openapi-typescript intersected `Record<string, never>` and made every property `never` ([#1520](https://github.com/openapi-ts/openapi-typescript/issues/1520)); with `--empty-objects-unknown` it already gave a usable type and still does. DigitalOcean's API has both: its DNS record types now carry their required fields.
 - References inside data (examples, extensions, unknown keys) and `externalValue` example files aren't loaded. openapi-typescript loads them, fetching URLs, and stops when one is circular or can't be loaded, though they never reach the types.
 - References in a document read from standard input, or given to the Node API as text, an object or a `Buffer`, resolve against the working directory (or the `cwd` option), not its parent folder.
 
