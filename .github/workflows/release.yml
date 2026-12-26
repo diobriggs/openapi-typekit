@@ -13,8 +13,33 @@ permissions:
   contents: read
 
 jobs:
+  # The client's checks that validate doesn't run, in a job without the publishing token: browsers are downloaded here.
+  # They're the same TypeScript versions and browsers as ci.yml's "Client types" and "Client in browsers" jobs.
+  client-checks:
+    name: Check the client in browsers and on every supported TypeScript
+    if: startsWith(github.ref_name, 'openapi-typekit-fetch@')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # A release build never uses a cache.
+      - run: npm ci
+      - run: npm run build -w openapi-typekit-fetch
+      - run: npm run size -w openapi-typekit-fetch
+      - name: Type-check against the build on each supported TypeScript
+        run: for version in 5.2.2 5.9.3 6.0.3 7.1.2; do npm run types -w openapi-typekit-fetch -- --ts "$version"; done
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run e2e -w openapi-typekit-fetch
+
   stage:
     name: Stage the release on npm
+    needs: client-checks
+    # Runs when client-checks passed, or was skipped because the tag names another package.
+    if: ${{ !cancelled() && needs.client-checks.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

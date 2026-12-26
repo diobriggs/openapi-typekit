@@ -7,7 +7,7 @@ upstream wrote them, apart from:
 
 - **Imports:** `openapi-fetch` and its default `createClient` became the named `createClient` from `openapi-typekit-fetch`, and `openapi-typescript-helpers` became `openapi-typekit-fetch/helpers`.
 - **Generated schemas:** each `schemas/*.d.ts` is generated from the `schemas/*.yaml` beside it by openapi-typekit (`npm run generate:test-schemas`), which writes what openapi-typescript 7.13.0 wrote apart from the header line.
-- **Left out:** the browser tests (`e2e/`, run separately), the benchmarks (`bench/`), and the GitHub and Stripe examples, whose 9.3 MB of generated types came from files outside openapi-fetch's folder.
+- **Left out:** the browser tests (`e2e/`, run separately), the benchmarks (`bench/`), the GitHub and Stripe examples, whose 9.3 MB of generated types came from files outside openapi-fetch's folder, and `common/create-client-e2e.test.js`, an mTLS test needing express, node-forge and undici that never ran here; `../node/request-init-ext.test.ts` checks what it reached, that `requestInitExt` gets to fetch.
 - **`common/request.test.ts`:** a helper's client-wide serializer is typed `ClientBodySerializer`, the type this package gives it (see `docs/differences.md`).
 - **`helpers.ts`:** a `@ts-expect-error` for a missing `lib` setting is gone, since `dom.iterable` is set.
 - **`path-based-client/path-based-client.test.ts`:** a path-based client has only the methods its path defines, so calling `POST` on a path without one fails at `.POST`; the `@ts-expect-error` on that call's `path` parameter is gone.

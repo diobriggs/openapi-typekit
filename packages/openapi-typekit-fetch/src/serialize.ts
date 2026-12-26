@@ -46,8 +46,16 @@ const text = (value: unknown): string => String(value);
 /** A parameter value, percent-encoded. */
 const encode = (value: unknown): string => encodeURIComponent(text(value));
 
-/** `name=value`, or an empty string for `undefined` and `null`. Arrays and objects nested in a value aren't supported. */
-export function serializePrimitiveParam(name: string, value: unknown, options?: { allowReserved?: boolean }): string {
+/**
+ * `name=value`, or an empty string for `undefined` and `null`. The name is percent-encoded, so it can't add parameters
+ * or end the query. Arrays and objects nested in a value aren't supported.
+ */
+function serializePrimitiveParam(name: string, value: unknown, options?: { allowReserved?: boolean }): string {
+  return encodedPair(encodeURIComponent(name), value, options);
+}
+
+/** `name=value` for a name that is already percent-encoded. */
+function encodedPair(encodedName: string, value: unknown, options?: { allowReserved?: boolean }): string {
   if (value === undefined || value === null) {
     return "";
   }
@@ -56,11 +64,11 @@ export function serializePrimitiveParam(name: string, value: unknown, options?: 
       "Deeply-nested arrays/objects aren’t supported. Provide your own `querySerializer()` to handle these.",
     );
   }
-  return `${name}=${options?.allowReserved === true ? text(value) : encode(value)}`;
+  return `${encodedName}=${options?.allowReserved === true ? text(value) : encode(value)}`;
 }
 
 /** An object parameter (one level deep, own enumerable members), in the given style. */
-export function serializeObjectParam(
+function serializeObjectParam(
   name: string,
   value: object,
   options: { style: ObjectStyle; explode: boolean; allowReserved?: boolean },
@@ -70,32 +78,36 @@ export function serializeObjectParam(
 
   if (options.style !== "deepObject" && !options.explode) {
     for (const [key, member] of Object.entries(value)) {
-      values.push(key, options.allowReserved === true ? member : encode(member));
+      values.push(encodeURIComponent(key), options.allowReserved === true ? member : encode(member));
     }
     // Members are always joined by commas when not exploded; the style decides only the prefix.
     const final = values.join(",");
     switch (options.style) {
       case "form":
-        return `${name}=${final}`;
+        return `${encodeURIComponent(name)}=${final}`;
       case "label":
         return `.${final}`;
       case "matrix":
-        return `;${name}=${final}`;
+        return `;${encodeURIComponent(name)}=${final}`;
       case "simple":
         return final;
     }
   }
 
   for (const [key, member] of Object.entries(value)) {
-    const finalName = options.style === "deepObject" ? `${name}[${key}]` : key;
-    values.push(serializePrimitiveParam(finalName, member, options));
+    // deepObject's brackets stay literal, as OpenAPI writes them; the name and key inside are encoded.
+    const encodedName =
+      options.style === "deepObject"
+        ? `${encodeURIComponent(name)}[${encodeURIComponent(key)}]`
+        : encodeURIComponent(key);
+    values.push(encodedPair(encodedName, member, options));
   }
   const final = values.join(joiner);
   return options.style === "label" || options.style === "matrix" ? `${joiner}${final}` : final;
 }
 
 /** An array parameter (one level deep), in the given style. */
-export function serializeArrayParam(
+function serializeArrayParam(
   name: string,
   value: unknown[],
   options: { style: ArrayStyle; explode: boolean; allowReserved?: boolean },
@@ -108,11 +120,11 @@ export function serializeArrayParam(
       case "label":
         return `.${final}`;
       case "matrix":
-        return `;${name}=${final}`;
+        return `;${encodeURIComponent(name)}=${final}`;
       case "form":
       case "spaceDelimited":
       case "pipeDelimited":
-        return `${name}=${final}`;
+        return `${encodeURIComponent(name)}=${final}`;
     }
   }
 
@@ -172,7 +184,29 @@ export function createQuerySerializer(options?: QuerySerializerOptions): (queryP
   };
 }
 
-/** Puts path parameters into the path, by the style each `{name}` template asks for (`{name*}`, `{.name}`, `{;name}`). */
+/** A path parameter's text in the URL, in its template's style. */
+function pathParamText(
+  name: string,
+  value: unknown,
+  options: { style: "simple" | "label" | "matrix"; explode: boolean },
+): string {
+  if (Array.isArray(value)) {
+    return serializeArrayParam(name, value, options);
+  }
+  if (typeof value === "object" && value !== null) {
+    return serializeObjectParam(name, value, options);
+  }
+  if (options.style === "matrix") {
+    return `;${serializePrimitiveParam(name, value)}`;
+  }
+  return options.style === "label" ? `.${encode(value)}` : encode(value);
+}
+
+/**
+ * Puts path parameters into the path, by the style each `{name}` template asks for (`{name*}`, `{.name}`, `{;name}`).
+ * A parameter that would fill a segment with `.` or `..` is an error: URL parsing reads those as steps to another path,
+ * which no encoding prevents.
+ */
 export function defaultPathSerializer(pathname: string, pathParams: Record<string, unknown>): string {
   let nextURL = pathname;
   for (const match of pathname.match(PATH_PARAM_RE) ?? []) {
@@ -194,19 +228,13 @@ export function defaultPathSerializer(pathname: string, pathParams: Record<strin
     if (value === undefined || value === null) {
       continue;
     }
-    if (Array.isArray(value)) {
-      nextURL = nextURL.replace(match, serializeArrayParam(name, value, { style, explode }));
-      continue;
+    const text = pathParamText(name, value, { style, explode });
+    const at = nextURL.indexOf(match);
+    const fillsSegment = (at === 0 || nextURL[at - 1] === "/") && [undefined, "/"].includes(nextURL[at + match.length]);
+    if (fillsSegment && (text === "." || text === "..")) {
+      throw new TypeError(`path parameter ${name} can't be "${text}": URL parsing reads it as a step to another path`);
     }
-    if (typeof value === "object") {
-      nextURL = nextURL.replace(match, serializeObjectParam(name, value, { style, explode }));
-      continue;
-    }
-    if (style === "matrix") {
-      nextURL = nextURL.replace(match, `;${serializePrimitiveParam(name, value)}`);
-      continue;
-    }
-    nextURL = nextURL.replace(match, style === "label" ? `.${encode(value)}` : encode(value));
+    nextURL = nextURL.replace(match, text);
   }
   return nextURL;
 }

@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
-import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 /*
@@ -11,11 +11,13 @@ import { build } from "esbuild";
  *   npm run build && npm run size
  */
 
-/** How many bytes larger than openapi-fetch the client may be: room for the OpenAPI 3.2 support openapi-fetch lacks. */
-const ALLOWANCE = 100;
+/**
+ * How many bytes larger than openapi-fetch the client may be: room for what openapi-fetch lacks (OpenAPI 3.2's methods
+ * and query strings, its fixes, and the URL checks that keep names and values from changing a URL's structure).
+ */
+const ALLOWANCE = 350;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
-const require = createRequire(import.meta.url);
 
 /** The gzipped size, in bytes, of the entry point bundled and minified. */
 async function bundledSize(entryPoint: string): Promise<number> {
@@ -26,7 +28,8 @@ async function bundledSize(entryPoint: string): Promise<number> {
 }
 
 const ours = await bundledSize(path.join(packageRoot, "dist", "esm", "index.js"));
-const upstream = await bundledSize(require.resolve("openapi-fetch"));
+// openapi-fetch's ES module build, the one an app's bundler takes (require.resolve would give its CommonJS build).
+const upstream = await bundledSize(fileURLToPath(import.meta.resolve("openapi-fetch")));
 const limit = upstream + ALLOWANCE;
 console.log(
   `openapi-typekit-fetch: ${String(ours)} bytes; openapi-fetch 0.17.0: ${String(upstream)} bytes; limit ${String(limit)} (minified, gzipped)`,

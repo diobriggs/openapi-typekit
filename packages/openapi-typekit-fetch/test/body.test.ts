@@ -67,3 +67,25 @@ describe("headers given as a list of pairs", () => {
     expect(request.headers.has("0")).toBe(false);
   });
 });
+
+describe("client options", () => {
+  test("a client-wide body can't reach calls: it isn't a client option, and each call sets its own", async () => {
+    const methods: [string, string][] = [];
+    const client = createClient<paths>({
+      baseUrl: "https://api.example.com",
+      // @ts-expect-error -- body isn't a client option
+      body: "client-wide",
+      fetch: async (request) => {
+        methods.push([request.method, await request.text()]);
+        return new Response(null, { status: 204 });
+      },
+    });
+    const request = client.request as (method: string, url: string) => Promise<unknown>;
+    await request("get", "/notes");
+    await request("LINK", "/notes");
+    expect(methods).toEqual([
+      ["GET", ""],
+      ["LINK", ""],
+    ]);
+  });
+});

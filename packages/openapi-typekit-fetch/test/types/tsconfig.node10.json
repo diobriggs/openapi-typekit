@@ -1,4 +1,6 @@
 {
+  // Vitest's own declarations need exports resolution, which node10 lacks, so libraries are skipped here; the
+  // CommonJS declarations this reads are the same text as the ES module ones the other configs check.
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "module": "commonjs", "moduleResolution": "node10" }
+  "compilerOptions": { "module": "commonjs", "moduleResolution": "node10", "skipLibCheck": true }
 }

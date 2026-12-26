@@ -17,12 +17,14 @@ import type {
   SuccessResponse,
   Writable,
 } from "./helpers/index.ts";
+import type { IsAny } from "./is-any.ts";
 
 /** A `fetch` the client can call: the request, and the `requestInitExt` option where the runtime supports it. */
 export type Fetch = (input: Request, requestInitExt?: Record<string, unknown>) => Promise<Response>;
 
 /** Options for each client instance. */
-export interface ClientOptions extends Omit<RequestInit, "headers"> {
+// A call always sets its own method and body, so neither is a client option.
+export interface ClientOptions extends Omit<RequestInit, "headers" | "method" | "body"> {
   /** The root URL of every request. */
   baseUrl?: string;
   /** The `fetch` to call (default: `globalThis.fetch`). */
@@ -93,7 +95,7 @@ interface BodyType<T = unknown> {
 export type ParseAs = keyof BodyType;
 
 /** The type of `data` for the options' `parseAs`. */
-export type ParseAsResponse<T, Options> = Options extends { parseAs: ParseAs } ? BodyType<T>[Options["parseAs"]] : T;
+type ParseAsResponse<T, Options> = Options extends { parseAs: ParseAs } ? BodyType<T>[Options["parseAs"]] : T;
 
 /** The `params` of a call whose operation has no parameters. */
 export interface DefaultParamsOption {
@@ -104,7 +106,7 @@ export interface DefaultParamsOption {
 
 /** The `params` of a call: required when the operation has a required parameter. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reading T["parameters"] under `any` keeps an `any` operation open; `infer` would turn it into `unknown`
-export type ParamsOption<T> = T extends { parameters: any }
+type ParamsOption<T> = T extends { parameters: any }
   ? RequiredKeysOf<T["parameters"]> extends never
     ? { params?: CallParameters<T["parameters"]> }
     : { params: CallParameters<T["parameters"]> }
@@ -135,14 +137,18 @@ export type QuerystringSerializer<T> = (querystring: T) => string;
  * The `querystringSerializer` of a call: optional for a form-encoded `querystring`, which the query serializer writes,
  * and required for any other media type, which only the caller knows how to write.
  */
-type QuerystringSerializerOption<T> = [QuerystringContent<T>] extends [never]
-  ? { querystringSerializer?: never }
-  : keyof QuerystringContent<T> extends FormMediaType
-    ? { querystringSerializer?: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
-    : { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> };
+type QuerystringSerializerOption<T> =
+  IsAny<T> extends true
+    ? // eslint-disable-next-line @typescript-eslint/no-explicit-any -- keeps an `any` operation's options open, as its params and body are
+      { querystringSerializer?: QuerystringSerializer<any> }
+    : [QuerystringContent<T>] extends [never]
+      ? { querystringSerializer?: never }
+      : keyof QuerystringContent<T> extends FormMediaType
+        ? { querystringSerializer?: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
+        : { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> };
 
 /** The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out. */
-export type RequestBodyOption<T> =
+type RequestBodyOption<T> =
   Writable<OperationRequestBodyContent<T>> extends never
     ? { body?: never }
     : IsOperationRequestBodyOptional<T> extends true
@@ -171,7 +177,7 @@ export type FetchResponse<
     };
 
 /** The options of a call that aren't `RequestInit` options. */
-export type RequestOptions<T> = ParamsOption<T> &
+type RequestOptions<T> = ParamsOption<T> &
   RequestBodyOption<T> &
   QuerystringSerializerOption<T> & {
     baseUrl?: string;
@@ -307,7 +313,7 @@ export type ClientMethod<
  * `client.request`: a call with the HTTP method as its first argument, a standard method in lowercase or a custom one
  * (OpenAPI 3.2 `additionalOperations`) as the document writes it.
  */
-export type ClientRequestMethod<
+type ClientRequestMethod<
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an operation is any non-nullish value, which FetchResponse's constraint accepts
   Paths extends Record<string, Record<HttpMethod, {}>>,
   Media extends MediaType,
@@ -322,7 +328,7 @@ export type ClientRequestMethod<
 ) => Promise<FetchResponse<OperationFor<Paths[Path], Method>, { parseAs: Parse }, Media>>;
 
 /** The methods of one path on a path-based client: the standard methods the path defines. */
-export type ClientForPath<
+type ClientForPath<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a path item is read as a map of operations, which unknown can't index
   PathInfo extends Record<string | number, any>,
   Media extends MediaType,

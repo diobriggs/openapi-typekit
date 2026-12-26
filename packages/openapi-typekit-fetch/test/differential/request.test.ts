@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { createBoth, Random, settle, snapshotBody, snapshotRequest, type RequestSnapshot } from "./harness.ts";
-import { withIntendedChanges, type IntendedChange } from "./intended-differences.ts";
+import {
+  intendedDifference,
+  withIntendedChanges,
+  type IntendedChange,
+  type IntendedDifference,
+} from "./intended-differences.ts";
 
 /** A random call: client options and the call's own options. */
 interface RequestCase {
@@ -30,6 +35,45 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     apply: (upstream, testCase) => ({ ...upstream, method: testCase.method }),
   },
 ];
+
+/** Calls this package refuses where openapi-fetch sent them; see docs/differences.md. */
+export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
+  {
+    issue: "path traversal",
+    reason:
+      "A path parameter that fills a segment with . or .. is an error; openapi-fetch sent it, and URL parsing turned it into a step to another path.",
+    matches: (testCase) => {
+      const label = /\{\.id(\*?)\}/.exec(testCase.path);
+      if (!label) return false;
+      const text = labelText(pathParam(testCase, "id"), label[1] === "*");
+      return text === "." || text === "..";
+    },
+    // openapi-fetch either sent the call or failed later for another reason, such as a GET with a body.
+    check: (ours) => {
+      const thrown = (ours as { thrown?: { name?: unknown; message?: unknown } }).thrown;
+      expect(thrown?.name).toBe("TypeError");
+      expect(String(thrown?.message)).toMatch(/^path parameter id can't be/);
+    },
+  },
+];
+
+/** A path parameter of a case. */
+function pathParam(testCase: RequestCase, name: string): unknown {
+  const params = testCase.init.params;
+  const path = typeof params === "object" && params !== null && "path" in params ? params.path : undefined;
+  return typeof path === "object" && path !== null ? (path as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * The text a label template (`{.id}`, `{.id*}`) writes for the values the generator makes: a dot, then the encoded
+ * value, or the encoded items joined by commas (by dots when exploded). Objects always write a key.
+ */
+function labelText(value: unknown, explode: boolean): string | undefined {
+  const encode = (item: unknown): string => encodeURIComponent(String(item));
+  if (Array.isArray(value)) return `.${value.map(encode).join(explode ? "." : ",")}`;
+  if (["string", "number", "boolean"].includes(typeof value)) return `.${encode(value)}`;
+  return undefined;
+}
 
 /** The Content-Type a case's call sets: its own headers win over the client's. */
 function contentType(testCase: RequestCase): string | undefined {
@@ -172,26 +216,24 @@ async function send(client: ReturnType<typeof createBoth>["ours"], testCase: Req
 describe("requests match openapi-fetch 0.17.0", () => {
   test.each(Array.from({ length: 2000 }, (_, i) => i + 1))("seed %i", async (seed) => {
     const testCase = requestCase(seed);
+    // One fetch for both clients: each call records its request under the client that is sending.
     const sent: { ours?: Request; upstream?: Request } = {};
-    const ours = createBoth({
+    let sending: keyof typeof sent = "ours";
+    const { ours, upstream } = createBoth({
       ...testCase.client,
       fetch: (request: Request) => {
-        sent.ours = request;
+        sent[sending] = request;
         return Promise.resolve(Response.json({}));
       },
-    }).ours;
-    const upstream = createBoth({
-      ...testCase.client,
-      fetch: (request: Request) => {
-        sent.upstream = request;
-        return Promise.resolve(Response.json({}));
-      },
-    }).upstream;
-
-    const [ourOutcome, upstreamOutcome] = [
-      await settle(() => send(ours, testCase)),
-      await settle(() => send(upstream, testCase)),
-    ];
+    });
+    const ourOutcome = await settle(() => send(ours, testCase));
+    sending = "upstream";
+    const upstreamOutcome = await settle(() => send(upstream, testCase));
+    const refusal = intendedDifference(REQUEST_REFUSALS, testCase);
+    if (refusal) {
+      refusal.check(ourOutcome, upstreamOutcome);
+      return;
+    }
     expect("thrown" in ourOutcome ? ourOutcome.thrown : undefined).toEqual(
       "thrown" in upstreamOutcome ? upstreamOutcome.thrown : undefined,
     );

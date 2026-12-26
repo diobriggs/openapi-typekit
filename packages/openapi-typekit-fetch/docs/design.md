@@ -1,6 +1,6 @@
 # openapi-typekit-fetch: design
 
-Status: draft for the author's review, 2026-12-25. Nothing here is built yet.
+Status: approved 2026-12-25 and built as openapi-typekit-fetch 1.0.0. Where the build moved on from this design, "After 1.0" below and [the switching guide](differences.md) say how.
 
 ## Intent
 
@@ -28,11 +28,7 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 ## Non-goals (for 1.0)
 
 - Successors to openapi-react-query or swr-openapi. Both peer on openapi-fetch and keep working with it; whether our client fits their types is not promised.
-- Typed streams (server-sent events and JSON Lines read as typed async iterators) and `in: querystring` parameters. These are the planned 1.1 features, and both need the generator to record media-type facts it drops today:
-  - A media type with only `itemSchema` is written as an array of its items, which the client can't tell apart from a JSON array.
-  - A `querystring` parameter is typed from its schema alone, so a form-encoded query string and a JSON one get the same type, and the client can't know how to serialize it.
-
-  Recording those facts changes the generator's 3.2 output, so it gets one design across both packages, released together.
+- Typed streams (server-sent events and JSON Lines read as typed async iterators), the planned 1.1 feature. It needs the generator to record a fact it drops today: a media type with only `itemSchema` is written as an array of its items, which the client can't tell apart from a JSON array. Recording it changes the generator's 3.2 output, so it gets one design across both packages, released together. (`querystring` parameters were here too; they moved into 1.0 once the generator recorded their media type.)
 
 - Generated SDK functions, runtime validation, retries, caching or other transports (axios, XHR). Middleware covers the cross-cutting needs, as it does upstream.
 
@@ -41,7 +37,7 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 - Generated runtime code, or a runtime dependency.
 - Behavior that differs from openapi-fetch 0.17.0 without a listed reason and a test.
 - Compatibility bandages: a type kept loose, an internal kept exported, or a quirk kept only because openapi-fetch had it.
-- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 100 bytes larger than openapi-fetch's (about 3 KB): room for the OpenAPI 3.2 support openapi-fetch lacks. Going past it means raising that allowance in a reviewed change.
+- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 350 bytes larger than openapi-fetch's ES module build (about 2.9 KB): room for what openapi-fetch lacks, such as OpenAPI 3.2's methods and query strings, its fixes, and the URL checks. Going past it means raising that allowance in a reviewed change.
 
 ## Constraints
 
@@ -87,7 +83,7 @@ The move is its own pull request with no behavior change. The generator's packed
 
   The full list is fixed in the plan.
 
-- **`openapi-typekit-fetch/helpers`** exports openapi-typescript-helpers 0.1.0's 31 types, with `HttpMethod` including `"query"` (see "OpenAPI 3.2").
+- **`openapi-typekit-fetch/helpers`** exports openapi-typescript-helpers 0.1.0's types without its deprecated and internal ones, 26 in all, with `HttpMethod` including `"query"` (see "OpenAPI 3.2").
 - **`unknown` replaces `any`** everywhere inference still works. An `any` stays only where TypeScript needs it to infer, with a one-line reason.
 
 ### OpenAPI 3.2
@@ -100,9 +96,9 @@ The move is its own pull request with no behavior change. The generator's packed
 ### Proof
 
 1. **Upstream's test suite runs against the port** with only import paths changed: 145 runtime tests, 71 `@ts-expect-error` type checks and the `strictNullChecks: false` project, all from upstream's release commit 5709d33a (the same commit as openapi-typescript 7.13.0 and the generator's parity corpus). The test schemas are regenerated with openapi-typekit, which writes the same output.
-2. **Differential tests against openapi-fetch 0.17.0**, installed as a pinned reference dev dependency like the generator's `reference/`. Seeded random inputs go through both clients, and the requests they build (method, URL, headers, body bytes) and the results they return (`data`, `error`, `response`) must match. Inputs cover path, query (every style and explode combination), header and cookie parameters; JSON, form, multipart, text, Blob and stream bodies; status codes, empty bodies, content types and every `parseAs` mode; middleware order, request replacement and `onError`.
+2. **Differential tests against openapi-fetch 0.17.0**, installed as a dev dependency at exactly that version. Seeded random inputs go through both clients, and the requests they build (method, URL, headers, body bytes) and the results they return (`data`, `error`, `response`) must match. Inputs cover path, query (every style and explode combination), header and cookie parameters; JSON, form, multipart, text, Blob and stream bodies; status codes, empty bodies, content types and every `parseAs` mode; middleware order, request replacement and `onError`.
 3. **Types on TypeScript 5, 6 and 7.** The type tests run on each in CI. The oldest supported 5.x release is the oldest one the tests pass on, recorded in the README.
-4. **Upstream's browser tests** (Playwright, against a Vite-built app) run in CI.
+4. **Upstream's browser tests** (Playwright, loading the built ES modules through an import map from a local server) run in CI.
 5. **`attw --pack`** on the packed tarball, plus the generator's existing smoke test pattern: install the tarball in a scratch project and call it from ESM and CommonJS.
 
 Each bug fix is a listed difference: the differential tests expect the fixed behavior for that case, with the reason.
@@ -121,7 +117,7 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
   - **Response types:** `data` narrows when error responses have no content (#2350).
   - **Text bodies:** a string body under a `text/*` content type is sent unchanged (#2555, and #2382). Under JSON, a string is still JSON-encoded, because that is correct JSON.
 - **Tested, and fixed only if the client causes them:** `Content-Length: ""` sent (#2363), a wrong multipart `Content-Length` (#2328), and `onError` not running (#2557). All three were reported on specific platforms (React Native, Bun, undici), and nothing in the client sets `Content-Length`.
-- **Kept by design:** `error` is the error response's body, so it's `undefined` when the response has none (#2530, #2291). `data` and `error` are the bodies, and `response.ok` is the status. Inventing a value for `error` would put a shape in the types that no document describes. The README shows `if (!response.ok)` for responses without bodies.
+- **Kept by design:** `error` is the error response's body, so it's `undefined` when the response has none (#2530, #2291). `data` and `error` are the bodies, and `response.ok` is the status. Inventing a value for `error` would put a shape in the types that no document describes. For a response without a body, check `data`, or `response.ok`.
 
 ### Versioning and releases
 
@@ -147,7 +143,7 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
 
 ## Calls made while writing this (for the author to check)
 
-- `querystring` parameters move to 1.1, next to typed streams, because the client can't serialize them correctly until the generator records their media type.
+- `querystring` parameters move to 1.1, next to typed streams, because the client can't serialize them correctly until the generator records their media type. (Later reversed with the author: the generator records it, and they shipped in 1.0.)
 - The helper types live at `openapi-typekit-fetch/helpers`, not in a third package.
 - The client ports to TypeScript rather than staying JavaScript plus a `.d.ts`.
 - After the author's rule (no compatibility bandages): named exports only, internals unexported, `HttpMethod` includes `"query"`, stricter parameter types (#2329, #1525) and `unknown` over `any`.

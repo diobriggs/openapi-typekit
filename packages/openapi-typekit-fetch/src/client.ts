@@ -6,7 +6,6 @@ import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
 import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
 import type {
-  BodySerializer,
   Client,
   ClientBodySerializer,
   ClientOptions,
@@ -32,7 +31,8 @@ export interface CallOptions extends Omit<RequestInit, "body" | "headers"> {
   parseAs?: ParseAs;
   querySerializer?: QuerySerializer<unknown> | QuerySerializerOptions;
   querystringSerializer?: QuerystringSerializer<unknown>;
-  bodySerializer?: ClientBodySerializer | BodySerializer<unknown>;
+  // A call's own serializer is typed for its operation's body; at runtime it is called like a client-wide one.
+  bodySerializer?: ClientBodySerializer;
   pathSerializer?: PathSerializer;
   body?: unknown;
   middleware?: Middleware[];
@@ -124,7 +124,6 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       parseAs = "json",
       querySerializer: requestQuerySerializer,
       querystringSerializer,
-      // A call's own serializer is typed for its operation's body; at runtime it gets that body.
       bodySerializer: requestBodySerializer,
       pathSerializer: requestPathSerializer,
       body,
@@ -148,8 +147,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
     }
 
     const pathSerializer = requestPathSerializer ?? globalPathSerializer ?? defaultPathSerializer;
-    const bodySerializer =
-      (requestBodySerializer as ClientBodySerializer | undefined) ?? globalBodySerializer ?? defaultBodySerializer;
+    const bodySerializer = requestBodySerializer ?? globalBodySerializer ?? defaultBodySerializer;
 
     // The body serializer sees every header the call sets, so it can read the content type. The merged headers are
     // built again below with the default Content-Type first, where any header the call sets overrides it. A `null`
@@ -171,8 +169,8 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       redirect: "follow",
       ...baseOptions,
       ...init,
-      // A Request treats a missing body as no body, as it would `undefined`.
-      ...(serializedBody === undefined ? {} : { body: serializedBody }),
+      // Every call sets its body, null for none, so nothing from the client's options reaches it.
+      body: serializedBody ?? null,
       headers: finalHeaders,
     };
 
