@@ -74,6 +74,10 @@ export default async function openapiTS(
     const settings = config.ignoredLintSettings.join(", ");
     warn?.(`openapi-typekit doesn't lint, so the lint settings in the redocly option (${settings}) have no effect.`);
   }
+  if (config !== undefined && config.ignoredDecorators.length > 0) {
+    const names = config.ignoredDecorators.join(", ");
+    warn?.(`Redocly has no decorators named ${names}, so they have no effect in the redocly option.`);
+  }
   const loader = new DocumentLoader(config?.headers);
   const root = await loadSource(source, loader, inMemoryRef(options.cwd));
   const text = await generateTypes(root, loader, {
@@ -82,6 +86,7 @@ export default async function openapiTS(
     inject: options.inject,
     silent: options.silent ?? false,
     onWarning: warn,
+    decorators: config?.decorators,
   });
   return { text };
 }

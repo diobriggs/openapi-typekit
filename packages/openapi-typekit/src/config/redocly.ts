@@ -2,6 +2,8 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { HeaderRule } from "../document/bundle.ts";
+import type { OpenApiVersion } from "../document/check.ts";
+import type { Decorator } from "../document/decorators.ts";
 import { parseYaml } from "../document/parse.ts";
 import { isPlainObject, isRecord, type JsonObject } from "../generate/context.ts";
 
@@ -9,8 +11,9 @@ import { isPlainObject, isRecord, type JsonObject } from "../generate/context.ts
  * `redocly.yaml`, read for what openapi-typescript 7.13.0 uses it for: the `apis` to generate (`root` and
  * `x-openapi-ts.output`) and the headers sent to URLs (`resolve.http.headers`). openapi-typescript lints with the
  * config's root lint settings, which this tool leaves out with a notice, and bundles with its root decorators,
- * preprocessors and plugins, which change the document and stop the tool instead. It ignores what is set per API,
- * and so does this tool.
+ * preprocessors and plugins. This tool applies the filtering decorators (`filter-in`, `filter-out` and
+ * `remove-x-internal`, see document/decorators.ts); Redocly's other decorators, preprocessors and plugins change the
+ * document and stop the tool instead. It ignores what is set per API, and so does this tool.
  */
 
 /** The names Redocly looks for in a folder, in its order. */
@@ -22,16 +25,27 @@ const CONFIG_KEY = "x-openapi-ts";
 /** Redocly's built-in rulesets, which only lint. */
 const BUILT_IN_RULESETS = new Set(["minimal", "recommended", "recommended-strict", "all", "spec", "redocly-registry"]);
 
-/** Root settings that change the document of an OpenAPI 3.0 or 3.1 API while Redocly bundles it. */
-const BUNDLING_SETTINGS = [
-  "plugins",
-  "preprocessors",
-  "oas3_0Preprocessors",
-  "oas3_1Preprocessors",
-  "decorators",
-  "oas3_0Decorators",
-  "oas3_1Decorators",
-] as const;
+/** Root settings that change the document of an OpenAPI 3.0 or 3.1 API while Redocly bundles it, and aren't supported. */
+const BUNDLING_SETTINGS = ["plugins", "preprocessors", "oas3_0Preprocessors", "oas3_1Preprocessors"] as const;
+
+/** The decorators this tool applies, in the order Redocly applies them, whatever order a config lists them in. */
+const SUPPORTED_DECORATORS = ["remove-x-internal", "filter-in", "filter-out"] as const;
+
+type SupportedDecorator = (typeof SUPPORTED_DECORATORS)[number];
+
+function isSupported(name: string): name is SupportedDecorator {
+  return (SUPPORTED_DECORATORS as readonly string[]).includes(name);
+}
+
+/** Redocly's other decorators for OpenAPI 3, which rewrite the document in ways this tool doesn't. */
+const UNSUPPORTED_DECORATORS: ReadonlySet<string> = new Set([
+  "registry-dependencies",
+  "operation-description-override",
+  "tag-description-override",
+  "info-description-override",
+  "info-override",
+  "media-type-examples-override",
+]);
 
 /** Root settings that only configure linting. */
 const LINT_SETTINGS = [
@@ -64,6 +78,10 @@ export interface ConfigSettings {
   readonly headers: readonly HeaderRule[];
   /** The lint settings set at the root, which this tool ignores. */
   readonly ignoredLintSettings: readonly string[];
+  /** The decorators to apply to each OpenAPI version's documents, in order. */
+  readonly decorators: Readonly<Record<OpenApiVersion, readonly Decorator[]>>;
+  /** Decorator names Redocly doesn't have, which it ignores, and so does this tool. */
+  readonly ignoredDecorators: readonly string[];
 }
 
 export interface RedoclyConfig extends ConfigSettings {
@@ -104,7 +122,69 @@ function stringField(value: JsonObject, field: string): string | undefined {
   return typeof text === "string" ? text : undefined;
 }
 
-/** Whether a setting turns something on: a plugin listed, or a decorator or preprocessor not set to `off`. */
+/** A decorators setting: a map of decorator names to their settings. */
+function decoratorSettings(value: unknown, key: string, source: string): JsonObject {
+  if (value === undefined || value === null) return {};
+  if (!isPlainObject(value))
+    throw new ConfigError(`\`${key}\` in ${source} must map decorator names to their settings.`);
+  return value;
+}
+
+/** Whether a decorator setting turns it on, as Redocly reads it: set, and neither `off` nor with `severity: off`. */
+function isOn(setting: unknown): boolean {
+  if (!setting) return false;
+  if (typeof setting === "string") return setting !== "off";
+  return !isPlainObject(setting) || setting.severity !== "off";
+}
+
+/** One supported decorator's settings, checked as Redocly reads them. */
+function readDecorator(name: SupportedDecorator, setting: unknown, source: string): Decorator {
+  const options = isPlainObject(setting) ? setting : {};
+  if (name === "remove-x-internal") {
+    const flag = options.internalFlagProperty;
+    return { name, property: typeof flag === "string" ? flag : "x-internal" };
+  }
+  if (typeof options.property !== "string" || !("value" in options)) {
+    throw new ConfigError(`The ${name} decorator in ${source} needs a \`property\` and a \`value\`.`);
+  }
+  const strategy = options.matchStrategy ?? "any";
+  if (strategy !== "any" && strategy !== "all") {
+    throw new ConfigError(`The ${name} decorator's \`matchStrategy\` in ${source} must be \`any\` or \`all\`.`);
+  }
+  return { name, property: options.property, value: options.value, matchStrategy: strategy };
+}
+
+/**
+ * The decorators to apply to each version's documents: the root `decorators`, with `oas3_0Decorators` or
+ * `oas3_1Decorators` over them, as Redocly merges them. A 3.2 document gets 3.1's, as openapi-typescript reads it.
+ * Like Redocly, it ignores the names it doesn't know and applies the decorators in its own order.
+ */
+function readDecorators(config: JsonObject, source: string): Pick<ConfigSettings, "decorators" | "ignoredDecorators"> {
+  const common = decoratorSettings(config.decorators, "decorators", source);
+  const ignored = new Set<string>();
+  const forVersion = (key: string): Decorator[] => {
+    const settings = { ...common, ...decoratorSettings(config[key], key, source) };
+    for (const [name, setting] of Object.entries(settings)) {
+      if (!isOn(setting) || isSupported(name)) continue;
+      if (UNSUPPORTED_DECORATORS.has(name)) {
+        throw new ConfigError(
+          `${source} turns on the ${name} decorator, which changes the document before types are generated. Only filter-in, filter-out and remove-x-internal are supported.`,
+        );
+      }
+      ignored.add(name);
+    }
+    return SUPPORTED_DECORATORS.filter((name) => isOn(settings[name])).map((name) =>
+      readDecorator(name, settings[name], source),
+    );
+  };
+  const openApi31 = forVersion("oas3_1Decorators");
+  return {
+    decorators: { "3.0": forVersion("oas3_0Decorators"), "3.1": openApi31, "3.2": openApi31 },
+    ignoredDecorators: [...ignored],
+  };
+}
+
+/** Whether a setting turns something on: a plugin listed, or a preprocessor not set to `off`. */
 function turnsOn(setting: unknown): boolean {
   if (Array.isArray(setting)) return setting.length > 0;
   if (isPlainObject(setting)) return Object.values(setting).some((value) => value !== "off");
@@ -173,6 +253,7 @@ export function checkConfig(value: unknown, source: string): ConfigSettings {
   return {
     headers: readHeaders(config.resolve, source),
     ignoredLintSettings: LINT_SETTINGS.filter((setting) => config[setting] !== undefined),
+    ...readDecorators(config, source),
   };
 }
 

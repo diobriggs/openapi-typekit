@@ -165,7 +165,7 @@ async function generateApis(
         const warnings: string[] = [];
         const root = await loadFromLocation(new URL(api.root, base), loader);
         const onWarning = (warning: string) => warnings.push(warning);
-        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning })}`;
+        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning, decorators: config.decorators })}`;
         return { api, types, warnings };
       } catch (error) {
         return { api, error };
@@ -231,6 +231,10 @@ async function main(argv: readonly string[]): Promise<number> {
       `openapi-typekit doesn't lint, so the lint settings in ${path.basename(config.file)} (${settings}) have no effect.`,
     );
   }
+  if (config !== undefined && config.ignoredDecorators.length > 0) {
+    const names = config.ignoredDecorators.join(", ");
+    warn(`Redocly has no decorators named ${names}, so they have no effect in ${path.basename(config.file)}.`);
+  }
   const [input] = parsed.positionals;
   if (config !== undefined && config.apis.length > 0) {
     if (input !== undefined)
@@ -247,7 +251,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const loader = new DocumentLoader(config?.headers);
   const root = input === undefined ? await loadFromStdin(loader) : await loadFromLocation(new URL(input, cwd), loader);
   // Like openapi-typescript, it prints warnings only when the types go to a file.
-  const result = `${HEADER}${await generateTypes(root, loader, { options, onWarning: output ? warn : undefined })}`;
+  const result = `${HEADER}${await generateTypes(root, loader, {
+    options,
+    onWarning: output ? warn : undefined,
+    decorators: config?.decorators,
+  })}`;
   if (!output) {
     process.stdout.write(result);
     return 0;

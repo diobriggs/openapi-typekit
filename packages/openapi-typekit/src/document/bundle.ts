@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { DocumentError, isPlainObject, isRecord, type JsonObject } from "../generate/context.ts";
 import { openApiVersion, type OpenApiVersion } from "./check.ts";
+import { type Decorator, DecoratorRun } from "./decorators.ts";
 import { TYPE_TREES } from "./oas-types.generated.ts";
 import type { TypeSpec } from "./oas-types.ts";
 import { parseYaml } from "./parse.ts";
@@ -392,18 +393,23 @@ class Bundler {
   readonly #root: LoadedDocument;
   readonly #tree: Tree;
   readonly #map: RefMap;
+  readonly #decorators: DecoratorRun | undefined;
   readonly #seen = new Map<string, Set<unknown>>();
+  /** Lists a decorator took an emptied node out of, leaving a hole so the walk's positions stay as Redocly's. */
+  readonly #holed = new Set<unknown[]>();
   #components: JsonObject = {};
 
-  constructor(root: LoadedDocument, tree: Tree, map: RefMap) {
+  constructor(root: LoadedDocument, tree: Tree, map: RefMap, decorators: DecoratorRun | undefined) {
     this.#root = root;
     this.#tree = tree;
     this.#map = map;
+    this.#decorators = decorators;
   }
 
   /** Bundles the root document and returns the warnings openapi-typescript prints while bundling. */
   run(): readonly string[] {
     this.#walk(this.#root.parsed, "Root", { document: this.#root, pointer: "#/" }, undefined, "");
+    for (const list of this.#holed) closeHoles(list);
     return this.#warnings;
   }
 
@@ -434,6 +440,9 @@ class Bundler {
           // Redocly replaces a missing or falsy `components` (an empty YAML key is null), and fails on other values.
           if (!isRecord(resolved.node.components)) resolved.node.components = {};
           this.#components = resolved.node.components as JsonObject;
+        }
+        if (this.#decorators !== undefined && isRecord(resolved.node)) {
+          this.#decorate(this.#decorators, resolved.node, typeName, resolved.location, parent, key);
         }
         this.#walkChildren(node, resolved.node, typeName, location, resolved.location);
         if (typeName === "DiscriminatorMapping" && isRecord(resolved.node)) {
@@ -485,6 +494,41 @@ class Bundler {
       if (type === SCALAR && !isRefObject(value)) continue;
       this.#walk(value, type.name, child(valueLocation, name), resolvedNode, name);
     }
+  }
+
+  /**
+   * Redocly's decorators on entering a node, after the bundle visitor and before its children are walked. A node they
+   * leave empty is removed from its parent; in a list, its place stays empty until the walk is done.
+   */
+  #decorate(
+    decorators: DecoratorRun,
+    node: JsonObject,
+    typeName: string,
+    location: Location,
+    parent: JsonObject | undefined,
+    key: string | number,
+  ): void {
+    const spec = this.#tree[typeName];
+    if (spec === undefined) return;
+    if (typeName === "DiscriminatorMapping") decorators.enterMapping(node);
+    const empty = decorators.enter({
+      node,
+      holder: parent,
+      isObject: (childKey) => this.#isObject(spec, node, childKey),
+      resolve: (child) => this.#resolve(child, location).node,
+    });
+    if (!empty || parent === undefined) return;
+    Reflect.deleteProperty(parent, key);
+    if (Array.isArray(parent)) this.#holed.add(parent);
+  }
+
+  /** Whether the walk types a node's child as an OpenAPI object, rather than a map of them or data. */
+  #isObject(spec: TypeSpec, node: JsonObject, key: string | number): boolean {
+    const type = Array.isArray(node)
+      ? fieldType(spec.items, undefined, "", this.#tree)
+      : propertyType(spec, String(key), node[key], this.#tree);
+    if (type === undefined || type === SCALAR || type === SPEC_EXTENSION) return false;
+    return this.#tree[type.name]?.additional === undefined;
   }
 
   /** Redocly's bundle visitor on leaving a reference, which it calls on every visit. */
@@ -593,6 +637,13 @@ interface Resolved {
   readonly error?: Error | undefined;
 }
 
+/** Closes the holes a decorator left in a list. */
+function closeHoles(list: unknown[]): void {
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (!Object.hasOwn(list, index)) list.splice(index, 1);
+  }
+}
+
 /** Redocly's `replaceRef`: the target's content in place of the reference, the reference's own keys winning. */
 function replaceRef(ref: JsonObject, target: unknown, parent: JsonObject | undefined, key: string | number): void {
   if (!isPlainObject(target)) {
@@ -615,12 +666,17 @@ function treeFor(document: JsonObject): Tree {
 }
 
 /**
- * Bundles the document in place, loading what its references point to, and returns the warnings openapi-typescript
- * prints while bundling (a component renamed because another one has its name).
+ * Bundles the document in place, loading what its references point to and applying the decorators as it goes, and
+ * returns the warnings openapi-typescript prints while bundling (a component renamed because another one has its name).
  */
-export async function bundleDocument(root: LoadedDocument, loader: DocumentLoader): Promise<readonly string[]> {
+export async function bundleDocument(
+  root: LoadedDocument,
+  loader: DocumentLoader,
+  decorators: readonly Decorator[] = [],
+): Promise<readonly string[]> {
   if (!isPlainObject(root.parsed)) throw new DocumentError("The document must be an object.");
   const tree = treeFor(root.parsed);
   const map = await new Resolver(loader, tree).resolve(root);
-  return new Bundler(root, tree, map).run();
+  const run = decorators.length > 0 ? new DecoratorRun(decorators) : undefined;
+  return new Bundler(root, tree, map, run).run();
 }

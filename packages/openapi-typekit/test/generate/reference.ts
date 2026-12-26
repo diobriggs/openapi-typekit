@@ -104,3 +104,18 @@ export async function generateFileWithReference(
     warningOutput.mockRestore();
   }
 }
+
+interface RedoclyModule {
+  readonly createConfig: (raw: Readonly<Record<string, unknown>>) => Promise<unknown>;
+}
+
+const redoclyEntry = path.resolve(
+  import.meta.dirname,
+  "../../reference/node_modules/@redocly/openapi-core/lib/index.js",
+);
+const redocly = (await import(pathToFileURL(redoclyEntry).href)) as RedoclyModule;
+
+/** A Redocly config, built by the reference's Redocly from a redocly.yaml's settings, for its `redocly` option. */
+export function referenceRedoclyConfig(raw: Readonly<Record<string, unknown>>): Promise<unknown> {
+  return redocly.createConfig(raw);
+}
