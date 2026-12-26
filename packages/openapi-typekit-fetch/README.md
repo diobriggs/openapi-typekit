@@ -50,6 +50,17 @@ client.use({
 });
 ```
 
+When the document requires a parameter that the client supplies on its own, such as the `Authorization` header above or one set by the `headers` option, `WithSuppliedParams` makes it optional in every call. A call can still pass it:
+
+```ts
+import { createClient, type WithSuppliedParams } from "openapi-typekit-fetch";
+
+const client = createClient<WithSuppliedParams<paths, { header: "authorization" }>>(options);
+await client.GET("/me"); // no `params.header.authorization` needed
+```
+
+It also takes `query` names, for a parameter such as an API key that middleware adds, and `cookie` names, for cookies the browser sends (the client never sends `params.cookie` itself). Path parameters build the URL, so every call passes them.
+
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
 ## Switching from openapi-fetch

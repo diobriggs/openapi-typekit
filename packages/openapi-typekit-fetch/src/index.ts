@@ -22,4 +22,5 @@ export type {
   QuerySerializer,
   QuerySerializerOptions,
   QuerystringSerializer,
+  WithSuppliedParams,
 } from "./types.ts";

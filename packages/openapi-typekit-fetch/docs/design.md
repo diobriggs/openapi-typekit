@@ -79,6 +79,7 @@ The move is its own pull request with no behavior change. The generator's packed
   - serializers (`QuerySerializer`, `QuerySerializerOptions`, `BodySerializer`, `PathSerializer`);
   - middleware (`Middleware`, `MiddlewareCallbackParams`);
   - responses (`FetchResponse`);
+  - parameters a client supplies on its own, through middleware or its `headers` option (`WithSuppliedParams`, openapi-typescript #2073);
   - and what openapi-react-query imports (`ClientMethod`, `DefaultParamsOption`, `MaybeOptionalInit`).
 
   The full list is fixed in the plan.
