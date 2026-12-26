@@ -272,11 +272,25 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
     class TaglessBlob extends Blob {
       readonly [Symbol.toStringTag] = "Object";
     }
+    // What the client hands fetch is checked: Node 22's fetch itself reads FormData by its tag, as React Native's
+    // fetch doesn't.
+    let given: RequestInit | undefined;
+    class GivenRequest extends Request {
+      constructor(input: RequestInfo | URL, init?: RequestInit) {
+        super(input, init);
+        given = init;
+      }
+    }
     const data = new TaglessFormData();
     data.append("name", "notes");
-    const sentData = await upload({ body: data, headers: { "Content-Type": "multipart/form-data" } });
-    expect(sentData.request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
-    expect(sentData.form.get("name")).toBe("notes");
+    const client = createClient<uploadPaths>({
+      baseUrl: "https://api.example.com",
+      Request: GivenRequest,
+      fetch: () => Promise.resolve(new Response(null, { status: 204 })),
+    });
+    await client.POST("/uploads", { body: data, headers: { "Content-Type": "multipart/form-data" } });
+    expect(given?.body).toBe(data);
+    expect(new Headers(given?.headers).has("Content-Type")).toBe(false);
     const sentFile = await upload({
       body: { file: new TaglessBlob(["x"]), name: "notes" },
       headers: { "Content-Type": "multipart/form-data" },
