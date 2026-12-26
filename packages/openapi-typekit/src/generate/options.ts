@@ -40,6 +40,11 @@ export interface GenerateOptions {
   readonly generatePathParams: boolean;
   /** Wrap read-only and write-only properties in `$Read` and `$Write` markers. */
   readonly readWriteMarkers: boolean;
+  /**
+   * Type binary strings as `Blob`: `format: binary`, and from OpenAPI 3.1 a string with `contentMediaType` and no
+   * `contentEncoding`. Not in openapi-typescript, which types every string as `string`.
+   */
+  readonly binaryAsBlob: boolean;
 }
 
 export const DEFAULT_OPTIONS: GenerateOptions = {
@@ -63,6 +68,7 @@ export const DEFAULT_OPTIONS: GenerateOptions = {
   makePathsEnum: false,
   generatePathParams: false,
   readWriteMarkers: false,
+  binaryAsBlob: false,
 };
 
 export const OPTION_NAMES = Object.keys(DEFAULT_OPTIONS) as readonly (keyof GenerateOptions)[];

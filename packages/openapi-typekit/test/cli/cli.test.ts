@@ -116,6 +116,22 @@ describe("the command line", () => {
     },
   );
 
+  test("--binary-as-blob types binary strings as Blob", async () => {
+    await writeFile(
+      path.join(workDir, "upload.yaml"),
+      `openapi: 3.1.0
+info: { title: Test, version: "1" }
+paths: {}
+components:
+  schemas:
+    Upload: { type: object, properties: { file: { type: string, format: binary } } }
+`,
+    );
+    const outcome = await cli(CANDIDATE, ["upload.yaml", "--binary-as-blob"], workDir);
+    expect(outcome.code).toBe(0);
+    expect(outcome.stdout).toContain("file?: Blob;");
+  });
+
   test("prints help and the version", async () => {
     expect((await cli(CANDIDATE, ["--help"], workDir)).stdout).toContain("$ openapi-typekit [input] [options]");
     expect((await cli(CANDIDATE, ["--version"], workDir)).stdout).toMatch(/^v\d+\.\d+\.\d+/);

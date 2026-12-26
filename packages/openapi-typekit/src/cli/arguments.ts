@@ -38,6 +38,7 @@ export const BOOLEAN_FLAGS = [
   "makePathsEnum",
   "generatePathParams",
   "readWriteMarkers",
+  "binaryAsBlob",
 ] as const;
 
 export type BooleanFlag = (typeof BOOLEAN_FLAGS)[number];
