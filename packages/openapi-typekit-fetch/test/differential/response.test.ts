@@ -36,6 +36,25 @@ export const RESPONSE_DIFFERENCES: readonly IntendedDifference<ResponseCase>[] =
       }
     },
   },
+  {
+    issue: "#2530, #2291, #2350",
+    reason:
+      "An error response without a body gives {} as the error, so every 4XX and 5XX response gives a truthy one; " +
+      "openapi-fetch gave undefined, or the blank text.",
+    matches: (testCase) =>
+      testCase.status >= 400 &&
+      (testCase.method === "HEAD" ||
+        (testCase.headers["Content-Length"] === "0" &&
+          testCase.headers["Transfer-Encoding"]?.includes("chunked") !== true) ||
+        testCase.body === null ||
+        (typeof testCase.body === "string" && testCase.body.trim() === "")),
+    check: (ours, upstream) => {
+      const outcome = (value: unknown) => (value as { result?: { status?: number; error?: unknown } }).result;
+      expect(outcome(ours)).toEqual({ status: outcome(upstream)?.status, error: {} });
+      const theirs = outcome(upstream)?.error;
+      expect(theirs === undefined || (typeof theirs === "string" && theirs.trim() === "")).toBe(true);
+    },
+  },
 ];
 
 const BODIES = [

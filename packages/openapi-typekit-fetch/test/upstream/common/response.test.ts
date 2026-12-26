@@ -74,7 +74,7 @@ describe("response", () => {
       } else {
         expectTypeOf(result.data).toBeUndefined();
         expectTypeOf(result.error).extract<{ code: number }>().toEqualTypeOf<{ code: number; message: string }>();
-        expectTypeOf(result.error).exclude<{ code: number }>().toEqualTypeOf(undefined);
+        expectTypeOf(result.error).exclude<{ code: number }>().toEqualTypeOf<Record<string, undefined>>();
       }
     });
 

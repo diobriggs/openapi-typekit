@@ -98,11 +98,10 @@ describe("unknown keys are type errors at every level (#2329, #1525, #1769)", ()
 });
 
 describe("data when error responses have no body (#2350)", () => {
-  test("error is undefined for them, so data narrows on data itself", async () => {
+  test("error is {} for them, typed as an object whose properties are undefined, so data narrows on error", async () => {
     const { data, error } = await client.GET("/pets/{id}", { params: { path: { id: 1 } } });
-    // The 500 has no body, so the runtime gives `error` as undefined for it: `error` can't tell success from failure.
-    expectTypeOf(error).toEqualTypeOf<undefined>();
-    expectTypeOf(data).toEqualTypeOf<{ name: string } | undefined>();
-    if (data) expectTypeOf(data).toEqualTypeOf<{ name: string }>();
+    expectTypeOf(error).toEqualTypeOf<Record<string, undefined> | undefined>();
+    if (error) return;
+    expectTypeOf(data).toEqualTypeOf<{ name: string }>();
   });
 });

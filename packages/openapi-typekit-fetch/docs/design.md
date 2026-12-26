@@ -117,7 +117,7 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
   - **Response types:** `data` narrows when error responses have no content (#2350).
   - **Text bodies:** a string body under a `text/*` content type is sent unchanged (#2555, and #2382). Under JSON, a string is still JSON-encoded, because that is correct JSON.
 - **Tested, and fixed only if the client causes them:** `Content-Length: ""` sent (#2363), a wrong multipart `Content-Length` (#2328), and `onError` not running (#2557). All three were reported on specific platforms (React Native, Bun, undici), and nothing in the client sets `Content-Length`.
-- **Kept by design:** `error` is the error response's body, so it's `undefined` when the response has none (#2530, #2291). `data` and `error` are the bodies, and `response.ok` is the status. Inventing a value for `error` would put a shape in the types that no document describes. For a response without a body, check `data`, or `response.ok`.
+- **Changed with the author after the first build:** `error` was to stay the error response's body, `undefined` when it has none (#2530, #2291). openapi-fetch's own README promises an `error` for every 4XX and 5XX response, so 1.0 gives `{}` for one without a body, typed `Record<string, undefined>`; see the switching guide.
 
 ### Versioning and releases
 
@@ -148,7 +148,7 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
 - The client ports to TypeScript rather than staying JavaScript plus a `.d.ts`.
 - After the author's rule (no compatibility bandages): named exports only, internals unexported, `HttpMethod` includes `"query"`, stricter parameter types (#2329, #1525) and `unknown` over `any`.
 - **ESM and CommonJS both ship anyway.** This is reach, not a bandage: Jest, at 58.7 million downloads a week, only loads ESM-only packages from CommonJS tests since 30.4 and only on Node 24.9 and later (its changelog, checked 2026-12-25).
-- **`error` stays the error body** (#2530, #2291), for the reason under "Bugs".
+- **`error` stays the error body** (#2530, #2291), for the reason under "Bugs". (Reversed later with the author: 1.0 gives `{}` for an error response without a body.)
 - **The build is `tsc` run twice** (ESM, and CommonJS with `module: commonjs` and `moduleResolution: bundler`), with no bundler in the release path. It was checked on TypeScript 6.0.3: both formats load, and `attw` reports no problems once a `typesVersions` entry covers `/helpers` for `node10` resolution.
 
 ## Left to the plan
@@ -160,4 +160,3 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
 ## After 1.0
 
 - **1.1: typed streams,** with one design across both packages. The generator records how a stream frames its items, and the client reads streams as typed async iterators. (`querystring` parameters moved into 1.0: the generator keys them by media type, and the client writes a form-encoded one itself and any other through a `querystringSerializer`.)
-- **`error` stays the error response's body** ([#2530](https://github.com/openapi-ts/openapi-typescript/issues/2530), [#2291](https://github.com/openapi-ts/openapi-typescript/issues/2291)), so it is `undefined` when that body is empty. Giving it an invented value would put a shape in the types that no document describes; check `data`, or `response.ok`.

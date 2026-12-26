@@ -172,9 +172,21 @@ export type FetchResponse<
     }
   | {
       data?: never;
-      error: Readable<ErrorResponse<ResponseObjectMap<T>, Media>>;
+      error: CallError<ResponseObjectMap<T>, Media>;
       response: Response;
     };
+
+/**
+ * A call's `error`: the error response's body, or `{}` for an error status the document gives no body, typed as an
+ * object whose properties read as `undefined`. Every 4XX and 5XX response gives a truthy `error`.
+ */
+type CallError<
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
+  Responses extends Record<string | number, any>,
+  Media extends MediaType,
+> =
+  | Readable<Exclude<ErrorResponse<Responses, Media>, undefined>>
+  | (undefined extends ErrorResponse<Responses, Media> ? Record<string, undefined> : never);
 
 /** The options of a call that aren't `RequestInit` options. */
 type RequestOptions<T> = ParamsOption<T> &
