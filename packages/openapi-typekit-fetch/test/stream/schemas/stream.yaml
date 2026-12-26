@@ -101,6 +101,18 @@ paths:
                     enum: [chunk]
                   data:
                     type: string
+  /chat/or-nothing:
+    get:
+      operationId: chatOrNothing
+      responses:
+        "200":
+          description: The answer, one JSON object per line.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+        "204":
+          description: Nothing to answer.
   /download:
     get:
       operationId: download

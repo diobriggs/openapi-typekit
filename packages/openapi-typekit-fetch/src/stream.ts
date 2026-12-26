@@ -11,11 +11,8 @@ export type { ServerSentEvent, StreamOf } from "./types.ts";
 /** A body the helpers read: a response's body, carrying its items' types when the document describes them. */
 type Body<Line, Event extends ServerSentEvent> = ReadableStream<Uint8Array> & StreamOf<Line, Event>;
 
-/** JSON Lines end lines at LF; a CR before it is whitespace, which JSON allows. */
-const LF = /\n/;
-
-/** Server-sent events end lines at CRLF, LF or CR. */
-const ANY_LINE_BREAK = /\r\n|\r|\n/;
+/** Where lines end: JSON Lines at LF, a CR before it being whitespace, which JSON allows; server-sent events at CRLF, LF or CR. */
+type LineEnds = "lf" | "any";
 
 /**
  * A server-sent event field: its name up to the first colon, and its value after the colon and one space. A line
@@ -27,24 +24,28 @@ const FIELD = /^([^:]*):? ?(.*)$/s;
  * The lines of a body of UTF-8 text. A loop that stops early cancels the body, which ends the request; either way the
  * body is released when the loop ends.
  */
-async function* textLines(body: ReadableStream<Uint8Array>, lineBreak: RegExp): AsyncGenerator<string, void> {
+async function* textLines(body: ReadableStream<Uint8Array>, ends: LineEnds): AsyncGenerator<string, void> {
+  const lineBreak = ends === "lf" ? /\n/ : /\r\n|\r|\n/;
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let pending = "";
-  // Whether `pending` ends with a CR, which may be the first half of a CRLF.
-  let held = false;
+  // Whether the text so far ends with a CR that ended a line, so that an LF starting the next chunk ends none: the two
+  // are one CRLF. A line a CR ends is given at once, as browsers give it, not when the next chunk arrives.
+  let afterCR = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      const text = decoder.decode(value, { stream: !done });
+      let text = decoder.decode(value, { stream: !done });
+      if (afterCR && text) {
+        if (text.startsWith("\n")) text = text.slice(1);
+        afterCR = false;
+      }
+      if (text) afterCR = ends === "any" && text.endsWith("\r");
       pending += text;
-      // Only new text, or a held CR, can end a line, so a long line is read once rather than at every chunk: reading
-      // the end of `pending` itself would make the engine join its appended parts each time.
-      if (done || held || lineBreak.test(text)) {
-        // The CR waits for the next chunk, when there is one.
-        held = !done && pending.endsWith("\r");
-        const lines = (held ? pending.slice(0, -1) : pending).split(lineBreak);
-        pending = (lines.pop() ?? "") + (held ? "\r" : "");
+      // Only new text can end a line, so a long line is read once rather than at every chunk.
+      if (done || lineBreak.test(text)) {
+        const lines = pending.split(lineBreak);
+        pending = lines.pop() ?? "";
         yield* lines;
       }
       if (done) {
@@ -64,7 +65,7 @@ async function* textLines(body: ReadableStream<Uint8Array>, lineBreak: RegExp): 
 
 /** The items of a JSON Lines body, one JSON value per line; blank lines are skipped. */
 export async function* jsonLines<Line = unknown>(body: Body<Line, ServerSentEvent>): AsyncGenerator<Line, void> {
-  for await (const line of textLines(body, LF)) {
+  for await (const line of textLines(body, "lf")) {
     if (line.trim()) yield JSON.parse(line) as Line;
   }
 }
@@ -82,7 +83,7 @@ export async function* serverSentEvents<Event extends ServerSentEvent = ServerSe
   let type = "";
   let id = "";
   let retry: number | undefined;
-  for await (const line of textLines(body, ANY_LINE_BREAK)) {
+  for await (const line of textLines(body, "any")) {
     if (line === "") {
       if (data.length > 0) {
         const event: ServerSentEvent = { data: data.join("\n") };

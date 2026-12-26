@@ -130,6 +130,24 @@ export interface paths {
         trace?: never;
         query?: never;
     };
+    "/chat/or-nothing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        get: operations["chatOrNothing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+        query?: never;
+    };
     "/download": {
         parameters: {
             query?: never;
@@ -326,6 +344,34 @@ export interface operations {
                         data: string;
                     }[];
                 };
+            };
+        };
+    };
+    chatOrNothing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer, one JSON object per line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/jsonl": components["schemas"]["Chunk"][];
+                };
+            };
+            /** @description Nothing to answer. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

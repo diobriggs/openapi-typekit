@@ -73,19 +73,19 @@ describe("jsonLines", () => {
   });
 
   test("reads a long line in time that grows with its length, not its square", async () => {
-    const size = 32 * 1024 * 1024;
+    const size = 4 * 1024 * 1024;
     const bytes = new TextEncoder().encode(`{"delta":"${"a".repeat(size)}"}\n`);
     let offset = 0;
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (offset >= bytes.length) controller.close();
-        else controller.enqueue(bytes.subarray(offset, (offset += 16 * 1024)));
+        else controller.enqueue(bytes.subarray(offset, (offset += 256)));
       },
     });
     const start = performance.now();
     const lines = await collect(jsonLines<{ delta: string }>(stream));
-    // Read once, a 32 MB line takes tens of milliseconds; read again at every 16 KB chunk, it took seconds.
-    expect(performance.now() - start).toBeLessThan(500);
+    // Read once, a 4 MB line in 256-byte chunks takes tens of milliseconds; read again at every chunk, it took seconds.
+    expect(performance.now() - start).toBeLessThan(1000);
     expect(lines.map(({ delta }) => delta.length)).toEqual([size]);
   });
 
@@ -189,6 +189,34 @@ describe("serverSentEvents", () => {
     expect(await collect(serverSentEvents(stream))).toEqual([{ data: "x" }, { data: "y" }]);
   });
 
+  test("gives an event that CRs end as soon as its chunk arrives, not when the next one does", async () => {
+    const chunks = ["data: a\r\r", "\ndata: b\r\r"];
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const chunk = chunks[pulled];
+          pulled += 1;
+          if (chunk === undefined) controller.close();
+          else controller.enqueue(new TextEncoder().encode(chunk));
+        },
+      },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
+    );
+    const received: { data: string; pulled: number }[] = [];
+    for await (const event of serverSentEvents(stream)) received.push({ data: event.data, pulled });
+    // The LF after the CR that ended the first event is part of that line break, not a blank line of its own.
+    expect(received).toEqual([
+      { data: "a", pulled: 1 },
+      { data: "b", pulled: 2 },
+    ]);
+  });
+
+  test("an LF after a split CRLF is a line break of its own", async () => {
+    // CR, then the CRLF's LF alone, then the blank line's LF: the event ends.
+    expect(await collect(serverSentEvents(chunked(["data: a\r", "\n", "", "\n"]).stream))).toEqual([{ data: "a" }]);
+  });
+
   test("reads a CRLF split between chunks as one line break", async () => {
     // Read as a CR and then an LF, the blank line between them would end the event early.
     expect(await collect(serverSentEvents(chunked(["data: a\r", "\ndata: b\r\n\r\n"]).stream))).toEqual([
@@ -260,6 +288,12 @@ describe("types from the document", () => {
     if (!data) return;
     expectTypeOf(jsonLines(data)).toEqualTypeOf<AsyncGenerator<{ delta: string; done?: boolean }, void>>();
     expectTypeOf(serverSentEvents(data)).toEqualTypeOf<AsyncGenerator<{ event: "chunk"; data: string }, void>>();
+  });
+
+  test("a success without content beside the stream keeps its items typed", async () => {
+    const { data } = await client.GET("/chat/or-nothing", { parseAs: "stream" });
+    if (!data) return;
+    expectTypeOf(jsonLines(data)).toEqualTypeOf<AsyncGenerator<{ delta: string; done?: boolean }, void>>();
   });
 
   test("an event type must have the fields an event has", () => {

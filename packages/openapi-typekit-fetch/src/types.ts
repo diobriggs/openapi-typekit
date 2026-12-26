@@ -238,7 +238,7 @@ export type FetchResponse<
       data: ParseAsResponse<
         Readable<SuccessResponse<ResponseObjectMap<T>, Media>>,
         Options,
-        StreamBody<Readable<ResponseContent<OKStatusUnion<ResponseObjectMap<T>>>>>
+        StreamBody<Readable<ResponseContent<Extract<OKStatusUnion<ResponseObjectMap<T>>, { content: unknown }>>>>
       >;
       error?: never;
       response: Response;
