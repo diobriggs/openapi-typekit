@@ -81,6 +81,8 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
   walk(document, (object, path) => {
     if (!Array.isArray(object.allOf)) return;
     for (const item of object.allOf) {
+      // A member a redocly.yaml decorator emptied adds nothing (openapi-typescript stops on it).
+      if (item === undefined) continue;
       if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${createRef(path)}`);
       if ("$ref" in item) {
         const inherited = typeof item.$ref === "string" ? objects.get(item.$ref) : undefined;

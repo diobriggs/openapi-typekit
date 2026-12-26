@@ -1,7 +1,8 @@
 import path from "node:path";
 import { printStatements } from "./ast/print.ts";
 import { bundleDocument, DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
-import { checkOpenApiVersion } from "./document/check.ts";
+import { checkOpenApiVersion, openApiVersion, type OpenApiVersion } from "./document/check.ts";
+import type { Decorator } from "./document/decorators.ts";
 import { type NodeApiSettings, transformDocument } from "./generate/document.ts";
 import { DEFAULT_OPTIONS, type GenerateOptions } from "./generate/options.ts";
 
@@ -20,6 +21,8 @@ interface GenerateSettings extends NodeApiSettings {
   readonly options?: Partial<GenerateOptions> | undefined;
   /** Receives the warnings openapi-typescript prints, such as a component renamed while bundling. */
   readonly onWarning?: ((message: string) => void) | undefined;
+  /** A Redocly config's decorators for a document of each OpenAPI version, applied while it is bundled. */
+  readonly decoratorsFor?: ((version: OpenApiVersion) => readonly Decorator[]) | undefined;
 }
 
 /**
@@ -30,10 +33,11 @@ interface GenerateSettings extends NodeApiSettings {
 export async function generateTypes(
   root: LoadedDocument,
   loader: DocumentLoader,
-  { options = {}, onWarning, ...nodeApi }: GenerateSettings = {},
+  { options = {}, onWarning, decoratorsFor, ...nodeApi }: GenerateSettings = {},
 ): Promise<string> {
   const document = checkOpenApiVersion(root.parsed);
-  for (const warning of await bundleDocument(root, loader)) onWarning?.(warning);
+  const versionDecorators = decoratorsFor?.(openApiVersion(document));
+  for (const warning of await bundleDocument(root, loader, versionDecorators)) onWarning?.(warning);
   return printStatements(transformDocument(document, { ...DEFAULT_OPTIONS, ...options }, nodeApi));
 }
 

@@ -185,8 +185,15 @@ describe("options", () => {
     const instance = new Config() as unknown as NonNullable<OpenAPITSOptions["redocly"]>;
     await expect(generate(structuredClone(SPEC), { redocly: instance })).rejects.toThrow(ConfigError);
     await expect(
-      generate(structuredClone(SPEC), { redocly: { decorators: { "remove-x-internal": "on" } } }),
-    ).rejects.toThrow("the redocly option sets decorators");
+      generate(structuredClone(SPEC), { redocly: { preprocessors: { "my-preprocessor": "on" } } }),
+    ).rejects.toThrow("the redocly option sets preprocessors");
+  });
+
+  test("accepts preprocessors that Redocly reads as off", async () => {
+    const preprocessors = { empty: null, blank: "", off: "off", silenced: { severity: "off" } };
+    await expect(generate(structuredClone(SPEC), { redocly: { preprocessors } })).resolves.toBe(
+      await generate(structuredClone(SPEC)),
+    );
   });
 });
 
