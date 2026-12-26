@@ -3,29 +3,22 @@
  * THIRD-PARTY-NOTICES.md).
  */
 
-import { createClient, type CallOptions, type CallResult, type RuntimeClient } from "./client.ts";
+import {
+  createClient,
+  perMethod,
+  type CallMethodName,
+  type CallOptions,
+  type CallResult,
+  type RuntimeClient,
+} from "./client.ts";
 import type { MediaType } from "./helpers/index.ts";
 import type { Client, ClientOptions, PathBasedClient } from "./types.ts";
 
+type PathCalls = Record<CallMethodName, (init?: CallOptions) => Promise<CallResult>>;
+
 /** One path's methods, forwarding to the client. */
-class PathCallForwarder {
-  readonly #client: RuntimeClient;
-  readonly #url: string;
-
-  constructor(client: RuntimeClient, url: string) {
-    this.#client = client;
-    this.#url = url;
-  }
-
-  GET = (init?: CallOptions): Promise<CallResult> => this.#client.GET(this.#url, init);
-  PUT = (init?: CallOptions): Promise<CallResult> => this.#client.PUT(this.#url, init);
-  POST = (init?: CallOptions): Promise<CallResult> => this.#client.POST(this.#url, init);
-  DELETE = (init?: CallOptions): Promise<CallResult> => this.#client.DELETE(this.#url, init);
-  OPTIONS = (init?: CallOptions): Promise<CallResult> => this.#client.OPTIONS(this.#url, init);
-  HEAD = (init?: CallOptions): Promise<CallResult> => this.#client.HEAD(this.#url, init);
-  PATCH = (init?: CallOptions): Promise<CallResult> => this.#client.PATCH(this.#url, init);
-  TRACE = (init?: CallOptions): Promise<CallResult> => this.#client.TRACE(this.#url, init);
-  QUERY = (init?: CallOptions): Promise<CallResult> => this.#client.QUERY(this.#url, init);
+function pathCalls(client: RuntimeClient, url: string): PathCalls {
+  return perMethod((method) => (init?: CallOptions) => client[method](url, init));
 }
 
 /** Wraps a client so that it is called by path. */
@@ -36,13 +29,13 @@ export function wrapAsPathBasedClient<Paths extends {}, Media extends MediaType 
   // createClient built this object; this is its runtime view, without the generated types.
   const runtimeClient = client as unknown as RuntimeClient;
   // Every property of the proxy is a path. The proxy is the prototype of the returned object, which keeps each path's
-  // forwarder once created, so only the first call to a path goes through the proxy.
+  // methods once created, so only the first call to a path goes through the proxy.
   const pathBasedClient = Object.create(
     new Proxy(runtimeClient, {
-      get(target, url): PathCallForwarder {
-        const forwarder = new PathCallForwarder(target, String(url));
-        Reflect.set(pathBasedClient, url, forwarder);
-        return forwarder;
+      get(target, url): PathCalls {
+        const calls = pathCalls(target, String(url));
+        Reflect.set(pathBasedClient, url, calls);
+        return calls;
       },
     }),
   ) as PathBasedClient<Paths, Media>;
