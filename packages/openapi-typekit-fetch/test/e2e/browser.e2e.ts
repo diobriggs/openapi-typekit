@@ -131,7 +131,7 @@ test("JSON Lines arrive item by item, across chunks (#2432)", async ({ page }) =
   expect(chunks).toEqual([{ delta: "Hello" }, { delta: " caf\u00e9" }]);
 });
 
-test("server-sent events arrive event by event, and stopping early cancels the body (#2432)", async ({ page }) => {
+test("server-sent events arrive event by event (#2432)", async ({ page }) => {
   const events = await page.evaluate(async () => {
     const { createClient } = await import("openapi-typekit-fetch");
     const { serverSentEvents } = await import("openapi-typekit-fetch/stream");
@@ -139,19 +139,35 @@ test("server-sent events arrive event by event, and stopping early cancels the b
     const all: unknown[] = [];
     const { data } = await client.GET("/events", { parseAs: "stream" });
     if (data) for await (const event of serverSentEvents(data)) all.push(event);
+    return all;
+  });
+  expect(events).toEqual([
+    { event: "update", id: "1", data: "first" },
+    { id: "1", data: "second" },
+  ]);
+});
+
+test("a loop that stops early ends the request (#2432)", async ({ page }, testInfo) => {
+  const id = `${testInfo.project.name}-${String(Date.now())}`;
+  const result = await page.evaluate(async (streamId) => {
+    const { serverSentEvents } = await import("openapi-typekit-fetch/stream");
+    const response = await fetch(`/api/v1/stream/endless?id=${streamId}`);
     const first: unknown[] = [];
-    const again = await client.GET("/events", { parseAs: "stream" });
-    if (again.data) {
-      for await (const event of serverSentEvents(again.data)) {
+    if (response.body) {
+      for await (const event of serverSentEvents(response.body)) {
         first.push(event);
         break;
       }
     }
-    // The second event was never read: a body that is done now was cancelled.
-    const rest = again.data ? await again.data.getReader().read() : null;
-    return { all, first, restDone: rest?.done ?? null };
-  });
-  expect(events.all).toEqual([{ event: "update", id: "1", data: "first" }, { data: "second" }]);
-  expect(events.first).toEqual([{ event: "update", id: "1", data: "first" }]);
-  expect(events.restDone).toBe(true);
+    // The server sends events until the connection closes; only a cancelled body closes it.
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const status = (await (await fetch(`/api/v1/stream/endless/closed?id=${streamId}`)).json()) as {
+        closed: boolean;
+      };
+      if (status.closed) return { first, closed: true };
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return { first, closed: false };
+  }, id);
+  expect(result).toEqual({ first: [{ data: "tick" }], closed: true });
 });

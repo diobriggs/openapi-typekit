@@ -49,9 +49,12 @@ async function writeChunks(response: ServerResponse, chunks: readonly Buffer[]):
   response.end();
 }
 
+/** The endless event streams whose client has closed the connection, by the id the test gave each. */
+const closedStreams = new Set<string>();
+
 createServer((request, response) => {
   void (async () => {
-    const { pathname } = new URL(request.url ?? "/", "http://localhost");
+    const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
     if (pathname === "/") {
       response.writeHead(200, { "Content-Type": "text/html" }).end(PAGE);
       return;
@@ -67,6 +70,22 @@ createServer((request, response) => {
       } catch {
         response.writeHead(404).end();
       }
+      return;
+    }
+    // An event every 20 ms until the client closes the connection, which only cancelling the body does.
+    if (pathname === "/api/v1/stream/endless") {
+      const id = searchParams.get("id") ?? "";
+      response.writeHead(200, { "Content-Type": "text/event-stream" }).write("data: tick\n\n");
+      const timer = setInterval(() => response.write("data: tick\n\n"), 20);
+      response.on("close", () => {
+        clearInterval(timer);
+        closedStreams.add(id);
+      });
+      return;
+    }
+    if (pathname === "/api/v1/stream/endless/closed") {
+      const closed = closedStreams.has(searchParams.get("id") ?? "");
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ closed }));
       return;
     }
     const streamed = STREAMS[pathname];

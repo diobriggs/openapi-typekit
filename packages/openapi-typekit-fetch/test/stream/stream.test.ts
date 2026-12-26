@@ -65,6 +65,30 @@ describe("jsonLines", () => {
     expect(await collect(jsonLines(stream))).toEqual([{ delta: "café" }]);
   });
 
+  test("ends lines at LF only, as JSON Lines does: a CR is whitespace inside a value", async () => {
+    expect(await collect(jsonLines(chunked(['{"delta":\r"a"}\r\n', '{"delta":"b"}\n']).stream))).toEqual([
+      { delta: "a" },
+      { delta: "b" },
+    ]);
+  });
+
+  test("reads a long line in time that grows with its length, not its square", async () => {
+    const size = 32 * 1024 * 1024;
+    const bytes = new TextEncoder().encode(`{"delta":"${"a".repeat(size)}"}\n`);
+    let offset = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= bytes.length) controller.close();
+        else controller.enqueue(bytes.subarray(offset, (offset += 16 * 1024)));
+      },
+    });
+    const start = performance.now();
+    const lines = await collect(jsonLines<{ delta: string }>(stream));
+    // Read once, a 32 MB line takes tens of milliseconds; read again at every 16 KB chunk, it took seconds.
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(lines.map(({ delta }) => delta.length)).toEqual([size]);
+  });
+
   test("throws on a line that isn't JSON", async () => {
     await expect(collect(jsonLines(chunked(['{"delta":"a"}\n', "not json\n"]).stream))).rejects.toThrow(SyntaxError);
   });
@@ -82,10 +106,47 @@ describe("jsonLines", () => {
     expect(whole.cancelled()).toBe(false);
     expect(whole.stream.locked).toBe(false);
   });
+
+  test("a body that fails partway rejects with its error and is released", async () => {
+    const failure = new TypeError("terminated");
+    let sent = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (sent) controller.error(failure);
+          else controller.enqueue(new TextEncoder().encode('{"delta":"a"}\n'));
+          sent = true;
+        },
+      },
+      new CountQueuingStrategy({ highWaterMark: 0 }),
+    );
+    const received: unknown[] = [];
+    await expect(
+      (async () => {
+        for await (const chunk of jsonLines(stream)) received.push(chunk);
+      })(),
+    ).rejects.toBe(failure);
+    expect(received).toEqual([{ delta: "a" }]);
+    expect(stream.locked).toBe(false);
+  });
+
+  test("a loop that throws cancels the body, and its own error is the one thrown", async () => {
+    const body = chunked(['{"delta":"a"}\n{"delta":"b"}\n']);
+    const mistake = new Error("the loop's own");
+    await expect(
+      (async () => {
+        for await (const chunk of jsonLines(body.stream)) {
+          expect(chunk).toEqual({ delta: "a" });
+          throw mistake;
+        }
+      })(),
+    ).rejects.toBe(mistake);
+    expect(body.cancelled()).toBe(true);
+  });
 });
 
 describe("serverSentEvents", () => {
-  test("gives each event with the fields its block set", async () => {
+  test("gives each event its data and type, and the stream's last event ID and reconnection time", async () => {
     const { stream } = chunked([
       ": a comment\n",
       "event: update\nid: 7\nretry: 3000\ndata: first\ndata:  second\n\n",
@@ -95,8 +156,8 @@ describe("serverSentEvents", () => {
     ]);
     expect(await collect(serverSentEvents(stream))).toEqual([
       { event: "update", id: "7", retry: 3000, data: "first\n second" },
-      { data: "" },
-      { data: "plain" },
+      { id: "7", retry: 3000, data: "" },
+      { id: "7", retry: 3000, data: "plain" },
     ]);
   });
 
@@ -113,6 +174,19 @@ describe("serverSentEvents", () => {
       { data: "ignored fields" },
       { data: "kept" },
     ]);
+  });
+
+  test("keeps an ID or reconnection time set in a block without data, and an empty ID clears it", async () => {
+    const { stream } = chunked(["retry: 5000\n\n", "id: 42\n\n", "data: x\n\n", "data: y\nid:\n\n"]);
+    expect(await collect(serverSentEvents(stream))).toEqual([
+      { id: "42", retry: 5000, data: "x" },
+      { retry: 5000, data: "y" },
+    ]);
+  });
+
+  test("an empty event type is no type, as for a message", async () => {
+    const { stream } = chunked(["event:\ndata: x\n\n", "event: a\nevent\ndata: y\n\n"]);
+    expect(await collect(serverSentEvents(stream))).toEqual([{ data: "x" }, { data: "y" }]);
   });
 
   test("reads a CRLF split between chunks as one line break", async () => {
@@ -160,6 +234,38 @@ describe("types from the document", () => {
     expectTypeOf(serverSentEvents(data)).toEqualTypeOf<
       AsyncGenerator<{ event?: string; data: string; id?: string; retry?: number }, void>
     >();
+  });
+
+  test("events whose schema describes their data, as before OpenAPI 3.2, are plain events", async () => {
+    const { data } = await client.GET("/events/described-before-3.2", { parseAs: "stream" });
+    if (!data) return;
+    expectTypeOf(serverSentEvents(data)).toEqualTypeOf<AsyncGenerator<ServerSentEvent, void>>();
+  });
+
+  test("events without a schema are plain events", async () => {
+    const { data } = await client.GET("/events/undescribed", { parseAs: "stream" });
+    if (!data) return;
+    expectTypeOf(serverSentEvents(data)).toEqualTypeOf<AsyncGenerator<ServerSentEvent, void>>();
+    expectTypeOf(jsonLines(data)).toEqualTypeOf<AsyncGenerator<unknown, void>>();
+  });
+
+  test("a media type with parameters still types its items", async () => {
+    const { data } = await client.POST("/chat/charset", { parseAs: "stream" });
+    if (!data) return;
+    expectTypeOf(jsonLines(data)).toEqualTypeOf<AsyncGenerator<{ delta: string; done?: boolean }, void>>();
+  });
+
+  test("a response in either format gives each helper its own items", async () => {
+    const { data } = await client.GET("/chat/either", { parseAs: "stream" });
+    if (!data) return;
+    expectTypeOf(jsonLines(data)).toEqualTypeOf<AsyncGenerator<{ delta: string; done?: boolean }, void>>();
+    expectTypeOf(serverSentEvents(data)).toEqualTypeOf<AsyncGenerator<{ event: "chunk"; data: string }, void>>();
+  });
+
+  test("an event type must have the fields an event has", () => {
+    const body = chunked([]).stream;
+    // @ts-expect-error -- an event's data is a string, never a number
+    expectTypeOf(serverSentEvents<{ data: number }>(body)).toBeObject();
   });
 
   test("a stream the document doesn't describe as items stays a plain stream", async () => {

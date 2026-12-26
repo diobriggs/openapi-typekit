@@ -22,7 +22,7 @@ const ALLOWANCE = 350;
  * The most the stream helpers (openapi-typekit-fetch/stream) may add for an app that imports them. openapi-fetch has
  * nothing to compare them with, so this is a fixed budget with a little room.
  */
-const STREAM_LIMIT = 560;
+const STREAM_LIMIT = 585;
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
 

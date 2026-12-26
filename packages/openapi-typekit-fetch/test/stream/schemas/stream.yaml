@@ -53,6 +53,54 @@ paths:
                     type: string
                   retry:
                     type: integer
+  /events/described-before-3.2:
+    get:
+      operationId: eventsBefore32
+      responses:
+        "200":
+          description: Server-sent events whose schema describes the JSON in each event's data, as OpenAI's document does.
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/Chunk"
+  /events/undescribed:
+    get:
+      operationId: eventsUndescribed
+      responses:
+        "200":
+          description: Server-sent events without a schema.
+          content:
+            text/event-stream: {}
+  /chat/charset:
+    post:
+      operationId: chatCharset
+      responses:
+        "200":
+          description: NDJSON under a media type with a charset parameter.
+          content:
+            application/x-ndjson; charset=utf-8:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+  /chat/either:
+    get:
+      operationId: chatEither
+      responses:
+        "200":
+          description: JSON Lines or server-sent events, as the request asks.
+          content:
+            application/jsonl:
+              itemSchema:
+                $ref: "#/components/schemas/Chunk"
+            text/event-stream:
+              itemSchema:
+                type: object
+                required: [data, event]
+                properties:
+                  event:
+                    type: string
+                    enum: [chunk]
+                  data:
+                    type: string
   /download:
     get:
       operationId: download

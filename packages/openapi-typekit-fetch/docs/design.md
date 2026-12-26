@@ -28,8 +28,6 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 ## Non-goals (for 1.0)
 
 - Successors to openapi-react-query or swr-openapi. Both peer on openapi-fetch and keep working with it; whether our client fits their types is not promised.
-- Typed streams (server-sent events and JSON Lines read as typed async iterators), the planned 1.1 feature. It needs the generator to record a fact it drops today: a media type with only `itemSchema` is written as an array of its items, which the client can't tell apart from a JSON array. Recording it changes the generator's 3.2 output, so it gets one design across both packages, released together. (`querystring` parameters were here too; they moved into 1.0 once the generator recorded their media type.)
-
 - Generated SDK functions, runtime validation, retries, caching or other transports (axios, XHR). Middleware covers the cross-cutting needs, as it does upstream.
 
 ## Anti-goals
@@ -37,7 +35,7 @@ The design keeps what makes openapi-fetch the right shape, and what the other op
 - Generated runtime code, or a runtime dependency.
 - Behavior that differs from openapi-fetch 0.17.0 without a listed reason and a test.
 - Compatibility bandages: a type kept loose, an internal kept exported, or a quirk kept only because openapi-fetch had it.
-- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 350 bytes larger than openapi-fetch's ES module build (about 2.9 KB): room for what openapi-fetch lacks, such as OpenAPI 3.2's methods and query strings, its fixes, and the URL checks. Going past it means raising that allowance in a reviewed change. The stream helpers have their own budget of 560 bytes.
+- A bundle that grows without anyone deciding it should. A size check in CI fails when the client, minified and gzipped, is more than 350 bytes larger than openapi-fetch's ES module build (about 2.9 KB): room for what openapi-fetch lacks, such as OpenAPI 3.2's methods and query strings, its fixes, and the URL checks. Going past it means raising that allowance in a reviewed change. The stream helpers have their own budget of 585 bytes.
 
 ## Constraints
 
@@ -84,7 +82,7 @@ The move is its own pull request with no behavior change. The generator's packed
 
   The full list is fixed in the plan.
 
-- **`openapi-typekit-fetch/stream`** exports `jsonLines` and `serverSentEvents`, which read a body fetched with `parseAs: "stream"` item by item (openapi-typescript #2432), and the types `ServerSentEvent` and `StreamOf`. It's its own entry point so that clients that never stream don't carry it. The item type travels on `data` as an optional property keyed by a declared symbol, which exists only in the types.
+- **`openapi-typekit-fetch/stream`** exports `jsonLines` and `serverSentEvents`, which read a body fetched with `parseAs: "stream"` item by item (openapi-typescript #2432), and the types `ServerSentEvent` and `StreamOf`. It's its own entry point so that clients that never stream don't carry it. The item types, one for JSON Lines and one for events, travel on `data` as an optional property keyed by a declared symbol, which exists only in the types. They need nothing more from the generator: OpenAPI 3.2 maps a sequential media type to an array of its items, whether `schema` or `itemSchema` describes it, and the generator writes `itemSchema` content as that array.
 - **`openapi-typekit-fetch/helpers`** exports openapi-typescript-helpers 0.1.0's types without its deprecated and internal ones, 26 in all, with `HttpMethod` including `"query"` (see "OpenAPI 3.2").
 - **`unknown` replaces `any`** everywhere inference still works. An `any` stays only where TypeScript needs it to infer, with a one-line reason.
 
@@ -161,4 +159,4 @@ Upstream has 59 open openapi-fetch issues (30 labeled bug) and 27 open pull requ
 
 ## After 1.0
 
-- **1.1: typed streams,** with one design across both packages. The generator records how a stream frames its items, and the client reads streams as typed async iterators. (`querystring` parameters moved into 1.0: the generator keys them by media type, and the client writes a form-encoded one itself and any other through a `querystringSerializer`.)
+- Typed streams were planned for 1.1, waiting on the generator to record how a stream frames its items. They moved into 1.0 with the author, as `openapi-typekit-fetch/stream`: OpenAPI 3.2 maps a sequential media type to an array of its items, so the generator's output already says what the client needs. (`querystring` parameters moved into 1.0 too: the generator keys them by media type, and the client writes a form-encoded one itself and any other through a `querystringSerializer`.)

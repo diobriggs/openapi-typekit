@@ -58,6 +58,78 @@ export interface paths {
         trace?: never;
         query?: never;
     };
+    "/events/described-before-3.2": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        get: operations["eventsBefore32"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+        query?: never;
+    };
+    "/events/undescribed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        get: operations["eventsUndescribed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+        query?: never;
+    };
+    "/chat/charset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["chatCharset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+        query?: never;
+    };
+    "/chat/either": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        get: operations["chatEither"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+        query?: never;
+    };
     "/download": {
         parameters: {
             query?: never;
@@ -163,6 +235,95 @@ export interface operations {
                         data: string;
                         id?: string;
                         retry?: number;
+                    }[];
+                };
+            };
+        };
+    };
+    eventsBefore32: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events whose schema describes the JSON in each event's data, as OpenAI's document does. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["Chunk"];
+                };
+            };
+        };
+    };
+    eventsUndescribed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events without a schema. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+        };
+    };
+    chatCharset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description NDJSON under a media type with a charset parameter. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson; charset=utf-8": components["schemas"]["Chunk"][];
+                };
+            };
+        };
+    };
+    chatEither: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+            querystring?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSON Lines or server-sent events, as the request asks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/jsonl": components["schemas"]["Chunk"][];
+                    "text/event-stream": {
+                        /** @enum {string} */
+                        event: "chunk";
+                        data: string;
                     }[];
                 };
             };
