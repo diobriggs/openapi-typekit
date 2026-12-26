@@ -88,9 +88,10 @@ describe("the standard methods", () => {
     const { client } = recordingClient();
     const items = await client.GET("/items");
     expectTypeOf(items.data).toEqualTypeOf<{ id: string }[] | undefined>();
-    const plain = await client.GET("/plain");
+    // `/plain` answers text/plain, which a call reads with parseAs.
+    const plain = await client.GET("/plain", { parseAs: "text" });
     expectTypeOf(plain.data).toEqualTypeOf<string | undefined>();
-    await client.request("get", "/plain");
+    await client.request("get", "/plain", { parseAs: "text" });
   });
 
   test("are uppercased whatever their case", async () => {

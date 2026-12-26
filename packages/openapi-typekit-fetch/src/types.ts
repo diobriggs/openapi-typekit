@@ -5,6 +5,7 @@
 
 import type {
   ErrorResponse,
+  OKStatusUnion,
   FilterKeys,
   HttpMethod,
   IsOperationRequestBodyOptional,
@@ -17,7 +18,7 @@ import type {
   SuccessResponse,
   Writable,
 } from "./helpers/index.ts";
-import type { IsAny } from "./is-any.ts";
+import type { IsAny, JSONMediaType } from "./internal-types.ts";
 
 /** A `fetch` the client can call: the request, and the `requestInitExt` option where the runtime supports it. */
 export type Fetch = (input: Request, requestInitExt?: Record<string, unknown>) => Promise<Response>;
@@ -283,7 +284,25 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
 type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & { parseAs?: Parse };
+type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
+
+/** The media types of an operation's success responses. */
+type SuccessMediaType<Operation> =
+  OKStatusUnion<ResponseObjectMap<Operation>> extends infer Response
+    ? Response extends { content: infer Content }
+      ? keyof Content
+      : never
+    : never;
+
+/**
+ * A call's `parseAs`: optional, defaulting to JSON, unless the operation's success responses all have media types
+ * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way.
+ */
+type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
+  ? { parseAs?: Parse }
+  : [Extract<SuccessMediaType<Operation>, JSONMediaType | `${string}/*`>] extends [never]
+    ? { parseAs: Exclude<Parse, "json"> }
+    : { parseAs?: Parse };
 
 /** The standard methods a path item defines. */
 type PathItemMethod<PathItem> = {

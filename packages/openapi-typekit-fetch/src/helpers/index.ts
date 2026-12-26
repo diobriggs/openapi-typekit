@@ -4,7 +4,7 @@
  * internal inference helpers.
  */
 
-import type { IsAny } from "../is-any.ts";
+import type { IsAny, JSONMediaType } from "../internal-types.ts";
 
 // HTTP
 
@@ -198,9 +198,6 @@ export type FilterKeys<Obj, Matchers> = Obj[keyof Obj & Matchers];
 
 /** Any `type/subtype` media type. */
 export type MediaType = `${string}/${string}`;
-
-/** JSON media types: `application/json`, and the `+json` structured syntax suffix (RFC 6839), such as `application/problem+json`. */
-type JSONMediaType = `${string}/json` | `${string}/${string}+json`;
 
 /** The values of a content map's JSON media types. */
 export type JSONLike<T> = FilterKeys<T, JSONMediaType>;
