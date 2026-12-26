@@ -233,15 +233,69 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
     expect(form.get("name")).toBe("notes");
   });
 
-  test("a FormData body is sent as it is, so it takes no body serializer", () => {
-    // Never called: only the types are checked.
-    // @ts-expect-error -- the serializer is typed for the operation's body, which FormData isn't
-    const call = () => upload({ body: new FormData(), bodySerializer: () => "" });
-    expectTypeOf(call).toBeFunction();
+  test("a FormData body is sent as it is: no serializer sees it", async () => {
+    const data = new FormData();
+    data.append("name", "notes");
+    let serialized = false;
+    const { request, form } = await upload({
+      body: data,
+      bodySerializer: () => {
+        serialized = true;
+        return "";
+      },
+    });
+    expect(serialized).toBe(false);
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(form.get("name")).toBe("notes");
   });
 
-  test("only an object of fields becomes form data: another body is sent as JSON, as openapi-fetch sends it", async () => {
-    for (const body of [["a", "b"], new Date(0)]) {
+  test("helpers built on a call's options compile, as with openapi-fetch", () => {
+    const client = createClient<uploadPaths>();
+    type Init = FetchOptions<uploadPaths["/uploads"]["post"]>;
+    const multipart = { "Content-Type": "multipart/form-data" };
+    // Never called: only the types are checked.
+    const helpers = [
+      (init: Omit<Init, "headers">) => client.POST("/uploads", { ...init, headers: multipart }),
+      (init: Init) => {
+        const { body, ...rest } = init;
+        return client.POST("/uploads", { ...rest, body });
+      },
+      (body: Init["body"]) => client.POST("/uploads", { body, headers: multipart }),
+    ];
+    expectTypeOf(helpers).toBeArray();
+  });
+
+  test("FormData and Blob classes without a tag, such as React Native's, are still recognized", async () => {
+    class TaglessFormData extends FormData {
+      readonly [Symbol.toStringTag] = "Object";
+    }
+    class TaglessBlob extends Blob {
+      readonly [Symbol.toStringTag] = "Object";
+    }
+    const data = new TaglessFormData();
+    data.append("name", "notes");
+    const sentData = await upload({ body: data, headers: { "Content-Type": "multipart/form-data" } });
+    expect(sentData.request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
+    expect(sentData.form.get("name")).toBe("notes");
+    const sentFile = await upload({
+      body: { file: new TaglessBlob(["x"]), name: "notes" },
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    expect(sentFile.form.get("file")).toBeInstanceOf(File);
+  });
+
+  test("a class instance with its own tag is sent as form data too", async () => {
+    class Tagged {
+      readonly file = new Blob(["x"]);
+      readonly name = "notes";
+      readonly [Symbol.toStringTag] = "Tagged";
+    }
+    const { form } = await upload({ body: new Tagged(), headers: { "Content-Type": "multipart/form-data" } });
+    expect(form.get("name")).toBe("notes");
+  });
+
+  test("an array body is sent as JSON, as openapi-fetch sends it", async () => {
+    for (const body of [["a", "b"]]) {
       let sent: Request | undefined;
       const client = createClient<uploadPaths>({
         baseUrl: "https://api.example.com",
@@ -250,7 +304,7 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
           return Promise.resolve(new Response(null, { status: 204 }));
         },
       });
-      // The types allow neither; a body typed loosely can still be one.
+      // The types don't allow one; a body typed loosely can still be one.
       await client.POST("/uploads", { body: body as never, headers: { "Content-Type": "multipart/form-data" } });
       expect(await sent?.text()).toBe(JSON.stringify(body));
     }
@@ -296,5 +350,87 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
       client.PATCH("/pets"),
     ];
     expectTypeOf(calls).toBeFunction();
+  });
+});
+
+describe("bodies fetch sends as it is", () => {
+  interface filePaths {
+    "/files": {
+      put: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never };
+        requestBody: { content: { "application/octet-stream": Blob } };
+        responses: { 204: { headers: Record<string, unknown>; content?: never } };
+      };
+    };
+  }
+
+  /** The request a call sends, its body as text, and whether the client-wide serializer saw it. */
+  async function put(init: Parameters<ReturnType<typeof createClient<filePaths>>["PUT"]>[1]) {
+    let sent: Request | undefined;
+    let serialized = false;
+    const client = createClient<filePaths>({
+      baseUrl: "https://api.example.com",
+      bodySerializer: (body) => {
+        serialized = true;
+        return JSON.stringify(body);
+      },
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    await client.PUT("/files", init);
+    if (!sent) throw new Error("no request was sent");
+    return { request: sent, text: await sent.text(), serialized };
+  }
+
+  const bytes = () => new TextEncoder().encode("bytes");
+
+  test.each([
+    ["a Blob", () => new Blob(["bytes"], { type: "image/png" }), "image/png"],
+    ["an ArrayBuffer", () => bytes().buffer, null],
+    ["a Uint8Array", bytes, null],
+    [
+      "a stream",
+      () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes());
+            controller.close();
+          },
+        }),
+      null,
+    ],
+    [
+      "URLSearchParams",
+      () => new URLSearchParams({ name: "bytes" }),
+      "application/x-www-form-urlencoded;charset=UTF-8",
+    ],
+  ] as const)(
+    "%s is sent as it is, with the Content-Type fetch gives it, and no serializer",
+    async (name, body, type) => {
+      // The document types the body as a Blob; the others are what fetch takes too.
+      const { request, text, serialized } = await put({ body: body() as Blob });
+      expect(text).toBe(name === "URLSearchParams" ? "name=bytes" : "bytes");
+      expect(request.headers.get("Content-Type")).toBe(type);
+      expect(serialized).toBe(false);
+    },
+  );
+
+  test("a Content-Type set by hand stays", async () => {
+    const { request } = await put({
+      body: new Blob(["bytes"], { type: "image/png" }),
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+    expect(request.headers.get("Content-Type")).toBe("application/octet-stream");
+  });
+
+  test("a Blob a serializer returns gets the Content-Type fetch gives it, not JSON's", async () => {
+    const { request, body } = await sent({
+      body: { rows: 1 },
+      bodySerializer: () => new Blob(["a,b"], { type: "text/csv" }),
+    });
+    expect(body).toBe("a,b");
+    expect(request.headers.get("Content-Type")).toBe("text/csv");
   });
 });

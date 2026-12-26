@@ -70,7 +70,7 @@ await client.POST("/uploads", {
 });
 ```
 
-Each array item is its own part, and an object field is sent as JSON text. A `FormData` you build is sent as it is, with the `Content-Type` fetch gives it.
+Each array item is its own part, and an object field is sent as JSON text. A `FormData` you build is sent as it is, with the `Content-Type` fetch gives it, and so is a binary body, such as a `Blob`, a `File` or a `Uint8Array`: `client.PUT("/avatar", { body: file })`.
 
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 

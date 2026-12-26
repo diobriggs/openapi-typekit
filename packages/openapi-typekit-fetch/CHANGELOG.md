@@ -13,7 +13,9 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - `WithSuppliedParams` makes the header, query or cookie parameters a client supplies on its own, through middleware or its `headers` option, optional in every call.
 - An empty or blank JSON body is no data, instead of a parse error.
 - A call to an operation whose success responses aren't JSON, such as a file or text, must say how to read them with `parseAs`, instead of failing at runtime.
-- File uploads: with `Content-Type: multipart/form-data`, an object of fields is sent as `FormData`, a `FormData` body is typed for multipart operations, and a `FormData` body always goes out with fetch's own `Content-Type`, which carries the boundary.
+- File uploads: with `Content-Type: multipart/form-data`, an object is sent as `FormData`, a `FormData` body is typed for multipart operations, and a `FormData` body always goes out with fetch's own `Content-Type`, which carries the boundary.
+- A binary body, such as a `Blob`, a `File`, bytes or a stream, is sent as it is with the `Content-Type` fetch gives it, instead of as `"{}"`; serializers only see the bodies they encode.
+- Headers, and a Request or Response from middleware, are recognized from another realm, such as an iframe.
 - An operation whose only response is `default` types `data` from it, instead of `never`.
 - Every 4XX and 5XX response gives a truthy `error`: its body, or `{}` when it has none, so `if (error)` always tells a failure from a success.
 - Query names and object keys are percent-encoded, and a path parameter that would make a `.` or `..` segment is an error, so no name, key or value can change the URL's structure.

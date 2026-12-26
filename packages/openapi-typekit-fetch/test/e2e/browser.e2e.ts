@@ -95,6 +95,45 @@ test("an iframe's File, Date and FormData are sent as form data by what they are
   expect(sent.type).toMatch(/^multipart\/form-data; boundary=/);
 });
 
+test("an iframe's Headers, and a Response its middleware returns, are recognized", async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const realm = frame.contentWindow as unknown as typeof globalThis;
+    let sent: Request | undefined;
+    const client = createClient<paths>({
+      baseUrl: "/api/v1",
+      fetch: (request) => {
+        sent = request;
+        return Promise.resolve(Response.json({ answered: "fetch" }));
+      },
+    });
+    await client.GET("/get", { headers: new realm.Headers({ "X-From-Frame": "yes" }) });
+    const header = sent?.headers.get("X-From-Frame");
+    const answered = await client.GET("/get", {
+      middleware: [{ onRequest: () => realm.Response.json({ answered: "middleware" }) }],
+    });
+    return { header, data: answered.data };
+  });
+  expect(result).toEqual({ header: "yes", data: { answered: "middleware" } });
+});
+
+test("a Blob or bytes body is sent as it is, with the Content-Type fetch gives it", async ({ page }) => {
+  const echoes = (await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const client = createClient<paths>({ baseUrl: "/api/v1" });
+    // The document types the body as an object; a binary body is sent as it is.
+    const blob = await client.POST("/post", { body: new Blob(["image bytes"], { type: "image/png" }) as never });
+    const bytes = await client.POST("/post", { body: new TextEncoder().encode("raw bytes") as never });
+    return [blob.data, bytes.data];
+  })) as unknown as Echo[];
+  expect(echoes).toMatchObject([
+    { contentType: "image/png", text: "image bytes" },
+    { contentType: null, text: "raw bytes" },
+  ]);
+});
+
 test("QUERY, with its body (OpenAPI 3.2)", async ({ page }) => {
   const data = (await page.evaluate(async () => {
     const { createClient } = await import("openapi-typekit-fetch");

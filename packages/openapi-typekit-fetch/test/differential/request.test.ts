@@ -43,6 +43,7 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
       typeof testCase.init.body === "object" &&
       testCase.init.body !== null &&
       !(testCase.init.body instanceof FormData) &&
+      !(testCase.init.body instanceof Blob) &&
       contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "multipart/form-data",
     apply: (upstream, testCase) => {
       const form = new FormData();
@@ -61,6 +62,22 @@ export const REQUEST_CHANGES: readonly IntendedChange<RequestCase, RequestSnapsh
     matches: (testCase) => testCase.init.body instanceof FormData && contentType(testCase) !== undefined,
     apply: (upstream, testCase) => sentAsForm(upstream, testCase.init.body as FormData),
   },
+  {
+    issue: "binary bodies",
+    reason:
+      "A Blob body is sent as it is, with the Content-Type set by hand or else its own type; openapi-fetch JSON-encoded it as {} under application/json.",
+    matches: (testCase) => testCase.init.body instanceof Blob,
+    apply: async (upstream, testCase) => {
+      const blob = testCase.init.body as Blob;
+      const sent = await snapshotRequest(new Request(upstream.url, { method: upstream.method, body: blob }));
+      const type = contentType(testCase) ?? blob.type;
+      return {
+        ...upstream,
+        headers: upstream.headers.map(([name, value]) => [name, name === "content-type" ? type : value]),
+        body: sent.body,
+      };
+    },
+  },
 ];
 
 /** The request with this form as its body, as fetch encodes it, and the Content-Type fetch gives it. */
@@ -74,8 +91,8 @@ async function sentAsForm(upstream: RequestSnapshot, form: FormData): Promise<Re
   };
 }
 
-/** Calls this package refuses where openapi-fetch sent them; see docs/differences.md. */
-export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
+/** Calls whose outcome differs from openapi-fetch's, one throwing where the other sends; see docs/differences.md. */
+export const REQUEST_OUTCOMES: readonly IntendedDifference<RequestCase>[] = [
   {
     issue: "path traversal",
     reason:
@@ -91,6 +108,22 @@ export const REQUEST_REFUSALS: readonly IntendedDifference<RequestCase>[] = [
       const thrown = (ours as { thrown?: { name?: unknown; message?: unknown } }).thrown;
       expect(thrown?.name).toBe("TypeError");
       expect(String(thrown?.message)).toMatch(/^path parameter id can't be/);
+    },
+  },
+  {
+    issue: "binary bodies",
+    reason:
+      "A Blob body under a URL-encoded Content-Type is sent as it is; openapi-fetch threw, converting it to URLSearchParams.",
+    matches: (testCase) =>
+      testCase.init.body instanceof Blob &&
+      contentType(testCase)?.split(";")[0]?.trim().toLowerCase() === "application/x-www-form-urlencoded",
+    // This package either sent the Blob or, for a GET or HEAD, failed as fetch fails for any body there.
+    check: (ours, upstream) => {
+      expect((upstream as { thrown?: { message?: unknown } }).thrown?.message).toBe(
+        "Cannot convert a Symbol value to a string",
+      );
+      const thrown = (ours as { thrown?: { message?: unknown } }).thrown;
+      if (thrown) expect(String(thrown.message)).toMatch(/GET\/HEAD/);
     },
   },
 ];
@@ -199,7 +232,7 @@ function headers(random: Random, name: string): Record<string, unknown> | undefi
 }
 
 function body(random: Random): { readonly body?: unknown } {
-  switch (random.int(8)) {
+  switch (random.int(9)) {
     case 0:
       return {};
     case 1:
@@ -216,6 +249,8 @@ function body(random: Random): { readonly body?: unknown } {
     }
     case 5:
       return { body: { a: "1", b: "two words" } };
+    case 6:
+      return { body: new Blob(["binary"], { type: "text/plain" }) };
     default:
       return random.chance(0.5) ? {} : { body: { nested: { deep: [1, 2] } } };
   }
@@ -273,9 +308,9 @@ describe("requests match openapi-fetch 0.17.0", () => {
     const ourOutcome = await settle(() => send(ours, testCase));
     sending = "upstream";
     const upstreamOutcome = await settle(() => send(upstream, testCase));
-    const refusal = intendedDifference(REQUEST_REFUSALS, testCase);
-    if (refusal) {
-      refusal.check(ourOutcome, upstreamOutcome);
+    const outcome = intendedDifference(REQUEST_OUTCOMES, testCase);
+    if (outcome) {
+      outcome.check(ourOutcome, upstreamOutcome);
       return;
     }
     expect("thrown" in ourOutcome ? ourOutcome.thrown : undefined).toEqual(

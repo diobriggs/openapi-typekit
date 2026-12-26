@@ -149,21 +149,20 @@ type QuerystringSerializerOption<T> =
         ? { querystringSerializer?: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
         : { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> };
 
-/**
- * The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out.
- * Where the request body can be `multipart/form-data`, it can also be `FormData`, which is sent as it is, so a call
- * with one takes no `bodySerializer`: that is typed for the operation's body.
- */
+/** The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out. */
 type RequestBodyOption<T> =
   Writable<OperationRequestBodyContent<T>> extends never
     ? { body?: never }
-    : | BodyOption<Writable<OperationRequestBodyContent<T>>, IsOperationRequestBodyOptional<T>>
-      | ([FormDataFor<NonNullable<OperationRequestBodyMediaContent<T>>>] extends [never]
-          ? never
-          : BodyOption<FormData, IsOperationRequestBodyOptional<T>> & { bodySerializer?: never });
+    : IsOperationRequestBodyOptional<T> extends true
+      ? { body?: CallBody<T> }
+      : { body: CallBody<T> };
 
-/** A `body` option, left out when the request body is optional. */
-type BodyOption<Body, Optional> = Optional extends true ? { body?: Body } : { body: Body };
+/**
+ * A call's body: its operation's request body, or `FormData` where that can be `multipart/form-data`. FormData is sent
+ * as it is, so a `bodySerializer`, typed for the operation's body, never sees it.
+ */
+type CallBody<T> =
+  Writable<OperationRequestBodyContent<T>> | FormDataFor<NonNullable<OperationRequestBodyMediaContent<T>>>;
 
 /** `FormData` for request body content that can be `multipart/form-data`; `never` for none, as with no request body. */
 type FormDataFor<Content> = Content extends { "multipart/form-data": unknown } ? FormData : never;
