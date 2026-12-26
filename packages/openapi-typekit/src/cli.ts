@@ -41,6 +41,8 @@ Options
   --root-types-keep-casing   Keep casing of root types (should only be used with --root-types)
   --make-paths-enum          Generate ApiPaths enum for all paths
   --read-write-markers       Generate $Read/$Write markers for readOnly/writeOnly properties
+  --enum-objects             Write enums (--enum, --make-paths-enum) as \`as const\` objects with union types
+  --binary-as-blob           Type binary strings (format: binary) as Blob, for file uploads and downloads
 `;
 
 /** Flags openapi-typescript renamed or removed, refused with its messages. */
@@ -163,7 +165,7 @@ async function generateApis(
         const warnings: string[] = [];
         const root = await loadFromLocation(new URL(api.root, base), loader);
         const onWarning = (warning: string) => warnings.push(warning);
-        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning })}`;
+        const types = `${HEADER}${await generateTypes(root, loader, { options, onWarning, decoratorsFor: config.decoratorsFor })}`;
         return { api, types, warnings };
       } catch (error) {
         return { api, error };
@@ -229,6 +231,10 @@ async function main(argv: readonly string[]): Promise<number> {
       `openapi-typekit doesn't lint, so the lint settings in ${path.basename(config.file)} (${settings}) have no effect.`,
     );
   }
+  if (config !== undefined && config.ignoredDecorators.length > 0) {
+    const names = config.ignoredDecorators.join(", ");
+    warn(`Redocly has no decorators named ${names}, so they have no effect in ${path.basename(config.file)}.`);
+  }
   const [input] = parsed.positionals;
   if (config !== undefined && config.apis.length > 0) {
     if (input !== undefined)
@@ -245,7 +251,11 @@ async function main(argv: readonly string[]): Promise<number> {
   const loader = new DocumentLoader(config?.headers);
   const root = input === undefined ? await loadFromStdin(loader) : await loadFromLocation(new URL(input, cwd), loader);
   // Like openapi-typescript, it prints warnings only when the types go to a file.
-  const result = `${HEADER}${await generateTypes(root, loader, { options, onWarning: output ? warn : undefined })}`;
+  const result = `${HEADER}${await generateTypes(root, loader, {
+    options,
+    onWarning: output ? warn : undefined,
+    decoratorsFor: config?.decoratorsFor,
+  })}`;
   if (!output) {
     process.stdout.write(result);
     return 0;

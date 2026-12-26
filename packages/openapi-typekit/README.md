@@ -2,7 +2,7 @@
 
 Generate TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents.
 
-openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. For OpenAPI 3.0 and 3.1 documents it generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It also types what OpenAPI 3.2 adds, which openapi-typescript leaves out. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
+openapi-typekit is a maintained, drop-in successor to [openapi-typescript](https://github.com/openapi-ts/openapi-typescript), which went into maintenance mode in September 2026. For OpenAPI 3.0 and 3.1 documents it generates the same types as openapi-typescript 7.13.0, byte for byte apart from its own name in the header and the openapi-typescript bugs it fixes, with the same command-line flags and Node API, for documents in one file or spread over several files and URLs. It also types what OpenAPI 3.2 adds, which openapi-typescript leaves out. It has no TypeScript compiler or Redocly at runtime and one dependency (js-yaml). It is not affiliated with openapi-typescript.
 
 ## Install
 
@@ -20,7 +20,19 @@ npx openapi-typekit https://example.com/openapi.json -o ./src/api-types.ts
 npx openapi-typekit ./openapi.yaml -o ./src/api-types.ts --check   # fails when the file is out of date
 ```
 
-Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
+Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). Two more, off by default: `--binary-as-blob` (`binaryAsBlob` in the Node API) types binary strings (`format: binary`) as `Blob`, for file uploads and downloads, and `--enum-objects` (`enumObjects`) writes `--enum`'s enums as `as const` objects with union types, which Node's type stripping and `erasableSyntaxOnly` accept. With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
+
+### Types for part of a document
+
+To generate types for only some operations, filter the document in `redocly.yaml` with Redocly's decorators, as openapi-typescript reads them: `filter-in` keeps what matches, `filter-out` removes it, and `remove-x-internal` removes what is marked `x-internal: true`. As with openapi-typescript, the document's own `components` stay, even those only a removed operation used.
+
+```yaml
+decorators:
+  filter-in:
+    property: tags
+    value: [pets, store] # operations tagged pets or store; `matchStrategy: all` needs every tag
+  remove-x-internal: on
+```
 
 ## Switching from openapi-typescript
 
@@ -59,7 +71,7 @@ Code written for openapi-typescript's Node API changes only the package name, un
 
 - `openapiTS` returns a result object, not TypeScript syntax nodes. `astToString(result)` gives the text, the same text openapi-typescript gives.
 - The roughly 60 exports that build TypeScript syntax trees (`tsUnion`, `NULL`, `oapiRef`, the `transform*Object` functions and the rest) aren't provided. The OpenAPI document types (`OpenAPI3`, `SchemaObject` and the others) are, with `unknown` where openapi-typescript has `any`.
-- `redocly` takes the config as a plain object, with the subset of `redocly.yaml` this tool reads: `resolve.http.headers`. A Redocly `Config` instance stops with a message.
+- `redocly` takes the config as a plain object, with the subset of `redocly.yaml` this tool reads: `resolve.http.headers` and the filtering `decorators`. A Redocly `Config` instance stops with a message.
 - `inject` is inserted as written. openapi-typescript reprints it, which can change quotes and spacing.
 - References in a document given as text, an object or a `Buffer` resolve against the `cwd` folder. openapi-typescript resolves them against its parent.
 

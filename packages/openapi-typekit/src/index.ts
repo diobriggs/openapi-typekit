@@ -32,8 +32,9 @@ export interface OpenAPITSOptions extends Partial<GenerateOptions>, Hooks {
   /** TypeScript to insert at the top of the output, as written. */
   readonly inject?: string;
   /**
-   * Redocly settings as a plain object, with the subset of `redocly.yaml` this tool reads: `resolve.http.headers`.
-   * Lint settings are ignored with a notice; decorators, preprocessors and plugins are refused.
+   * Redocly settings as a plain object, with the subset of `redocly.yaml` this tool reads: `resolve.http.headers` and
+   * the filtering decorators (`filter-in`, `filter-out`, `remove-x-internal`). Lint settings are ignored with a notice;
+   * Redocly's other decorators, preprocessors and plugins are refused.
    */
   readonly redocly?: Readonly<Record<string, unknown>>;
   /** Accepted, and ignored, as openapi-typescript ignores it. */
@@ -74,6 +75,10 @@ export default async function openapiTS(
     const settings = config.ignoredLintSettings.join(", ");
     warn?.(`openapi-typekit doesn't lint, so the lint settings in the redocly option (${settings}) have no effect.`);
   }
+  if (config !== undefined && config.ignoredDecorators.length > 0) {
+    const names = config.ignoredDecorators.join(", ");
+    warn?.(`Redocly has no decorators named ${names}, so they have no effect in the redocly option.`);
+  }
   const loader = new DocumentLoader(config?.headers);
   const root = await loadSource(source, loader, inMemoryRef(options.cwd));
   const text = await generateTypes(root, loader, {
@@ -82,6 +87,7 @@ export default async function openapiTS(
     inject: options.inject,
     silent: options.silent ?? false,
     onWarning: warn,
+    decoratorsFor: config?.decoratorsFor,
   });
   return { text };
 }

@@ -15,7 +15,7 @@ import openapiTS, {
   type OpenAPITSOptions,
 } from "../../src/index.ts";
 import { withIntendedDifferences } from "../../parity/intended-differences.ts";
-import { type Json, randomDocument, seededRandom } from "../generate/random-document.ts";
+import { type Json, randomDocument, seededRandom, withoutFixedAllOfMembers } from "../generate/random-document.ts";
 import { REFERENCE_HEADER, referenceTypeScript as ts, referenceTypes } from "../generate/reference.ts";
 
 /*
@@ -185,8 +185,15 @@ describe("options", () => {
     const instance = new Config() as unknown as NonNullable<OpenAPITSOptions["redocly"]>;
     await expect(generate(structuredClone(SPEC), { redocly: instance })).rejects.toThrow(ConfigError);
     await expect(
-      generate(structuredClone(SPEC), { redocly: { decorators: { "remove-x-internal": "on" } } }),
-    ).rejects.toThrow("the redocly option sets decorators");
+      generate(structuredClone(SPEC), { redocly: { preprocessors: { "my-preprocessor": "on" } } }),
+    ).rejects.toThrow("the redocly option sets preprocessors");
+  });
+
+  test("accepts preprocessors that Redocly reads as off", async () => {
+    const preprocessors = { empty: null, blank: "", off: "off", silenced: { severity: "off" } };
+    await expect(generate(structuredClone(SPEC), { redocly: { preprocessors } })).resolves.toBe(
+      await generate(structuredClone(SPEC)),
+    );
   });
 });
 
@@ -418,7 +425,7 @@ describe("hooks", () => {
     };
     let compared = 0;
     for (let round = 0; round < 200; round += 1) {
-      const document = randomDocument(random, round);
+      const document = withoutFixedAllOfMembers(randomDocument(random, round));
       let expected: string;
       try {
         expected = await referenceTypes(structuredClone(document), nodes);

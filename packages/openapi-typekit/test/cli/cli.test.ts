@@ -116,6 +116,22 @@ describe("the command line", () => {
     },
   );
 
+  test("--binary-as-blob types binary strings as Blob", async () => {
+    await writeFile(
+      path.join(workDir, "upload.yaml"),
+      `openapi: 3.1.0
+info: { title: Test, version: "1" }
+paths: {}
+components:
+  schemas:
+    Upload: { type: object, properties: { file: { type: string, format: binary } } }
+`,
+    );
+    const outcome = await cli(CANDIDATE, ["upload.yaml", "--binary-as-blob"], workDir);
+    expect(outcome.code).toBe(0);
+    expect(outcome.stdout).toContain("file?: Blob;");
+  });
+
   test("prints help and the version", async () => {
     expect((await cli(CANDIDATE, ["--help"], workDir)).stdout).toContain("$ openapi-typekit [input] [options]");
     expect((await cli(CANDIDATE, ["--version"], workDir)).stdout).toMatch(/^v\d+\.\d+\.\d+/);
@@ -231,7 +247,11 @@ describe("redocly.yaml", () => {
   });
 
   test.each([
-    ["decorators", "decorators:\n  remove-x-internal: on\n", "sets decorators, which change the document"],
+    [
+      "a decorator that rewrites the document",
+      "decorators:\n  info-override:\n    title: Other\n",
+      "turns on the info-override decorator",
+    ],
     ["plugins", "plugins:\n  - ./plugin.js\n", "sets plugins, which change the document"],
     ["a config it extends", "extends:\n  - ./base.yaml\n", "extends ./base.yaml, which may change the document"],
     ["references in apis", "apis:\n  $ref: ./apis.yaml\n", "References ($ref) in"],
@@ -241,6 +261,37 @@ describe("redocly.yaml", () => {
     const outcome = await cli(CANDIDATE, ["spec.yaml"], workDir);
     expect(outcome.code).toBe(1);
     expect(outcome.stderr).toContain(message);
+  });
+
+  test("applies filter-in and remove-x-internal from redocly.yaml, as openapi-typescript does", async () => {
+    await writeFiles({
+      "tagged.yaml": `openapi: 3.1.0
+info: { title: Test, version: "1" }
+paths:
+  /pets: { get: { tags: [pets], operationId: listPets, responses: { "200": { description: OK } } } }
+  /admin: { get: { tags: [admin], operationId: admin, responses: { "200": { description: OK } } } }
+  /audit: { get: { tags: [pets], x-internal: true, operationId: audit, responses: { "200": { description: OK } } } }
+`,
+      "redocly.yaml": "decorators:\n  filter-in:\n    property: tags\n    value: [pets]\n  remove-x-internal: on\n",
+    });
+    const reference = await cli(REFERENCE, ["tagged.yaml"], workDir);
+    const candidate = await cli(CANDIDATE, ["tagged.yaml"], workDir);
+    expect(candidate.code).toBe(0);
+    expect(candidate.stdout).toBe(withIntendedDifferences(Buffer.from(reference.stdout)).toString());
+    expect(candidate.stdout).toContain('"/pets"');
+    expect(candidate.stdout).not.toContain('"/admin"');
+    expect(candidate.stdout).not.toContain('"/audit"');
+  });
+
+  test("ignores, with a notice, a decorator Redocly doesn't have, as openapi-typescript does", async () => {
+    await writeFiles({ "redocly.yaml": "decorators:\n  remove-unused-components: on\n" });
+    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
+    expect(candidate.code).toBe(0);
+    expect(candidate.stdout).toBe(withIntendedDifferences(Buffer.from(reference.stdout)).toString());
+    expect(candidate.stderr).toContain(
+      "Redocly has no decorators named remove-unused-components, so they have no effect in redocly.yaml.",
+    );
   });
 
   test("ignores decorators that are off, and lint settings, generating what openapi-typescript refuses to lint", async () => {

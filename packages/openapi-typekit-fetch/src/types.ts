@@ -5,6 +5,7 @@
 
 import type {
   ErrorResponse,
+  OKStatusUnion,
   FilterKeys,
   HttpMethod,
   IsOperationRequestBodyOptional,
@@ -18,7 +19,7 @@ import type {
   SuccessResponse,
   Writable,
 } from "./helpers/index.ts";
-import type { IsAny } from "./is-any.ts";
+import type { Flatten, IsAny, JSONMediaType } from "./internal-types.ts";
 
 /** A `fetch` the client can call: the request, and the `requestInitExt` option where the runtime supports it. */
 export type Fetch = (input: Request, requestInitExt?: Record<string, unknown>) => Promise<Response>;
@@ -276,6 +277,84 @@ export type Middleware =
       onError: MiddlewareOnError;
     };
 
+/** The locations of parameters a client can supply on its own. */
+type SuppliableLocation = "header" | "query" | "cookie";
+
+/**
+ * Parameter names a client supplies on its own, by location, written as the document writes them: headers its
+ * middleware or `headers` option sets, query parameters its middleware adds, cookies the browser sends. Path and
+ * querystring parameters build the URL, so a call always passes them.
+ */
+interface SuppliedParams {
+  readonly header?: string;
+  readonly query?: string;
+  readonly cookie?: string;
+  readonly path?: never;
+  readonly querystring?: never;
+}
+
+/**
+ * The paths with the supplied parameters optional in every operation, for a client that supplies them on its own:
+ * `createClient<WithSuppliedParams<paths, { header: "Authorization" }>>(options)`. A call can still pass them.
+ */
+export type WithSuppliedParams<Paths, Supplied extends SuppliedParams> =
+  IsAny<Paths> extends true ? Paths : { [Path in keyof Paths]: SupplyPathItem<Paths[Path], Supplied> };
+
+/** A path item with the supplied parameters optional in its operations, standard and custom. */
+type SupplyPathItem<PathItem, Supplied extends SuppliedParams> =
+  IsAny<PathItem> extends true
+    ? PathItem
+    : {
+        [Key in keyof PathItem]: Key extends HttpMethod
+          ? SupplyOperation<PathItem[Key], Supplied>
+          : Key extends "additionalOperations"
+            ? { [Method in keyof PathItem[Key]]: SupplyOperation<PathItem[Key][Method], Supplied> }
+            : PathItem[Key];
+      };
+
+/** An operation with the supplied parameters optional. */
+type SupplyOperation<Operation, Supplied extends SuppliedParams> = Operation extends { parameters: unknown }
+  ? { [Key in keyof Operation]: Key extends "parameters" ? SupplyParameters<Operation[Key], Supplied> : Operation[Key] }
+  : Operation;
+
+/** The names supplied at a location of an operation's parameters, or `never`. */
+type SuppliedAt<Supplied extends SuppliedParams, Location> = Location extends SuppliableLocation & keyof Supplied
+  ? Exclude<Supplied[Location], undefined>
+  : never;
+
+/** A location's parameters with the supplied names optional; a location with none of them stays as it is. */
+type SupplyNames<Params, Names> = [Extract<keyof Params, Names>] extends [never]
+  ? Params
+  : Flatten<Omit<Params, Names & PropertyKey> & Partial<Pick<Params, Extract<keyof Params, Names>>>>;
+
+/** A location's parameters, as a call passes them once the supplied names are optional. */
+type SuppliedLocation<Parameters, Location extends keyof Parameters, Supplied extends SuppliedParams> = SupplyNames<
+  Exclude<Parameters[Location], undefined>,
+  SuppliedAt<Supplied, Location>
+>;
+
+/** Whether a call must still pass a location: it was required, and a parameter in it is required but not supplied. */
+type StaysRequired<Parameters, Location extends keyof Parameters, Supplied extends SuppliedParams> =
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the empty object type: a key is optional exactly when {} fits an object of only that key
+  {} extends Pick<Parameters, Location>
+    ? false
+    : [RequiredKeysOf<SuppliedLocation<Parameters, Location, Supplied>>] extends [never]
+      ? false
+      : true;
+
+/** An operation's parameters with the supplied names optional, and a location optional once nothing in it must be passed. */
+type SupplyParameters<Parameters, Supplied extends SuppliedParams> = Flatten<
+  {
+    [
+      Location in keyof Parameters as StaysRequired<Parameters, Location, Supplied> extends true ? Location : never
+    ]: SuppliedLocation<Parameters, Location, Supplied>;
+  } & {
+    [
+      Location in keyof Parameters as StaysRequired<Parameters, Location, Supplied> extends true ? never : Location
+    ]?: SuppliedLocation<Parameters, Location, Supplied>;
+  }
+>;
+
 /** A call's options: optional when the operation needs no parameters or body. */
 export type MaybeOptionalInit<Params, Location extends keyof Params> =
   RequiredKeysOf<FetchOptions<FilterKeys<Params, Location>>> extends never
@@ -289,7 +368,25 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
 type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & { parseAs?: Parse };
+type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
+
+/** The media types of an operation's success responses. */
+type SuccessMediaType<Operation> =
+  OKStatusUnion<ResponseObjectMap<Operation>> extends infer Response
+    ? Response extends { content: infer Content }
+      ? keyof Content
+      : never
+    : never;
+
+/**
+ * A call's `parseAs`: optional, defaulting to JSON, unless the operation's success responses all have media types
+ * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way.
+ */
+type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
+  ? { parseAs?: Parse }
+  : [Extract<SuccessMediaType<Operation>, JSONMediaType | `${string}/*`>] extends [never]
+    ? { parseAs: Exclude<Parse, "json"> }
+    : { parseAs?: Parse };
 
 /** The standard methods a path item defines. */
 type PathItemMethod<PathItem> = {

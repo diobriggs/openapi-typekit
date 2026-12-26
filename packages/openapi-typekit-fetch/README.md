@@ -37,7 +37,7 @@ if (data) {
 await client.POST("/pets", { body: { name: "Rex" } });
 ```
 
-Each call is typed from its operation: the path, its parameters and its body are checked as you write them, a key the document doesn't have is an error, and `data` and `error` take the types of the success and error responses. Every 4XX and 5XX response gives a truthy `error`, `{}` when it has no body, so `if (error)` tells a failure from a success. `response` is the `Response` itself.
+Each call is typed from its operation: the path, its parameters and its body are checked as you write them, a key the document doesn't have is an error, and `data` and `error` take the types of the success and error responses. Every 4XX and 5XX response gives a truthy `error`, `{}` when it has no body, so `if (error)` tells a failure from a success. `response` is the `Response` itself. A response that isn't JSON, such as a file or text, is read with `parseAs`, which the types require for it: `client.GET("/report", { parseAs: "blob" })`.
 
 Middleware sees every request and response:
 
@@ -49,6 +49,17 @@ client.use({
   },
 });
 ```
+
+When the document requires a parameter that the client supplies on its own, such as the `Authorization` header above or one set by the `headers` option, `WithSuppliedParams` makes it optional in every call. A call can still pass it:
+
+```ts
+import { createClient, type WithSuppliedParams } from "openapi-typekit-fetch";
+
+const client = createClient<WithSuppliedParams<paths, { header: "Authorization" }>>(options);
+await client.GET("/me"); // no `params.header.Authorization` needed
+```
+
+Names are written as the document writes them: HTTP reads header names in any case, but the generated types keep the document's spelling. It also takes `query` names, for a parameter such as an API key that middleware adds, and `cookie` names, for cookies the browser sends (the client never sends `params.cookie` itself). Path and querystring parameters build the URL, so every call passes them, and naming them is a type error.
 
 A file upload sends an object as multipart form data. Generate the types with `--binary-as-blob` so file fields are `Blob`:
 

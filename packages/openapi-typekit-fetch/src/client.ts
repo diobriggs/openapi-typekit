@@ -45,20 +45,32 @@ export interface CallResult {
   response: Response;
 }
 
+/** The client's methods for the standard HTTP methods, in the order a path item lists them. */
+export const CALL_METHODS = [
+  "GET",
+  "PUT",
+  "POST",
+  "DELETE",
+  "OPTIONS",
+  "HEAD",
+  "PATCH",
+  "TRACE",
+  "QUERY",
+] as const satisfies readonly Uppercase<HttpMethod>[];
+
+export type CallMethodName = (typeof CALL_METHODS)[number];
+
+/** An object with a value for each standard method, made by `make`. */
+export function perMethod<T>(make: (method: CallMethodName) => T): Record<CallMethodName, T> {
+  // Object.fromEntries can't know its keys are exactly CALL_METHODS.
+  return Object.fromEntries(CALL_METHODS.map((method) => [method, make(method)])) as Record<CallMethodName, T>;
+}
+
 type CallMethod = (url: string, init?: CallOptions) => Promise<CallResult>;
 
 /** The client as the runtime builds it; `createClient` returns it typed by the document's paths. */
-export interface RuntimeClient {
+export interface RuntimeClient extends Record<CallMethodName, CallMethod> {
   request(method: string, url: string, init?: CallOptions): Promise<CallResult>;
-  GET: CallMethod;
-  PUT: CallMethod;
-  POST: CallMethod;
-  DELETE: CallMethod;
-  OPTIONS: CallMethod;
-  HEAD: CallMethod;
-  PATCH: CallMethod;
-  TRACE: CallMethod;
-  QUERY: CallMethod;
   /** Validates each middleware, since JavaScript callers can pass anything. */
   use(...middleware: unknown[]): void;
   eject(...middleware: Middleware[]): void;
@@ -70,18 +82,7 @@ export interface RuntimeClient {
  */
 const EMPTY_ERROR = (): Record<string, undefined> => ({});
 
-/** The methods a path item has fields for. */
-const HTTP_METHODS: ReadonlySet<string> = new Set<HttpMethod>([
-  "get",
-  "put",
-  "post",
-  "delete",
-  "options",
-  "head",
-  "patch",
-  "trace",
-  "query",
-]);
+const STANDARD_METHODS: ReadonlySet<string> = new Set(CALL_METHODS);
 
 function isMiddleware(value: object): value is Middleware {
   return "onRequest" in value || "onResponse" in value || "onError" in value;
@@ -329,38 +330,10 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
   const client: RuntimeClient = {
     request(method, url, init) {
       // A standard method is sent in uppercase, a custom one exactly as the document writes it.
-      return coreFetch(url, {
-        ...init,
-        method: HTTP_METHODS.has(method.toLowerCase()) ? method.toUpperCase() : method,
-      });
+      const standard = method.toUpperCase();
+      return coreFetch(url, { ...init, method: STANDARD_METHODS.has(standard) ? standard : method });
     },
-    GET(url, init) {
-      return coreFetch(url, { ...init, method: "GET" });
-    },
-    PUT(url, init) {
-      return coreFetch(url, { ...init, method: "PUT" });
-    },
-    POST(url, init) {
-      return coreFetch(url, { ...init, method: "POST" });
-    },
-    DELETE(url, init) {
-      return coreFetch(url, { ...init, method: "DELETE" });
-    },
-    OPTIONS(url, init) {
-      return coreFetch(url, { ...init, method: "OPTIONS" });
-    },
-    HEAD(url, init) {
-      return coreFetch(url, { ...init, method: "HEAD" });
-    },
-    PATCH(url, init) {
-      return coreFetch(url, { ...init, method: "PATCH" });
-    },
-    TRACE(url, init) {
-      return coreFetch(url, { ...init, method: "TRACE" });
-    },
-    QUERY(url, init) {
-      return coreFetch(url, { ...init, method: "QUERY" });
-    },
+    ...perMethod<CallMethod>((method) => (url, init) => coreFetch(url, { ...init, method })),
     use(...middleware) {
       for (const m of middleware) {
         if (!m) {

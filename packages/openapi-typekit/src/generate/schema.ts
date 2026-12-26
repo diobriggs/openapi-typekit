@@ -183,7 +183,9 @@ function oneOfSource(schema: JsonObject): unknown {
 
 function listOf(value: unknown, keyword: string): readonly unknown[] {
   if (!Array.isArray(value)) throw new DocumentError(`${keyword} must be an array, got ${typeof value}`);
-  return value;
+  // A hole, where a redocly.yaml decorator deleted a member it emptied, is read as `undefined`, as openapi-typescript's
+  // loops read it: a oneOf or anyOf member that is `never`.
+  return Array.from(value);
 }
 
 function unionMembers(items: readonly unknown[], keyword: string, options: TransformOptions): TypeNode[] {
@@ -192,10 +194,55 @@ function unionMembers(items: readonly unknown[], keyword: string, options: Trans
   );
 }
 
-function allOfMembers(items: readonly unknown[], required: unknown, options: TransformOptions): TypeNode[] {
+/** Keywords that only annotate a schema. */
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  "title",
+  "description",
+  "$comment",
+  "deprecated",
+  "example",
+  "examples",
+]);
+
+/**
+ * Whether an `allOf` member adds no type of its own, only `required` or nothing: annotations, `required`, and at most
+ * `type: object` or an empty `properties`. openapi-typescript typed such a member by itself, which lost its `required`
+ * (openapi-typescript #1474) or, for an empty object, intersected `Record<string, never>`, which made every property
+ * `never` (#1520). Annotation-only members, and empty objects under `emptyObjectsUnknown`, already gave usable types
+ * and keep them.
+ */
+function addsOnlyRequired(item: JsonObject, options: TransformOptions): boolean {
+  const onlyRequired = Object.entries(item).every(
+    ([key, value]) =>
+      ANNOTATIONS.has(key) ||
+      key === "required" ||
+      (key === "type" && value === "object") ||
+      (key === "properties" && isRecord(value) && Object.keys(value).length === 0),
+  );
+  const emptyObject = (item.type === "object" || "properties" in item) && !options.ctx.options.emptyObjectsUnknown;
+  return onlyRequired && (spreadRequired(item.required).length > 0 || emptyObject);
+}
+
+/**
+ * The types an `allOf` intersects. A member that adds only `required` leaves the intersection, and its `required`
+ * joins the parent's, which applies to every other member, unless no member adds a type.
+ */
+function allOfMembers(items: readonly unknown[], parentRequired: unknown, options: TransformOptions): TypeNode[] {
   const { ctx } = options;
-  return items.map((item) => {
-    if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${options.path}`);
+  // A member a decorator emptied adds nothing (openapi-typescript stops on it).
+  const members = items
+    .filter((item) => item !== undefined)
+    .map((item) => {
+      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${options.path}`);
+      return item;
+    });
+  const requiredOnly = members.filter((item) => addsOnlyRequired(item, options));
+  const typed = members.filter((item) => !requiredOnly.includes(item));
+  const required =
+    requiredOnly.length > 0 && typed.length > 0
+      ? [...spreadRequired(parentRequired), ...requiredOnly.flatMap((item) => spreadRequired(item.required))]
+      : parentRequired;
+  return (typed.length > 0 ? typed : members).map((item) => {
     let itemType: TypeNode;
     if ("$ref" in item) {
       itemType = transformSchema(item, options);
@@ -251,6 +298,21 @@ function requiredIncludes(required: unknown, key: string): boolean | undefined {
   throw new DocumentError(`required must be an array, got ${typeof required}`);
 }
 
+/** The type `binaryAsBlob` gives binary strings. */
+const BLOB = reference("Blob");
+
+/**
+ * Whether a string schema is binary data, which `binaryAsBlob` types as `Blob`: `format: binary`, or, from OpenAPI 3.1,
+ * where JSON Schema's `contentMediaType` describes media, a `contentMediaType` without a `contentEncoding` (which
+ * would make it text, such as base64).
+ */
+function isBinary(schema: JsonObject, options: TransformOptions): boolean {
+  const { ctx } = options;
+  if (!ctx.options.binaryAsBlob) return false;
+  if (schema.format === "binary") return true;
+  return ctx.version !== "3.0" && "contentMediaType" in schema && !("contentEncoding" in schema);
+}
+
 /** The schema's own type, before `allOf`, `anyOf` and `oneOf` (`transformSchemaObjectCore`). */
 function transformSchemaCore(schema: JsonObject, options: TransformOptions): TypeNode | undefined {
   const { ctx } = options;
@@ -259,7 +321,7 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
     if (transformed) return transformed.questionToken ? unionNode([transformed.type, UNDEFINED]) : transformed.type;
     const { type } = schema;
     if (type === "null") return NULL;
-    if (type === "string") return STRING;
+    if (type === "string") return isBinary(schema, options) ? BLOB : STRING;
     if (type === "number" || type === "integer") return NUMBER;
     if (type === "boolean") return BOOLEAN;
     if (type === "array") return arrayType(schema, options);

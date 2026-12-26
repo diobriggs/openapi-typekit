@@ -10,7 +10,9 @@ The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and open
 - Fixes for openapi-fetch's response and request body types: readonly arrays, `allOf` members after narrowing, tuples and `null` properties; for every 2xx, 4xx and 5xx status declared, not only the ones in a fixed list; and for bodies whose properties are all optional, which accepted any value.
 - OpenAPI 3.2: `client.QUERY` and the path-based `.QUERY()`, custom methods through `client.request`, sent exactly as the document writes them, and `querystring` parameters, form-encoded by the query serializer or written by a `querystringSerializer` for other media types. `HttpMethod` includes `"query"`.
 - A path-based client has only the methods its path defines.
+- `WithSuppliedParams` makes the header, query or cookie parameters a client supplies on its own, through middleware or its `headers` option, optional in every call.
 - An empty or blank JSON body is no data, instead of a parse error.
+- A call to an operation whose success responses aren't JSON, such as a file or text, must say how to read them with `parseAs`, instead of failing at runtime.
 - File uploads: with `Content-Type: multipart/form-data`, an object body is sent as `FormData`, a `FormData` body is typed for multipart operations, and a hand-set multipart `Content-Type` no longer drops the boundary.
 - An operation whose only response is `default` types `data` from it, instead of `never`.
 - Every 4XX and 5XX response gives a truthy `error`: its body, or `{}` when it has none, so `if (error)` always tells a failure from a success.

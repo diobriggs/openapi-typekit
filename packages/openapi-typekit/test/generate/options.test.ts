@@ -1,7 +1,8 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { generate } from "../../src/generate.ts";
 import { type GenerateOptions, OPTION_NAMES } from "../../src/generate/options.ts";
-import { type Json, randomDocument, seededRandom } from "./random-document.ts";
+import { type Json, randomDocument, seededRandom, withoutFixedAllOfMembers } from "./random-document.ts";
 import { generateWithReference } from "./reference.ts";
 
 /*
@@ -104,7 +105,10 @@ const DOCUMENT: Json = {
   },
 };
 
-const BOOLEAN_OPTIONS = OPTION_NAMES;
+/** Options openapi-typescript doesn't have, tested on their own below. */
+const TYPEKIT_OPTIONS: ReadonlySet<string> = new Set(["binaryAsBlob", "enumObjects"]);
+
+const BOOLEAN_OPTIONS = OPTION_NAMES.filter((name) => !TYPEKIT_OPTIONS.has(name));
 
 describe("options", () => {
   test.each(BOOLEAN_OPTIONS)("%s alone", async (name) => {
@@ -137,7 +141,7 @@ describe("options", () => {
       const options = Object.fromEntries(
         BOOLEAN_OPTIONS.filter(() => random() < 0.25).map((name) => [name, name !== "defaultNonNullable"]),
       );
-      const generated = randomDocument(random, round);
+      const generated = withoutFixedAllOfMembers(randomDocument(random, round));
       // Length ranges are an intended difference with arrayLength, tested on their own below.
       const document = options.arrayLength ? withoutLengthRanges(generated) : generated;
       const expected = await generateWithReference(document, options);
@@ -208,5 +212,117 @@ describe("arrayLength, where openapi-typescript's bugs are fixed", () => {
       "        Range: [\n        ] | [\n            string\n        ] | [",
     );
     expect(expected.ok && expected.output).toContain("        TextMaximum: never;");
+  });
+});
+
+describe("binaryAsBlob, an option openapi-typescript doesn't have (openapi-typescript #1214)", () => {
+  /** A document whose Upload schema has a `file` property with the given schema. */
+  const upload = (version: string, file: Json): Json => ({
+    openapi: version,
+    info: { title: "Test", version: "1.0.0" },
+    paths: {},
+    components: { schemas: { Upload: { type: "object", properties: { file, name: { type: "string" } } } } },
+  });
+
+  test("types format: binary as Blob, in OpenAPI 3.0 and 3.1", async () => {
+    for (const version of ["3.0.3", "3.1.0"]) {
+      const output = await generate(upload(version, { type: "string", format: "binary" }), { binaryAsBlob: true });
+      expect(output, version).toContain("file?: Blob;");
+      expect(output, version).toContain("name?: string;");
+    }
+  });
+
+  test("keeps null for a nullable binary", async () => {
+    const nullable30 = upload("3.0.3", { type: "string", format: "binary", nullable: true });
+    const nullable31 = upload("3.1.0", { type: ["string", "null"], format: "binary" });
+    expect(await generate(nullable30, { binaryAsBlob: true })).toContain("file?: Blob | null;");
+    expect(await generate(nullable31, { binaryAsBlob: true })).toContain("file?: Blob | null;");
+  });
+
+  test("from OpenAPI 3.1, also types a string with contentMediaType and no contentEncoding as Blob", async () => {
+    const raw = { type: "string", contentMediaType: "image/png" };
+    const encoded = { type: "string", contentMediaType: "image/png", contentEncoding: "base64" };
+    expect(await generate(upload("3.1.0", raw), { binaryAsBlob: true })).toContain("file?: Blob;");
+    expect(await generate(upload("3.1.0", encoded), { binaryAsBlob: true })).toContain("file?: string;");
+    // contentMediaType isn't an OpenAPI 3.0 keyword.
+    expect(await generate(upload("3.0.3", raw), { binaryAsBlob: true })).toContain("file?: string;");
+  });
+
+  test("leaves base64 text and every string without the option as string, as openapi-typescript does", async () => {
+    expect(await generate(upload("3.0.3", { type: "string", format: "byte" }), { binaryAsBlob: true })).toContain(
+      "file?: string;",
+    );
+    const document = upload("3.1.0", { type: "string", format: "binary" });
+    const expected = await generateWithReference(document);
+    if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
+    expect(await generate(structuredClone(document))).toBe(expected.output);
+  });
+});
+
+/** TypeScript's errors for generated types, compiled on their own with the given options. */
+function compileErrors(source: string, options: ts.CompilerOptions): string[] {
+  const fileName = "/generated.ts";
+  const compilerOptions = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2022, ...options };
+  const host = ts.createCompilerHost(compilerOptions);
+  const readFile = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, version) =>
+    name === fileName ? ts.createSourceFile(name, source, version) : readFile(name, version);
+  const program = ts.createProgram([fileName], compilerOptions, host);
+  return ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+}
+
+describe("enumObjects, an option openapi-typescript doesn't have (openapi-typescript #2366, #941)", () => {
+  const document: Json = {
+    openapi: "3.1.0",
+    info: { title: "Test", version: "1.0.0" },
+    paths: {},
+    components: {
+      schemas: {
+        Status: { type: "string", enum: ["available", "sold out"], "x-enum-descriptions": ["In stock", "None left"] },
+        Level: { type: "integer", enum: [1, 2] },
+        Pet: { type: "object", required: ["status"], properties: { status: { $ref: "#/components/schemas/Status" } } },
+      },
+    },
+  };
+
+  test("with enum, exports each enum as an as const object and a union type of the same name", async () => {
+    const output = await generate(structuredClone(document), { enum: true, enumObjects: true });
+    expect(output).toContain(`export const Status = {
+    // In stock
+    available: "available",
+    // None left
+    sold_out: "sold out"
+} as const;
+export type Status = (typeof Status)[keyof typeof Status];`);
+    expect(output).toContain(`export const Level = {
+    Value1: 1,
+    Value2: 2
+} as const;
+export type Level = (typeof Level)[keyof typeof Level];`);
+    expect(output).not.toContain("export enum");
+  });
+
+  test("compiles under erasableSyntaxOnly, which TypeScript enums don't", async () => {
+    const objects = await generate(structuredClone(document), { enum: true, enumObjects: true });
+    const enums = await generate(structuredClone(document), { enum: true });
+    expect(compileErrors(objects, { erasableSyntaxOnly: true })).toEqual([]);
+    expect(compileErrors(enums, { erasableSyntaxOnly: true }).join(" ")).toContain("erasableSyntaxOnly");
+  });
+
+  test("writes makePathsEnum's ApiPaths the same way", async () => {
+    const withPaths = { ...(document as Record<string, Json>), paths: { "/pets": { get: { responses: {} } } } };
+    const output = await generate(withPaths, { makePathsEnum: true, enumObjects: true });
+    expect(output).toContain(`export const ApiPaths = {
+    GetPets: "/pets"
+} as const;
+export type ApiPaths = (typeof ApiPaths)[keyof typeof ApiPaths];`);
+  });
+
+  test("changes nothing without enum or makePathsEnum", async () => {
+    const expected = await generateWithReference(document);
+    if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
+    expect(await generate(structuredClone(document), { enumObjects: true })).toBe(expected.output);
   });
 });

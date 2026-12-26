@@ -4,7 +4,7 @@
  * internal inference helpers.
  */
 
-import type { IsAny } from "../is-any.ts";
+import type { Flatten, IsAny, JSONMediaType } from "../internal-types.ts";
 
 // HTTP
 
@@ -199,9 +199,6 @@ export type FilterKeys<Obj, Matchers> = Obj[keyof Obj & Matchers];
 /** Any `type/subtype` media type. */
 export type MediaType = `${string}/${string}`;
 
-/** JSON media types: `application/json`, and the `+json` structured syntax suffix (RFC 6839), such as `application/problem+json`. */
-type JSONMediaType = `${string}/json` | `${string}/${string}+json`;
-
 /** The values of a content map's JSON media types. */
 export type JSONLike<T> = FilterKeys<T, JSONMediaType>;
 
@@ -257,12 +254,6 @@ export type Readable<T> =
             : T extends object
               ? { [K in keyof T as IsMarked<T[K], $Write<unknown>> extends true ? never : K]: Readable<T[K]> }
               : T;
-
-/**
- * An intersection as one object type. TypeScript rejects a value that shares no property with an object type whose
- * properties are all optional, but not with an intersection that includes `{}`, so `Writable` returns one object type.
- */
-type Flatten<T> = { [K in keyof T]: T[K] };
 
 /** The type as it is written in a request: `$Read` properties removed, `$Write` ones unwrapped. */
 export type Writable<T> =
