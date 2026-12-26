@@ -245,17 +245,30 @@ function mediaType(contentType: string | null): string | undefined {
 }
 
 /**
- * A body as `fetch` sends it: `FormData` as is, form data for an object under `multipart/form-data`, URL-encoded for
- * that content type, a string as written for a `text/*` one, and JSON otherwise.
+ * What a value is, by the tag every realm gives it: `Object` for an object of fields (a class instance included),
+ * `FormData`, `Blob`, `File`, `Date`. Unlike `instanceof`, it also recognizes a value from another realm, such as an
+ * iframe.
+ */
+function kind(value: unknown): string {
+  return Object.prototype.toString.call(value).slice(8, -1);
+}
+
+/** Whether a value is `FormData`, from this realm or another. */
+export function isFormData(value: unknown): value is FormData {
+  return kind(value) === "FormData";
+}
+
+/**
+ * A body as `fetch` sends it: `FormData` as is, form data for an object of fields under `multipart/form-data`,
+ * URL-encoded for that content type, a string as written for a `text/*` one, and JSON otherwise.
  */
 export function defaultBodySerializer(body: unknown, headers: Headers): RequestInit["body"] {
-  if (body instanceof FormData) {
+  if (isFormData(body)) {
     return body;
   }
   const type = mediaType(headers.get("Content-Type"));
-  // Any object, as JSON would take it: a class instance or one from another realm, such as an iframe, included.
-  if (type === "multipart/form-data" && typeof body === "object" && body !== null) {
-    return formDataOf(body);
+  if (type === "multipart/form-data" && kind(body) === "Object") {
+    return formDataOf(body as object);
   }
   if (typeof body === "string" && type?.startsWith("text/")) {
     return body;
@@ -278,10 +291,11 @@ function formDataOf(body: object): FormData {
     if (value === undefined || value === null) {
       return;
     }
-    if (value instanceof Blob) {
-      form.append(name, value);
-    } else if (value instanceof Date) {
-      form.append(name, value.toISOString());
+    const valueKind = kind(value);
+    if (valueKind === "Blob" || valueKind === "File") {
+      form.append(name, value as Blob);
+    } else if (valueKind === "Date") {
+      form.append(name, (value as Date).toISOString());
     } else if (typeof value === "object") {
       form.append(name, JSON.stringify(value));
     } else {

@@ -70,6 +70,16 @@ export const method: HttpMethod = "get";
 export type Pet = Readable<{ name: string }> & Writable<{ name: string }>;
 `;
 
+// A project whose globals type Blob as any: the helpers still strip the read and write markers.
+const ANY_BLOB_CONSUMER = `import type { $Read, Readable } from "openapi-typekit-fetch/helpers";
+
+declare global {
+  var Blob: any;
+}
+
+export const pet: Readable<{ id: $Read<string> }> = { id: "1" };
+`;
+
 /** The compiler options for each check, and the consumer file it checks. */
 const TYPE_CHECKS: readonly {
   readonly name: string;
@@ -84,6 +94,11 @@ const TYPE_CHECKS: readonly {
   {
     name: "for the helpers alone, without the DOM's or Node's types",
     file: "helpers-consumer.ts",
+    options: ["--module", "preserve", "--moduleResolution", "bundler", "--lib", "es2022"],
+  },
+  {
+    name: "for the helpers in a project whose Blob is any",
+    file: "any-blob-consumer.ts",
     options: ["--module", "preserve", "--moduleResolution", "bundler", "--lib", "es2022"],
   },
   {
@@ -140,6 +155,7 @@ try {
   writeFileSync(path.join(project, "required.cjs"), CJS);
   for (const file of ["consumer.ts", "consumer.mts", "consumer.cts"]) writeFileSync(path.join(project, file), CONSUMER);
   writeFileSync(path.join(project, "helpers-consumer.ts"), HELPERS_CONSUMER);
+  writeFileSync(path.join(project, "any-blob-consumer.ts"), ANY_BLOB_CONSUMER);
   npm(["install", "--no-audit", "--no-fund", "--ignore-scripts", tarball], project);
 
   const expected = JSON.stringify(Object.values(RUNTIME_EXPORTS));

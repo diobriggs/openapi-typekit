@@ -60,6 +60,41 @@ test("POST a body with a file, as openapi-fetch's test sends it", async ({ page 
   expect(data).toMatchObject({ method: "POST", text: JSON.stringify({ message: "Form", file: {} }) });
 });
 
+test("an iframe's File, Date and FormData are sent as form data by what they are (#1214)", async ({ page }) => {
+  const sent = await page.evaluate(async () => {
+    const { createClient } = await import("openapi-typekit-fetch");
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const realm = frame.contentWindow as unknown as typeof globalThis;
+    let request: Request | undefined;
+    const client = createClient<paths>({
+      baseUrl: "/api/v1",
+      fetch: (sentRequest) => {
+        request = sentRequest;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    const headers = { "Content-Type": "multipart/form-data" };
+    const file = new realm.File(["Hello, World!"], "hello.txt");
+    await client.POST("/multi-form", { body: { message: "Form", file, at: new realm.Date(0) } as never, headers });
+    const objectForm = await request?.formData();
+    const fields = new realm.FormData();
+    fields.append("message", "FormData");
+    await client.POST("/multi-form", { body: fields as never, headers });
+    const type = request?.headers.get("Content-Type");
+    const fieldsForm = await request?.formData();
+    const uploaded = objectForm?.get("file");
+    return {
+      file: uploaded instanceof Blob ? await uploaded.text() : uploaded,
+      at: objectForm?.get("at"),
+      message: fieldsForm?.get("message"),
+      type,
+    };
+  });
+  expect(sent).toMatchObject({ file: "Hello, World!", at: "1970-01-01T00:00:00.000Z", message: "FormData" });
+  expect(sent.type).toMatch(/^multipart\/form-data; boundary=/);
+});
+
 test("QUERY, with its body (OpenAPI 3.2)", async ({ page }) => {
   const data = (await page.evaluate(async () => {
     const { createClient } = await import("openapi-typekit-fetch");

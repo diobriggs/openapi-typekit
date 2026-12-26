@@ -218,20 +218,42 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
     },
   );
 
-  test("a body serializer that returns FormData gets fetch's own Content-Type, and is typed for FormData", async () => {
+  test("a body serializer that returns FormData gets fetch's own Content-Type", async () => {
     const { request, form } = await upload({
       body: { file: new Blob(["x"]), name: "notes" },
       headers: { "Content-Type": "multipart/form-data" },
-      bodySerializer: (body) => {
-        // A call can pass FormData as the body, so the serializer can be given one.
-        expectTypeOf<FormData>().toExtend<typeof body>();
+      // Typed by the operation's body, as in openapi-fetch's documented upload.
+      bodySerializer(body) {
         const data = new FormData();
-        data.append("name", body instanceof FormData ? "form" : body.name);
+        data.append("name", body.name);
         return data;
       },
     });
     expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=/);
     expect(form.get("name")).toBe("notes");
+  });
+
+  test("a FormData body is sent as it is, so it takes no body serializer", () => {
+    // Never called: only the types are checked.
+    // @ts-expect-error -- the serializer is typed for the operation's body, which FormData isn't
+    const call = () => upload({ body: new FormData(), bodySerializer: () => "" });
+    expectTypeOf(call).toBeFunction();
+  });
+
+  test("only an object of fields becomes form data: another body is sent as JSON, as openapi-fetch sends it", async () => {
+    for (const body of [["a", "b"], new Date(0)]) {
+      let sent: Request | undefined;
+      const client = createClient<uploadPaths>({
+        baseUrl: "https://api.example.com",
+        fetch: (request) => {
+          sent = request;
+          return Promise.resolve(new Response(null, { status: 204 }));
+        },
+      });
+      // The types allow neither; a body typed loosely can still be one.
+      await client.POST("/uploads", { body: body as never, headers: { "Content-Type": "multipart/form-data" } });
+      expect(await sent?.text()).toBe(JSON.stringify(body));
+    }
   });
 
   test("FormData is a body only where the request body can be multipart/form-data", () => {
@@ -252,6 +274,11 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
           requestBody: { content: { "application/json": { name: string } } };
           responses: { 204: { headers: Record<string, unknown>; content?: never } };
         };
+        patch: {
+          parameters: { query?: never; header?: never; path?: never; cookie?: never };
+          requestBody?: { content: { "multipart/form-data": { name?: string } } };
+          responses: { 204: { headers: Record<string, unknown>; content?: never } };
+        };
       };
     }
     const client = createClient<otherPaths>();
@@ -264,6 +291,9 @@ describe("multipart bodies (openapi-typescript #1214)", () => {
       client.POST("/pets", { body: form }),
       // @ts-expect-error -- a request body that is JSON only
       client.PUT("/pets", { body: form }),
+      // An optional multipart body takes FormData and stays optional.
+      client.PATCH("/pets", { body: form }),
+      client.PATCH("/pets"),
     ];
     expectTypeOf(calls).toBeFunction();
   });

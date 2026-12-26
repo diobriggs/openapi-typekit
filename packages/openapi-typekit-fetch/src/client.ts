@@ -4,7 +4,7 @@
 
 import type { HttpMethod, MediaType } from "./helpers/index.ts";
 import { createFinalURL, mergeHeaders, randomID, removeTrailingSlash } from "./request.ts";
-import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer } from "./serialize.ts";
+import { createQuerySerializer, defaultBodySerializer, defaultPathSerializer, isFormData } from "./serialize.ts";
 import type {
   Client,
   ClientBodySerializer,
@@ -169,7 +169,7 @@ export function createClient<Paths extends {}, Media extends MediaType = MediaTy
       params.header,
     );
     // fetch gives a FormData body its own Content-Type, with the boundary it picks, which one set by hand can't know.
-    if (serializedBody instanceof FormData) {
+    if (isFormData(serializedBody)) {
       finalHeaders.delete("Content-Type");
     }
 

@@ -239,9 +239,14 @@ type MappedArray<T extends readonly unknown[], Item> = T extends unknown[] ? Ite
 
 /**
  * The global `Blob`, which `Readable` and `Writable` leave as it is, read from `globalThis` so the helpers compile in a
- * project without the DOM's or Node's types, where it is `never`. @types/node declares its own globals the same way.
+ * project without the DOM's or Node's types, where it is `never`. It is `never` too where the project types Blob as
+ * `any`, which would match every type. @types/node declares its own globals the same way.
  */
-type GlobalBlob = typeof globalThis extends { Blob: { prototype: infer Instance } } ? Instance : never;
+type GlobalBlob = typeof globalThis extends { Blob: { prototype: infer Instance } }
+  ? unknown extends Instance
+    ? never
+    : Instance
+  : never;
 
 /** The type as it is read in a response: `$Write` properties removed, `$Read` ones unwrapped. */
 export type Readable<T> =
