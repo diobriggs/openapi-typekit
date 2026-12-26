@@ -172,3 +172,33 @@ function randomEnum(random: Random): Record<string, Json> {
   if (random() < 0.1) schema["x-enumNames"] = values.map((_, index) => `alt_${String(index)}`);
   return schema;
 }
+
+/** Keywords that only annotate a schema, as the generator reads them for allOf members. */
+const ANNOTATIONS = new Set(["title", "description", "$comment", "deprecated", "example", "examples"]);
+
+/**
+ * A copy without the allOf members whose types the generator fixes (openapi-typescript #1474, #1520): members with
+ * only annotations, `required`, `type: object` or an empty `properties`, that list `required` or are objects. The
+ * random comparisons with openapi-typescript then cover everything else; the fix has its own tests.
+ */
+export function withoutFixedAllOfMembers(value: Json): Json {
+  if (Array.isArray(value)) return value.map(withoutFixedAllOfMembers);
+  if (value === null || typeof value !== "object") return value;
+  const copy = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withoutFixedAllOfMembers(entry)]));
+  if (!Array.isArray(copy.allOf)) return copy;
+  const kept = copy.allOf.filter((member) => !isFixedAllOfMember(member));
+  return kept.length > 0 ? { ...copy, allOf: kept } : copy;
+}
+
+function isFixedAllOfMember(member: Json): boolean {
+  if (member === null || typeof member !== "object" || Array.isArray(member)) return false;
+  const onlyRequired = Object.entries(member).every(
+    ([key, entry]) =>
+      ANNOTATIONS.has(key) ||
+      key === "required" ||
+      (key === "type" && entry === "object") ||
+      (key === "properties" && entry !== null && typeof entry === "object" && Object.keys(entry).length === 0),
+  );
+  const listsRequired = Array.isArray(member.required) && member.required.length > 0;
+  return onlyRequired && (listsRequired || member.type === "object" || "properties" in member);
+}

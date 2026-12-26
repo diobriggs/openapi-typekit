@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { generate } from "../../src/generate.ts";
 import { type GenerateOptions, OPTION_NAMES } from "../../src/generate/options.ts";
-import { type Json, randomDocument, seededRandom } from "./random-document.ts";
+import { type Json, randomDocument, seededRandom, withoutFixedAllOfMembers } from "./random-document.ts";
 import { generateWithReference } from "./reference.ts";
 
 /*
@@ -137,7 +137,7 @@ describe("options", () => {
       const options = Object.fromEntries(
         BOOLEAN_OPTIONS.filter(() => random() < 0.25).map((name) => [name, name !== "defaultNonNullable"]),
       );
-      const generated = randomDocument(random, round);
+      const generated = withoutFixedAllOfMembers(randomDocument(random, round));
       // Length ranges are an intended difference with arrayLength, tested on their own below.
       const document = options.arrayLength ? withoutLengthRanges(generated) : generated;
       const expected = await generateWithReference(document, options);

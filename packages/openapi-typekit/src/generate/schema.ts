@@ -192,10 +192,52 @@ function unionMembers(items: readonly unknown[], keyword: string, options: Trans
   );
 }
 
-function allOfMembers(items: readonly unknown[], required: unknown, options: TransformOptions): TypeNode[] {
+/** Keywords that only annotate a schema. */
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  "title",
+  "description",
+  "$comment",
+  "deprecated",
+  "example",
+  "examples",
+]);
+
+/**
+ * Whether an `allOf` member adds no type of its own, only `required` or nothing: annotations, `required`, and at most
+ * `type: object` or an empty `properties`. openapi-typescript typed such a member by itself, which lost its `required`
+ * (openapi-typescript #1474) or, for an empty object, intersected `Record<string, never>`, which made every property
+ * `never` (#1520). Annotation-only members, and empty objects under `emptyObjectsUnknown`, already gave usable types
+ * and keep them.
+ */
+function addsOnlyRequired(item: JsonObject, options: TransformOptions): boolean {
+  const onlyRequired = Object.entries(item).every(
+    ([key, value]) =>
+      ANNOTATIONS.has(key) ||
+      key === "required" ||
+      (key === "type" && value === "object") ||
+      (key === "properties" && isRecord(value) && Object.keys(value).length === 0),
+  );
+  const emptyObject = (item.type === "object" || "properties" in item) && !options.ctx.options.emptyObjectsUnknown;
+  return onlyRequired && (spreadRequired(item.required).length > 0 || emptyObject);
+}
+
+/**
+ * The types an `allOf` intersects. A member that adds only `required` leaves the intersection, and its `required`
+ * joins the parent's, which applies to every other member, unless no member adds a type.
+ */
+function allOfMembers(items: readonly unknown[], parentRequired: unknown, options: TransformOptions): TypeNode[] {
   const { ctx } = options;
-  return items.map((item) => {
+  const members = items.map((item) => {
     if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${options.path}`);
+    return item;
+  });
+  const requiredOnly = members.filter((item) => addsOnlyRequired(item, options));
+  const typed = members.filter((item) => !requiredOnly.includes(item));
+  const required =
+    requiredOnly.length > 0 && typed.length > 0
+      ? [...spreadRequired(parentRequired), ...requiredOnly.flatMap((item) => spreadRequired(item.required))]
+      : parentRequired;
+  return (typed.length > 0 ? typed : members).map((item) => {
     let itemType: TypeNode;
     if ("$ref" in item) {
       itemType = transformSchema(item, options);

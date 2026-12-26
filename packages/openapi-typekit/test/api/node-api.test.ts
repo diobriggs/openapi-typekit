@@ -15,7 +15,7 @@ import openapiTS, {
   type OpenAPITSOptions,
 } from "../../src/index.ts";
 import { withIntendedDifferences } from "../../parity/intended-differences.ts";
-import { type Json, randomDocument, seededRandom } from "../generate/random-document.ts";
+import { type Json, randomDocument, seededRandom, withoutFixedAllOfMembers } from "../generate/random-document.ts";
 import { REFERENCE_HEADER, referenceTypeScript as ts, referenceTypes } from "../generate/reference.ts";
 
 /*
@@ -418,7 +418,7 @@ describe("hooks", () => {
     };
     let compared = 0;
     for (let round = 0; round < 200; round += 1) {
-      const document = randomDocument(random, round);
+      const document = withoutFixedAllOfMembers(randomDocument(random, round));
       let expected: string;
       try {
         expected = await referenceTypes(structuredClone(document), nodes);

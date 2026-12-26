@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { generate } from "../../src/generate.ts";
-import { type Json, randomDocument, seededRandom } from "./random-document.ts";
+import { type Json, randomDocument, seededRandom, withoutFixedAllOfMembers } from "./random-document.ts";
 import { generateWithReference } from "./reference.ts";
 
 /*
@@ -341,6 +341,60 @@ describe("paths and operations", () => {
   });
 });
 
+describe("allOf members that add no type, where openapi-typescript's bugs are fixed (#1474, #1520)", () => {
+  const base = { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } };
+  const ref = { $ref: "#/components/schemas/Base" };
+
+  test("a member that only lists required makes those properties required", async () => {
+    const output = await generate(withSchemas({ Base: base, Named: { allOf: [ref, { required: ["name"] }] } }));
+    expect(output).toContain('Named: WithRequired<components["schemas"]["Base"], "name">;');
+    expect(output).toContain("type WithRequired<T, K extends keyof T> = T & {");
+  });
+
+  test("so does one that also says type: object", async () => {
+    const output = await generate(
+      withSchemas({ Base: base, Named: { allOf: [ref, { type: "object", required: ["name"] }] } }),
+    );
+    expect(output).toContain('Named: WithRequired<components["schemas"]["Base"], "name">;');
+  });
+
+  test("an empty object member no longer turns every property into never", async () => {
+    const output = await generate(
+      withSchemas({
+        Base: base,
+        Plain: { allOf: [ref, { type: "object" }] },
+        Empty: { allOf: [ref, { type: "object", properties: {} }] },
+      }),
+    );
+    expect(output).toContain('Plain: components["schemas"]["Base"];');
+    expect(output).toContain('Empty: components["schemas"]["Base"];');
+    expect(output).not.toContain("& Record<string, never>");
+  });
+
+  test("required from such a member reaches inline members too", async () => {
+    const output = await generate(
+      withSchemas({
+        Inline: { allOf: [{ type: "object", properties: { a: { type: "string" } } }, { required: ["a"] }] },
+      }),
+    );
+    expect(output).toContain(`        Inline: {
+            a: string;
+        };`);
+  });
+
+  test("output that already worked is unchanged", async () => {
+    // An annotation-only member, and an empty object under emptyObjectsUnknown, already gave usable types.
+    const document = withSchemas({
+      Base: base,
+      Described: { allOf: [ref, { description: "Just a note" }] },
+      Plain: { allOf: [ref, { type: "object" }] },
+    });
+    const expected = await generateWithReference(document, { emptyObjectsUnknown: true });
+    if (!expected.ok) throw new Error(`The reference rejected the test document: ${expected.error}`);
+    expect(await generate(structuredClone(document), { emptyObjectsUnknown: true })).toBe(expected.output);
+  });
+});
+
 describe("refusals", () => {
   test("refuses what openapi-typescript refuses", async () => {
     await expectBothToReject({ swagger: "2.0", info, paths: {} });
@@ -394,7 +448,7 @@ describe("random documents", () => {
     const random = seededRandom(0x0a91);
     let compared = 0;
     for (let round = 0; round < 1000; round += 1) {
-      const document = randomDocument(random, round);
+      const document = withoutFixedAllOfMembers(randomDocument(random, round));
       const expected = await generateWithReference(document);
       if (!expected.ok) continue;
       compared += 1;
