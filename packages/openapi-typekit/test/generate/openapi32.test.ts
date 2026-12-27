@@ -274,6 +274,15 @@ describe("OpenAPI 3.2", () => {
       Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }, { properties: { petType: { type: "string" } } }] },
       Kitten: { allOf: [{ $ref: "#/components/schemas/Cat" }] },
     });
+    // The default schema declares the property itself, as the specification's example does.
+    const declared = await generate({
+      Pet: pet("Kitten"),
+      Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      Kitten: {
+        allOf: [{ $ref: "#/components/schemas/Cat" }],
+        properties: { petType: { type: "string", not: { enum: ["Cat"] } } },
+      },
+    });
     // The discriminator is declared on an inline allOf member.
     const inline = await generate({
       Thing: {
@@ -298,6 +307,10 @@ describe("OpenAPI 3.2", () => {
       );
       expect(output).not.toContain(`petType: "Kitten"`);
     }
+    expect(declared).toMatch(
+      /Kitten: \{\n\s+petType\?: string;\n\s+\} & Omit<components\["schemas"\]\["Cat"\], "petType">;/,
+    );
+    expect(declared).not.toContain("petType?: unknown");
     expect(inline).toMatch(
       /Fallback: \{\n\s+kind\?: unknown;\n\s+\} & Omit<components\["schemas"\]\["Thing"\], "kind">;/,
     );

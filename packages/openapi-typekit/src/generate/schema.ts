@@ -334,7 +334,10 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
     if (!schema[keyword]) continue;
     const unmapped = ctx.discriminators.unmappedDefaults.get(options.path);
     if (unmapped !== undefined) {
-      members.unshift(property(propertyName(unmapped), UNKNOWN, { optional: true, readonly: ctx.options.immutable }));
+      // A property the schema declares itself types it already.
+      if (!isRecord(schema.properties) || !Object.hasOwn(schema.properties, unmapped)) {
+        members.unshift(property(propertyName(unmapped), UNKNOWN, { optional: true, readonly: ctx.options.immutable }));
+      }
       break;
     }
     // A schema gets a value of its own exactly when it inherits through a member.
