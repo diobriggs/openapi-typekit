@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # New releases wait a week before Dependabot proposes them, so a hijacked release is usually caught and pulled
+    # first. Security updates aren't delayed.
+    cooldown:
+      default-days: 7
     groups:
       development:
         dependency-type: development
@@ -23,3 +27,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # The same week's wait as npm.
+    cooldown:
+      default-days: 7
