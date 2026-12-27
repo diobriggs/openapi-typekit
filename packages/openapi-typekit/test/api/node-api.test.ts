@@ -127,9 +127,21 @@ describe("options", () => {
     ["pathParamsAsTypes", { pathParamsAsTypes: true }],
     ["several options", { immutable: true, alphabetize: true, enum: true, rootTypes: true }],
     // openapi-typescript reads any value but undefined or null, as JavaScript reads it.
-    ["values that aren't booleans", { immutable: 1, defaultNonNullable: 0, alphabetize: "yes" }],
+    ["values that aren't booleans", { immutable: 1, exportType: 0, alphabetize: "yes" }],
   ])("reads %s as openapi-typescript does", async (_, options) => {
     expect(await generate(structuredClone(SPEC), options)).toBe(await referenceTypes(structuredClone(SPEC), options));
+  });
+
+  test("ignores defaultNonNullable, which openapi-typekit 2 removed, as any other unknown option", async () => {
+    const document = {
+      ...structuredClone(SPEC),
+      components: { schemas: { Pet: { type: "object", properties: { tag: { type: "string", default: "none" } } } } },
+    };
+    const fromJavaScript: ReferenceOptions = { defaultNonNullable: true };
+
+    const output = await generate(structuredClone(document), fromJavaScript);
+    expect(output).toContain("tag?: string;");
+    expect(output).toBe(await generate(structuredClone(document)));
   });
 
   test("exports the header comment with this tool's name", () => {

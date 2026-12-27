@@ -76,7 +76,6 @@ const OPTION_VARIANTS: readonly (readonly string[])[] = [
   ["--additional-properties"],
   ["--alphabetize"],
   ["--array-length"],
-  ["--default-non-nullable=false"],
   ["--empty-objects-unknown"],
   ["--enum"],
   ["--enum", "--conditional-enums"],

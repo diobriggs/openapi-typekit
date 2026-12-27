@@ -8,8 +8,12 @@ import { HEADER } from "../../src/generate.ts";
 /*
  * openapi-typescript 7.13.0 itself, from the separately installed reference (`npm run reference:install`), used as
  * the specification in tests: for a document, the generator must produce exactly what the reference produces, apart
- * from the header's name, the one intended difference.
+ * from the header's name, the one intended difference. The reference always runs with `defaultNonNullable: false`,
+ * whatever the test passes, since openapi-typekit never makes a property required for having a default.
  */
+
+/** The reference's option that openapi-typekit always behaves as, set after a test's options so none overrides it. */
+const AS_OPENAPI_TYPEKIT = { defaultNonNullable: false } as const;
 
 interface ReferenceModule {
   readonly default: (source: unknown, options: Readonly<Record<string, unknown>>) => Promise<unknown>;
@@ -41,7 +45,7 @@ export async function referenceTypes(
   const errorOutput = vi.spyOn(console, "error").mockImplementation(() => undefined);
   reference.enumCache.clear();
   try {
-    return reference.astToString(await reference.default(source, { silent: true, ...options }));
+    return reference.astToString(await reference.default(source, { silent: true, ...options, ...AS_OPENAPI_TYPEKIT }));
   } finally {
     errorOutput.mockRestore();
   }
@@ -62,7 +66,11 @@ export async function generateWithReference(
   // openapi-typescript keeps deduplicated enums in a module-level cache; start each document without it.
   reference.enumCache.clear();
   try {
-    const nodes = await reference.default(structuredClone(document), { ...options, silent: true });
+    const nodes = await reference.default(structuredClone(document), {
+      ...options,
+      ...AS_OPENAPI_TYPEKIT,
+      silent: true,
+    });
     return { ok: true, output: `${HEADER}${reference.astToString(nodes)}` };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -95,7 +103,7 @@ export async function generateFileWithReference(
   reference.enumCache.clear();
   try {
     const source = typeof file === "string" ? pathToFileURL(file) : file;
-    const nodes = await reference.default(source, { ...options, silent: false });
+    const nodes = await reference.default(source, { ...options, ...AS_OPENAPI_TYPEKIT, silent: false });
     return { ok: true, output: `${HEADER}${reference.astToString(nodes)}`, warnings };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

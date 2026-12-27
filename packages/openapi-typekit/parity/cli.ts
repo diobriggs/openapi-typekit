@@ -39,6 +39,8 @@ async function main(argv: readonly string[]): Promise<number> {
   console.log(`Comparing ${String(cases.length)} cases with openapi-typescript 7.13.0...\n`);
   const results = await runParity(cases, {
     referenceCli: REFERENCE_CLI,
+    // openapi-typekit never makes a property required for having a default, as openapi-typescript does without this.
+    referenceFlags: ["--default-non-nullable=false"],
     candidateCli: options.candidate,
     jobs: options.jobs,
     timeoutMs: options.timeoutMs,

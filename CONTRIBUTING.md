@@ -19,7 +19,7 @@ npm run validate   # type check, lint and format check for the whole repository,
 
 ## The generator (`packages/openapi-typekit`)
 
-openapi-typekit is a drop-in successor to openapi-typescript 7.13.0, so one rule shapes every change: **the output stays byte-for-byte identical to openapi-typescript 7.13.0's**, apart from the header's tool name and the upstream bugs listed in [Differences from openapi-typescript](packages/openapi-typekit/docs/differences.md). A change that would make output differ in any other way needs an issue first, to agree that it fixes a bug rather than changing behavior people rely on. When you report a generator bug, check what openapi-typescript 7.13.0 writes for the same document if you can: when the two differ, that is a bug here.
+openapi-typekit is a drop-in successor to openapi-typescript 7.13.0, so one rule shapes every change: **the output stays byte-for-byte identical to openapi-typescript 7.13.0's run with `--default-non-nullable false`**, apart from the header's tool name and the upstream bugs listed in [Differences from openapi-typescript](packages/openapi-typekit/docs/differences.md). A change that would make output differ in any other way needs an issue first, to agree that it fixes a bug rather than changing behavior people rely on. When you report a generator bug, check what openapi-typescript 7.13.0 writes for the same document with `--default-non-nullable false` if you can: when the two differ, that is a bug here.
 
 ```sh
 npm run reference:install -w openapi-typekit   # openapi-typescript 7.13.0, the output to match, installed on its own

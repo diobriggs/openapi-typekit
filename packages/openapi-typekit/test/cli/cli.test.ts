@@ -52,6 +52,15 @@ async function cli(
   }
 }
 
+/** openapi-typescript's CLI, run as openapi-typekit always behaves: a default doesn't make a property required. */
+async function runReference(
+  args: readonly string[],
+  cwd: string,
+  env: Readonly<Record<string, string>> = {},
+): Promise<Outcome> {
+  return cli(REFERENCE, [...args, "--default-non-nullable=false"], cwd, env);
+}
+
 let workDir: string;
 
 beforeEach(async () => {
@@ -65,13 +74,42 @@ afterEach(async () => {
 
 describe("the command line", () => {
   test("writes the same file as openapi-typescript with --output, creating missing folders", async () => {
-    const reference = await cli(REFERENCE, ["spec.yaml", "-o", "reference/out.ts", "--immutable"], workDir);
+    const reference = await runReference(["spec.yaml", "-o", "reference/out.ts", "--immutable"], workDir);
     const candidate = await cli(CANDIDATE, ["spec.yaml", "-o", "candidate/out.ts", "--immutable"], workDir);
 
     expect([reference.code, candidate.code]).toEqual([0, 0]);
     const expected = withIntendedDifferences(await readFile(path.join(workDir, "reference", "out.ts"))).toString();
     expect(await readFile(path.join(workDir, "candidate", "out.ts"), "utf8")).toBe(expected);
     expect(candidate.stdout).toMatch(/^✨ openapi-typekit \S+\n🚀 spec\.yaml → candidate\/out\.ts \[[\d.]+m?s\]\n$/u);
+  });
+
+  test("generates with a notice for --default-non-nullable, which openapi-typekit 2 removed, wherever it is", async () => {
+    await writeFile(
+      path.join(workDir, "defaults.yaml"),
+      `openapi: 3.1.0
+info: { title: Test, version: "1" }
+paths: {}
+components:
+  schemas:
+    Pet: { type: object, properties: { tag: { type: string, default: none } } }
+`,
+    );
+    const plain = await cli(CANDIDATE, ["defaults.yaml"], workDir);
+    expect(plain.stdout).toContain("tag?: string;");
+
+    for (const args of [
+      ["defaults.yaml", "--default-non-nullable"],
+      ["defaults.yaml", "--default-non-nullable", "true"],
+      ["defaults.yaml", "--default-non-nullable=false"],
+      ["--default-non-nullable", "false", "defaults.yaml"],
+    ]) {
+      const outcome = await cli(CANDIDATE, args, workDir);
+      expect([outcome.code, outcome.stdout], args.join(" ")).toEqual([0, plain.stdout]);
+      expect(outcome.stderr).toContain(
+        "--default-non-nullable was removed in openapi-typekit 2: a property is required only when the document lists it in `required`.",
+      );
+      expect(outcome.stderr).not.toContain("Ignoring unknown options");
+    }
   });
 
   test("writes to standard output what it writes to a file", async () => {
@@ -92,7 +130,7 @@ describe("the command line", () => {
     expect(stale.stderr).toContain("Generated types are not up-to-date!");
     expect(await readFile(path.join(workDir, "stale.ts"), "utf8")).toBe("export {};\n");
     expect((await cli(CANDIDATE, ["spec.yaml", "-o", "missing.ts", "--check"], workDir)).code).toBe(1);
-    expect((await cli(REFERENCE, ["spec.yaml", "-o", "missing.ts", "--check"], workDir)).code).toBe(1);
+    expect((await runReference(["spec.yaml", "-o", "missing.ts", "--check"], workDir)).code).toBe(1);
   });
 
   test("refuses --check without an output file, which openapi-typescript silently passes", async () => {
@@ -100,13 +138,13 @@ describe("the command line", () => {
 
     expect(outcome.code).toBe(1);
     expect(outcome.stderr).toContain("--check compares against an output file");
-    expect((await cli(REFERENCE, ["spec.yaml", "--check"], workDir)).code).toBe(0);
+    expect((await runReference(["spec.yaml", "--check"], workDir)).code).toBe(0);
   });
 
   test.each([["-ap"], ["--immutable-types"], ["--support-array-length"], ["-it"], ["--redoc"]])(
     "refuses the retired flag %s with openapi-typescript's message",
     async (flag) => {
-      const reference = await cli(REFERENCE, ["spec.yaml", flag], workDir);
+      const reference = await runReference(["spec.yaml", flag], workDir);
       const candidate = await cli(CANDIDATE, ["spec.yaml", flag], workDir);
 
       expect([reference.code, candidate.code]).toEqual([1, 1]);
@@ -178,7 +216,7 @@ describe("redocly.yaml", () => {
         "extends:\n  - minimal\n",
       ),
     });
-    const reference = await cli(REFERENCE, ["--redocly", "api/redocly.yaml"], workDir);
+    const reference = await runReference(["--redocly", "api/redocly.yaml"], workDir);
     const expected = await Promise.all(["pets", "store"].map((name) => readOutput(`api/types/${name}.ts`)));
     await rm(path.join(workDir, "api", "types"), { recursive: true });
 
@@ -228,7 +266,7 @@ describe("redocly.yaml", () => {
     ["a missing config", "", ["--redocly", "missing.yaml"], "Redocly config not found at: missing.yaml"],
   ])("stops on %s with openapi-typescript's message", async (_, config, args, message) => {
     if (config) await writeFiles({ "redocly.yaml": config });
-    const reference = await cli(REFERENCE, ["spec.yaml", ...args], workDir);
+    const reference = await runReference(["spec.yaml", ...args], workDir);
     const candidate = await cli(CANDIDATE, ["spec.yaml", ...args], workDir);
 
     expect([reference.code, candidate.code]).toEqual([1, 1]);
@@ -238,7 +276,7 @@ describe("redocly.yaml", () => {
 
   test("stops on two config files, as Redocly does", async () => {
     await writeFiles({ "redocly.yaml": "rules: {}\n", ".redocly.yml": "rules: {}\n" });
-    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const reference = await runReference(["spec.yaml"], workDir);
     const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
 
     expect([reference.code, candidate.code]).toEqual([1, 1]);
@@ -274,7 +312,7 @@ paths:
 `,
       "redocly.yaml": "decorators:\n  filter-in:\n    property: tags\n    value: [pets]\n  remove-x-internal: on\n",
     });
-    const reference = await cli(REFERENCE, ["tagged.yaml"], workDir);
+    const reference = await runReference(["tagged.yaml"], workDir);
     const candidate = await cli(CANDIDATE, ["tagged.yaml"], workDir);
     expect(candidate.code).toBe(0);
     expect(candidate.stdout).toBe(withIntendedDifferences(Buffer.from(reference.stdout)).toString());
@@ -285,7 +323,7 @@ paths:
 
   test("ignores, with a notice, a decorator Redocly doesn't have, as openapi-typescript does", async () => {
     await writeFiles({ "redocly.yaml": "decorators:\n  remove-unused-components: on\n" });
-    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const reference = await runReference(["spec.yaml"], workDir);
     const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
     expect(candidate.code).toBe(0);
     expect(candidate.stdout).toBe(withIntendedDifferences(Buffer.from(reference.stdout)).toString());
@@ -300,7 +338,7 @@ paths:
       "redocly.yaml":
         "extends:\n  - recommended\nrules:\n  no-empty-servers: error\ndecorators:\n  remove-x-internal: off\n",
     });
-    const reference = await cli(REFERENCE, ["spec.yaml"], workDir);
+    const reference = await runReference(["spec.yaml"], workDir);
     const candidate = await cli(CANDIDATE, ["spec.yaml"], workDir);
 
     expect([reference.code, candidate.code]).toEqual([1, 0]);
@@ -326,7 +364,7 @@ paths:
       });
       const url = `http://127.0.0.1:${String(port)}/pets.yaml`;
       const env = { TYPEKIT_TEST_KEY: "secret" };
-      const reference = await cli(REFERENCE, [url], workDir, env);
+      const reference = await runReference([url], workDir, env);
       const candidate = await cli(CANDIDATE, [url], workDir, env);
 
       expect([reference.code, candidate.code]).toEqual([0, 0]);
