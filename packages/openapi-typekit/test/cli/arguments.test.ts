@@ -1,13 +1,16 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { ArgumentError, BOOLEAN_FLAGS, parseArguments } from "../../src/cli/arguments.ts";
+import { ArgumentError, BOOLEAN_FLAGS, parseArguments, REMOVED_FLAGS } from "../../src/cli/arguments.ts";
 
 /*
  * yargs-parser, with openapi-typescript 7.13.0's configuration, is the specification, apart from the four behaviors
  * the parser fixes (see src/cli/arguments.ts). For the comparison, yargs-parser also knows every flag's kebab-case
- * name from the start, which is the first fix; the other three have their own tests below.
+ * name from the start, which is the first fix; the other three have their own tests below. openapi-typescript's
+ * configuration includes the flags openapi-typekit removed, which the parser reads the same way and then reports.
  */
+
+const OPENAPI_TYPESCRIPT_BOOLEANS = [...BOOLEAN_FLAGS, ...REMOVED_FLAGS];
 
 type YargsParser = (argv: string[], options: unknown) => Record<string, unknown> & { _: unknown[] };
 
@@ -17,10 +20,10 @@ const yargsParser = require("yargs-parser") as YargsParser;
 const kebabCase = (name: string): string => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 const CONFIGURATION_WITH_KEBAB_NAMES = {
-  boolean: BOOLEAN_FLAGS,
+  boolean: OPENAPI_TYPESCRIPT_BOOLEANS,
   string: ["output", "redocly"],
   alias: {
-    ...Object.fromEntries(BOOLEAN_FLAGS.map((flag) => [flag, [kebabCase(flag)]])),
+    ...Object.fromEntries(OPENAPI_TYPESCRIPT_BOOLEANS.map((flag) => [flag, [kebabCase(flag)]])),
     redocly: ["c"],
     exportType: ["t", "export-type"],
     output: ["o"],
@@ -97,6 +100,8 @@ describe("parseArguments", () => {
     [["--export-type"]],
     [["--exportType"]],
     [["-t", "false"]],
+    [["--default-non-nullable=false"]],
+    [["--default-non-nullable", "false", "spec.yaml"]],
     [["--properties-required-by-default=true", "spec.yaml"]],
     [["-o", "out.ts"]],
     [["-o=out.ts"]],
@@ -126,6 +131,24 @@ describe("parseArguments", () => {
     expect(parsed.booleans).toEqual(new Map([["exportType", true]]));
     const withVersion = parseArguments(["--version", "spec.yaml"]);
     expect([withVersion.version, withVersion.positionals]).toEqual([true, ["spec.yaml"]]);
+  });
+
+  test("reads a flag openapi-typekit removed as a boolean flag and reports it, so its value isn't taken as the input", () => {
+    const parsed = parseArguments([
+      "--default-non-nullable",
+      "false",
+      "spec.yaml",
+      "--no-default-non-nullable",
+      "--defaultNonNullable=TRUE",
+    ]);
+
+    expect(parsed.positionals).toEqual(["spec.yaml"]);
+    expect(parsed.removed).toEqual(["defaultNonNullable"]);
+    expect([parsed.unknown, parsed.booleans.size]).toEqual([[], 0]);
+    expect(parseArguments(["--default-non-nullable", "true"]).positionals).toEqual([]);
+    expect(() => parseArguments(["--default-non-nullable=maybe"])).toThrow(
+      new ArgumentError('--default-non-nullable takes true or false, not "maybe".'),
+    );
   });
 
   test("takes true or false in any case, and refuses any other value", () => {
@@ -180,6 +203,8 @@ describe("parseArguments", () => {
       "--no-output",
       "-c",
       "--redocly",
+      "--default-non-nullable",
+      "--default-non-nullable=false",
       "--properties-required-by-default",
       "--root-types",
       "--rootTypes",

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ArgumentError, type BooleanFlag, parseArguments } from "./cli/arguments.ts";
+import { ArgumentError, type BooleanFlag, parseArguments, type RemovedFlag } from "./cli/arguments.ts";
 import { type ApiConfig, ConfigError, findConfigFile, readConfig, type RedoclyConfig } from "./config/redocly.ts";
 import { DocumentLoader, type LoadedDocument } from "./document/bundle.ts";
 import { parseJson, parseYaml } from "./document/parse.ts";
@@ -52,6 +52,12 @@ const RETIRED_FLAGS: readonly (readonly [string, string])[] = [
   ["-it", 'The -it alias has been deprecated. Use "--immutable-types" instead.'],
   ["--redoc", 'The --redoc config flag has been renamed to "--redocly" (or -c as shorthand).'],
 ];
+
+/** What a flag openapi-typekit removed did, printed when it is given. */
+const REMOVED_FLAG_NOTICES: Readonly<Record<RemovedFlag, string>> = {
+  defaultNonNullable:
+    "--default-non-nullable was removed in openapi-typekit 2: a property is required only when the document lists it in `required`. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required",
+};
 
 /** A problem the CLI reports as a message and exit code 1, without a stack trace. */
 class CliError extends Error {
@@ -215,6 +221,7 @@ async function main(argv: readonly string[]): Promise<number> {
       `Ignoring unknown options, as openapi-typescript does: ${parsed.unknown.map((name) => `--${name}`).join(", ")}`,
     );
   }
+  for (const flag of parsed.removed) console.warn(REMOVED_FLAG_NOTICES[flag]);
 
   const cwd = new URL(`file://${process.cwd()}/`);
   const output = parsed.strings.get("output");

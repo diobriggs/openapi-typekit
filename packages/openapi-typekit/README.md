@@ -20,7 +20,7 @@ npx openapi-typekit https://example.com/openapi.json -o ./src/api-types.ts
 npx openapi-typekit ./openapi.yaml -o ./src/api-types.ts --check   # fails when the file is out of date
 ```
 
-Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them). Two more, off by default: `--binary-as-blob` (`binaryAsBlob` in the Node API) types binary strings (`format: binary`) as `Blob`, for file uploads and downloads, and `--enum-objects` (`enumObjects`) writes `--enum`'s enums as `as const` objects with union types, which Node's type stripping and `erasableSyntaxOnly` accept. With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
+Every openapi-typescript flag works the same way (`--enum`, `--immutable`, `--root-types` and the rest; `--help` lists them), apart from `--default-non-nullable`, which openapi-typekit 2 removed: a property with a default is required only when the document says so. Two more, off by default: `--binary-as-blob` (`binaryAsBlob` in the Node API) types binary strings (`format: binary`) as `Blob`, for file uploads and downloads, and `--enum-objects` (`enumObjects`) writes `--enum`'s enums as `as const` objects with union types, which Node's type stripping and `erasableSyntaxOnly` accept. With a `redocly.yaml` that lists `apis` with an `x-openapi-ts.output`, `npx openapi-typekit` generates each of them.
 
 ### Types for part of a document
 
@@ -37,9 +37,10 @@ decorators:
 ## Switching from openapi-typescript
 
 1. Replace the package: `npm uninstall openapi-typescript && npm install --save-dev openapi-typekit`.
-2. Replace `openapi-typescript` with `openapi-typekit` in your scripts and imports. The flags and options stay the same.
+2. Replace `openapi-typescript` with `openapi-typekit` in your scripts and imports. The flags and options stay the same, apart from `--default-non-nullable` (`defaultNonNullable` in the Node API), which you can remove.
 3. Regenerate your types once. The header line now names openapi-typekit, so `--check` reports the old files as out of date until then.
-4. If you use the Node API's hooks, rewrite them to return type text (see [Hooks](#hooks)).
+4. Fix what the type check finds where your code reads a property that has a default and isn't required: it can now be `undefined`, as the document allows ([why](docs/differences.md#defaults-dont-make-properties-required)).
+5. If you use the Node API's hooks, rewrite them to return type text (see [Hooks](#hooks)).
 
 [Differences from openapi-typescript](docs/differences.md) lists everything that changes, including the openapi-typescript bugs this fixes.
 
@@ -67,9 +68,9 @@ const ast = await openapiTS(new URL("./my-schema.yaml", import.meta.url));
 fs.writeFileSync("./my-schema.d.ts", COMMENT_HEADER + astToString(ast));
 ```
 
-Code written for openapi-typescript's Node API changes only the package name, unless it uses hooks or the syntax-tree helpers. The source can be a URL, text (a URL, JSON or YAML), a parsed object, a `Buffer` or a readable stream, and every generation option is read as openapi-typescript reads it. The differences:
+Code written for openapi-typescript's Node API changes only the package name, unless it uses hooks or the syntax-tree helpers. The source can be a URL, text (a URL, JSON or YAML), a parsed object, a `Buffer` or a readable stream, and every generation option is read as openapi-typescript reads it, apart from `defaultNonNullable`, which openapi-typekit removed. The differences:
 
-- `openapiTS` returns a result object, not TypeScript syntax nodes. `astToString(result)` gives the text, the same text openapi-typescript gives.
+- `openapiTS` returns a result object, not TypeScript syntax nodes. `astToString(result)` gives the text, the same text openapi-typescript gives with `defaultNonNullable: false`.
 - The roughly 60 exports that build TypeScript syntax trees (`tsUnion`, `NULL`, `oapiRef`, the `transform*Object` functions and the rest) aren't provided. The OpenAPI document types (`OpenAPI3`, `SchemaObject` and the others) are, with `unknown` where openapi-typescript has `any`.
 - `redocly` takes the config as a plain object, with the subset of `redocly.yaml` this tool reads: `resolve.http.headers` and the filtering `decorators`. A Redocly `Config` instance stops with a message.
 - `inject` is inserted as written. openapi-typescript reprints it, which can change quotes and spacing.
@@ -140,7 +141,7 @@ node src/cli.ts spec.yaml   # generate types (Node.js 24 runs the TypeScript sou
 
 ### Parity
 
-`npm run parity` runs openapi-typescript 7.13.0 and this project's CLI (or another, with `--candidate <cli.js>`) on the same documents with the same flags, and reports every difference in exit code or standard output. The documents are upstream's own examples and test fixtures at the 7.13.0 release commit. They are downloaded on the first run into `.cache/` and never committed, so each keeps its own license.
+`npm run parity` runs openapi-typescript 7.13.0 and this project's CLI (or another, with `--candidate <cli.js>`) on the same documents with the same flags (openapi-typescript also gets `--default-non-nullable=false`, as openapi-typekit always behaves), and reports every difference in exit code or standard output. The documents are upstream's own examples and test fixtures at the 7.13.0 release commit. They are downloaded on the first run into `.cache/` and never committed, so each keeps its own license.
 
 To compare a document that must stay private, pass `--private <path>` or list paths in `TYPEKIT_PRIVATE_SPECS`. The document is read where it is, and full outputs of differing cases are written to a temporary directory outside the repository. `npm run parity -- --help` lists every option.
 

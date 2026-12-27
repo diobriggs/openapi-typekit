@@ -43,6 +43,14 @@ export const BOOLEAN_FLAGS = [
 
 export type BooleanFlag = (typeof BOOLEAN_FLAGS)[number];
 
+/**
+ * Boolean flags openapi-typescript has and openapi-typekit removed. They are read as boolean flags, so a `true` or
+ * `false` after one isn't taken as the input, and reported instead of set.
+ */
+export const REMOVED_FLAGS = ["defaultNonNullable"] as const;
+
+export type RemovedFlag = (typeof REMOVED_FLAGS)[number];
+
 const STRING_FLAGS = ["output", "redocly"] as const;
 type StringFlag = (typeof STRING_FLAGS)[number];
 
@@ -62,6 +70,8 @@ export interface ParsedArguments {
   readonly version: boolean;
   /** Flags this tool doesn't know, which are ignored. */
   readonly unknown: readonly string[];
+  /** Flags openapi-typekit removed that were given, each once, which have no effect. */
+  readonly removed: readonly RemovedFlag[];
 }
 
 /** A command line that can't be read: a misspelled value, a missing path, or a flag given twice. */
@@ -69,7 +79,8 @@ export class ArgumentError extends Error {
   override readonly name = "ArgumentError";
 }
 
-const BOOLEAN_SET = new Set<string>(BOOLEAN_FLAGS);
+const BOOLEAN_SET = new Set<string>([...BOOLEAN_FLAGS, ...REMOVED_FLAGS]);
+const REMOVED_SET = new Set<string>(REMOVED_FLAGS);
 const STRING_SET = new Set<string>(STRING_FLAGS);
 const NEGATIVE_NUMBER = /^-\d+(\.\d+)?(e-?\d+)?$/;
 
@@ -123,7 +134,13 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
   const booleans = new Map<BooleanFlag, boolean>();
   const strings = new Map<StringFlag, string | false>();
   const unknown: string[] = [];
+  const removed = new Set<RemovedFlag>();
   let version = false;
+
+  const setBoolean = (flag: string, value: boolean): void => {
+    if (REMOVED_SET.has(flag)) removed.add(flag as RemovedFlag);
+    else booleans.set(flag as BooleanFlag, value);
+  };
 
   const setString = (flag: StringFlag, value: string | false): void => {
     if (strings.has(flag)) throw new ArgumentError(`--${flag} was given more than once.`);
@@ -141,11 +158,11 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
       if (explicit !== undefined) {
         const value = booleanWord(explicit);
         if (value === undefined) throw new ArgumentError(`${written} takes true or false, not "${explicit}".`);
-        booleans.set(flag as BooleanFlag, value);
+        setBoolean(flag, value);
         return 0;
       }
       const value = booleanWord(next);
-      booleans.set(flag as BooleanFlag, value ?? true);
+      setBoolean(flag, value ?? true);
       return value === undefined ? 0 : 1;
     }
     let consumed = 0;
@@ -177,7 +194,7 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
       if (explicit === undefined && name.startsWith("no-") && name.length > 3) {
         const negated = knownFlag(name.slice(3));
         if (negated === undefined) setUnknown(name.slice(3));
-        else if (BOOLEAN_SET.has(negated)) booleans.set(negated as BooleanFlag, false);
+        else if (BOOLEAN_SET.has(negated)) setBoolean(negated, false);
         else setString(negated as StringFlag, false);
         continue;
       }
@@ -192,7 +209,7 @@ export function parseArguments(argv: readonly string[]): ParsedArguments {
     }
     positionals.push(word);
   }
-  return { positionals, booleans, strings, version, unknown };
+  return { positionals, booleans, strings, version, unknown, removed: [...removed] };
 }
 
 /**
