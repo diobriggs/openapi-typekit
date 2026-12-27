@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- An `allOf` that names a schema with a discriminator no longer drops the discriminator property unless it inherits from a base schema ([openapi-typescript #1464](https://github.com/openapi-ts/openapi-typescript/issues/1464)). Over a `oneOf` union, openapi-typescript and openapi-typekit 2.0.0 wrote `Omit<Device, "type">`, which loses the property and each member's own properties, so TypeScript couldn't narrow on it; a named schema such as `ActiveDevice` also got `type: "ActiveDevice"`, a value no payload has. Now those combine `components["schemas"]["Device"]` as it is. Inheritance from a base, such as `Cat: allOf [Pet]` with `petType: "Cat"`, is unchanged.
+- The differences note that the exported OpenAPI document types include the security objects, and the README says why there is no `--type-mappings` flag and how a `transform` hook maps a `format` to a type.
+
+See [the differences](docs/differences.md#bugs-fixed).
+
 ## 2.0.0
 
 A property with a default is no longer required unless the document lists it in `required` ([openapi-typescript #2012](https://github.com/openapi-ts/openapi-typescript/issues/2012)).

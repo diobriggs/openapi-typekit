@@ -34,7 +34,7 @@ import {
   toText,
   type TransformOptions,
 } from "./context.ts";
-import { defaultMappingRef } from "./discriminators.ts";
+import { defaultMappingRef, inheritsDiscriminator } from "./discriminators.ts";
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
@@ -263,17 +263,21 @@ function allOfMembers(items: readonly unknown[], parentRequired: unknown, option
       itemType = transformSchema({ ...item, required: itemRequired }, options);
     }
     const discriminator = allOfDiscriminator(item, options);
-    return discriminator ? omit(itemType, [(Object(discriminator) as JsonObject).propertyName]) : itemType;
+    return discriminator ? omit(itemType, [discriminator.propertyName]) : itemType;
   });
 }
 
-/** The discriminator recorded for the schema an `allOf` member references, or the member's own. */
-function allOfDiscriminator(item: JsonObject, options: TransformOptions): unknown {
-  if ("$ref" in item) {
-    const inherited = options.ctx.discriminators.objects.get(toText(item.$ref));
-    if (inherited) return inherited;
-  }
-  return item.discriminator;
+/**
+ * The discriminator the schema being transformed inherits through an `allOf` member: the one recorded for the schema
+ * the member references, or the member's own, when the member is a base and the schema has a value of its own.
+ */
+function allOfDiscriminator(item: JsonObject, options: TransformOptions): JsonObject | undefined {
+  const { ctx, path } = options;
+  const inherited = "$ref" in item ? ctx.discriminators.objects.get(toText(item.$ref)) : undefined;
+  const discriminator = inherited ?? item.discriminator;
+  if (!isRecord(discriminator)) return undefined;
+  const parent = inherited ? resolveRef(ctx.document, toText(item.$ref)) : item;
+  return inheritsDiscriminator(parent, discriminator, path) ? discriminator : undefined;
 }
 
 /** `[...(required ?? [])]`: arrays and strings spread, anything else is not iterable. */

@@ -1,5 +1,5 @@
 import type { OpenApiVersion } from "../document/check.ts";
-import { createRef, escapePointer } from "../document/ref.ts";
+import { createRef, escapePointer, parseRef } from "../document/ref.ts";
 import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveRef, toText } from "./context.ts";
 
 /*
@@ -19,6 +19,20 @@ export function defaultMappingRef(discriminator: JsonObject, version: OpenApiVer
   const target = discriminator.defaultMapping;
   if (version !== "3.2" || typeof target !== "string" || target === "") return undefined;
   return target.startsWith("#") ? target : `#/components/schemas/${escapePointer(target)}`;
+}
+
+/**
+ * Whether the schema at `childRef` inherits `discriminator` from `parent`, a schema its `allOf` names or holds. That
+ * needs `parent` to be a base, which doesn't list its own variants in `oneOf` or `anyOf`, and the child to have a
+ * discriminator value of its own: a mapping entry pointing at it, or its name under `components.schemas`. Otherwise
+ * the `allOf` only combines `parent` with the rest, and `parent` keeps its discriminator property. openapi-typescript
+ * treats every such `allOf` as inheritance, omitting the property and adding a value no payload has
+ * (openapi-typescript #1464).
+ */
+export function inheritsDiscriminator(parent: unknown, discriminator: JsonObject, childRef: string): boolean {
+  if (!isRecord(parent) || "oneOf" in parent || "anyOf" in parent) return false;
+  const named = parseRef(childRef).pointer.length === 3 && childRef.startsWith("#/components/schemas/");
+  return named || mappingEntries(discriminator).some(([, target]) => target === childRef);
 }
 
 type Visitor = (object: JsonObject, path: readonly (string | number)[]) => void;
@@ -89,6 +103,7 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
         // openapi-typescript stops looking at the rest of this allOf here.
         if (!inherited) return;
         const ref = createRef(path);
+        if (!inheritsDiscriminator(resolveRef(document, toText(item.$ref)), inherited, ref)) continue;
         const values = mappingEntries(inherited)
           .filter(([, target]) => target === ref)
           .map(([value]) => value);
@@ -97,7 +112,11 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
           refsHandled.push(ref);
         }
         objects.set(ref, { ...inherited });
-      } else if (isRecord(item.discriminator) && item.discriminator.propertyName) {
+      } else if (
+        isRecord(item.discriminator) &&
+        item.discriminator.propertyName &&
+        inheritsDiscriminator(item, item.discriminator, createRef(path))
+      ) {
         objects.set(createRef(path), { ...item.discriminator });
       }
     }

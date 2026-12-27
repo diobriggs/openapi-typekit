@@ -126,6 +126,8 @@ transformProperty(property, schemaObject) {
 },
 ```
 
+There is no `--type-mappings` flag ([openapi-typescript #2373](https://github.com/openapi-ts/openapi-typescript/issues/2373)): a `transform` hook maps a `format` to a type in one line, as above. Map a format only to what the value is at runtime. JSON delivers a `date-time` as a string, so `Date` is right only when your code converts the value before the types describe it; a branded string such as `string & { readonly __brand: "uuid" }` needs no conversion.
+
 ## Development
 
 Development uses Node.js 24 (see `.nvmrc`). Install from the repository root, which is an npm workspace, then run the package's scripts from its directory, `packages/openapi-typekit` ([CONTRIBUTING.md](https://github.com/diobriggs/openapi-typekit/blob/main/CONTRIBUTING.md) has the root commands):
