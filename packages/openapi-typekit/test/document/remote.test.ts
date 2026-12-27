@@ -1,6 +1,12 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { type AddressInfo, createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from "node:zlib";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { DocumentLoader } from "../../src/document/bundle.ts";
 import { isPrivateAddress, requestHeaders, UrlLoader } from "../../src/document/remote.ts";
@@ -717,5 +723,46 @@ describe("response bodies", () => {
     expect(await new DocumentLoader().resolveDocument(null, `${server.origin}/pet.json`, true)).toMatchObject({
       parsed: PET,
     });
+  });
+});
+
+describe("Node's network modules", () => {
+  test("load only once a document is fetched from a URL", async () => {
+    const spec = JSON.stringify({ openapi: "3.1.0", info: { title: "T", version: "1" }, paths: {} });
+    const server = await serve((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(spec);
+    });
+    const workDir = await mkdtemp(path.join(os.tmpdir(), "typekit-network-"));
+    try {
+      const local = path.join(workDir, "spec.json");
+      await writeFile(local, spec);
+      const index = pathToFileURL(path.resolve(import.meta.dirname, "../../src/index.ts")).href;
+      // A fresh process, so the module graph starts empty; the hook records every network module the generator imports.
+      const script = `
+        import { registerHooks } from "node:module";
+        const network = new Set(["node:dns", "node:http", "node:https", "node:net", "node:tls", "node:zlib"]);
+        const resolved = new Set();
+        registerHooks({
+          resolve(specifier, context, nextResolve) {
+            if (network.has(specifier)) resolved.add(specifier);
+            return nextResolve(specifier, context);
+          },
+        });
+        const { default: openapiTS } = await import(${JSON.stringify(index)});
+        await openapiTS(new URL(${JSON.stringify(pathToFileURL(local).href)}), { silent: true });
+        const afterLocalFile = [...resolved].sort();
+        await openapiTS(new URL(${JSON.stringify(`${server.origin}/spec.json`)}), { silent: true });
+        console.log(JSON.stringify({ afterLocalFile, afterUrl: [...resolved].sort() }));
+      `;
+      const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script]);
+
+      expect(JSON.parse(stdout)).toEqual({
+        afterLocalFile: [],
+        afterUrl: ["node:dns", "node:http", "node:https", "node:net", "node:zlib"],
+      });
+    } finally {
+      await rm(workDir, { recursive: true, force: true });
+    }
   });
 });

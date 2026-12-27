@@ -6,8 +6,8 @@ import { type Decorator, DecoratorRun } from "./decorators.ts";
 import { TYPE_TREES } from "./oas-types.generated.ts";
 import type { TypeSpec } from "./oas-types.ts";
 import { parseYaml } from "./parse.ts";
-import { escapePointer, isRefObject, parseRef } from "./ref.ts";
-import { type HeaderRule, isAbsoluteUrl, PrivateNetworkError, UrlLoader, type UrlLoaderOptions } from "./remote.ts";
+import { escapePointer, isAbsoluteUrl, isRefObject, parseRef } from "./ref.ts";
+import type { HeaderRule, UrlLoader, UrlLoaderOptions } from "./remote.ts";
 
 /*
  * Bundling, as openapi-typescript 7.13.0 gets it from Redocly: references to other files and URLs are loaded, and
@@ -55,10 +55,22 @@ interface CacheEntry {
 /** Loads and caches documents by absolute path or URL, as Redocly's `BaseResolver` does. */
 export class DocumentLoader {
   readonly #cache = new Map<string, CacheEntry>();
-  readonly #urls: UrlLoader;
+  readonly #headers: readonly HeaderRule[];
+  readonly #options: UrlLoaderOptions;
+  /**
+   * The URL loader, imported when a document is first fetched from a URL, so reading local files never loads Node's
+   * network modules.
+   */
+  #urls: Promise<UrlLoader> | undefined;
 
   constructor(headers: readonly HeaderRule[] = [], options: UrlLoaderOptions = {}) {
-    this.#urls = new UrlLoader(headers, options);
+    this.#headers = headers;
+    this.#options = options;
+  }
+
+  #urlLoader(): Promise<UrlLoader> {
+    this.#urls ??= import("./remote.ts").then(({ UrlLoader: Loader }) => new Loader(this.#headers, this.#options));
+    return this.#urls;
   }
 
   /** Where a reference points: a URL as is, relative to a URL base, otherwise a path relative to the base's folder. */
@@ -86,6 +98,8 @@ export class DocumentLoader {
     }
     const loaded = await this.#cached(absoluteRef, mayReachPrivateNetwork, isRoot);
     if (loaded.fromPrivateNetwork && !mayReachPrivateNetwork) {
+      // Only a document from a URL gets here, so the URL loader's module is loaded already.
+      const { PrivateNetworkError } = await import("./remote.ts");
       throw new PrivateNetworkError(
         `Failed to load ${absoluteRef}: its server has a private network address, and a document from a public address can't load from one.`,
       );
@@ -120,7 +134,8 @@ export class DocumentLoader {
       const document = parseDocument(await readSource(absoluteRef), isRoot);
       return { document, fromPrivateNetwork: true };
     }
-    const { body, mimeType, fromPrivateNetwork } = await this.#urls.load(absoluteRef, mayReachPrivateNetwork);
+    const urls = await this.#urlLoader();
+    const { body, mimeType, fromPrivateNetwork } = await urls.load(absoluteRef, mayReachPrivateNetwork);
     return { document: parseDocument({ absoluteRef, body, mimeType }, isRoot), fromPrivateNetwork };
   }
 }

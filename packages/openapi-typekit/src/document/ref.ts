@@ -57,3 +57,8 @@ export function isRefObject(value: unknown): value is { readonly $ref: string } 
     typeof (value as Record<string, unknown>).$ref === "string"
   );
 }
+
+/** Whether a reference is an http or https URL, which the URL loader fetches; any other reference is a file path. */
+export function isAbsoluteUrl(ref: string): boolean {
+  return ref.startsWith("http://") || ref.startsWith("https://");
+}
