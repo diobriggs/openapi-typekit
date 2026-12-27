@@ -20,6 +20,18 @@ export interface Discriminators {
   readonly objects: Map<string, JsonObject>;
   /** Pointers of schemas whose discriminator property was already added as a required enum. */
   readonly refsHandled: string[];
+  /**
+   * The `allOf` members that each schema inherits a discriminator through, by the schema's pointer. Those members'
+   * types leave out the discriminator property, which the schema gives a value of its own. Members are kept as
+   * objects, so an `allOf` nested in a member, which is generated under the same pointer, isn't mistaken for them.
+   */
+  readonly inheritedThrough: ReadonlyMap<string, ReadonlySet<JsonObject>>;
+  /**
+   * For each schema an OpenAPI 3.2 discriminator's `defaultMapping` names that inherits through a member which narrows
+   * the discriminator property, the property's name. The schema types the property as optional `unknown`: it is the
+   * schema for a payload without the property and for any value the mapping doesn't name.
+   */
+  readonly unmappedDefaults: ReadonlyMap<string, string>;
 }
 
 /** A declaration printed after the root types, in the order it was first needed. */

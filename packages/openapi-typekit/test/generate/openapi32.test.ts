@@ -218,7 +218,7 @@ describe("OpenAPI 3.2", () => {
     expect(output).toContain("export type MediaTypeItemList = components['mediaTypes']['ItemList'];");
   });
 
-  test("makes the discriminator property optional on the schema defaultMapping names", async () => {
+  test("leaves the discriminator property of the schema defaultMapping names as it declares it", async () => {
     // A fresh object each time: the discriminator scan patches each schema's properties in place.
     const kind = (): Json => ({ kind: { type: "string" } });
     const schemas = (defaultMapping: string): Json => ({
@@ -231,7 +231,7 @@ describe("OpenAPI 3.2", () => {
     });
     for (const defaultMapping of ["Dog", "#/components/schemas/Dog"]) {
       const output = await types(document32({ paths: {}, components: { schemas: schemas(defaultMapping) } }));
-      expect(output, defaultMapping).toContain(`kind?: "Dog";`);
+      expect(output, defaultMapping).toMatch(/Dog: \{\n\s+kind\?: string;/);
       expect(output, defaultMapping).toContain(`kind: "Cat";`);
     }
     const inherited = await types(
@@ -246,8 +246,75 @@ describe("OpenAPI 3.2", () => {
         },
       }),
     );
-    expect(inherited).toContain(`kind?: "Dog";`);
+    expect(inherited).toContain(`Dog: components["schemas"]["Pet"];`);
+    expect(inherited).not.toContain(`kind?: "Dog"`);
     expect(inherited).toContain(`kind: "Cat";`);
+  });
+
+  test("passes the discriminator on through the schema defaultMapping names, which takes any unmapped value", async () => {
+    const pet = (defaultMapping: string, properties: Json = { petType: { type: "string" } }): Json => ({
+      type: "object",
+      properties,
+      discriminator: { propertyName: "petType", defaultMapping },
+    });
+    const generate = (schemas: Json): Promise<string> => types(document32({ paths: {}, components: { schemas } }));
+    const child = await generate({
+      Pet: pet("GenericPet"),
+      GenericPet: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      Kitten: { allOf: [{ $ref: "#/components/schemas/GenericPet" }] },
+    });
+    const grandchild = await generate({
+      Pet: pet("Kitten"),
+      Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      Kitten: { allOf: [{ $ref: "#/components/schemas/Cat" }] },
+    });
+    // The base declares only another property; a child declares the discriminator property.
+    const undeclared = await generate({
+      Pet: pet("Kitten", { name: { type: "string" } }),
+      Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }, { properties: { petType: { type: "string" } } }] },
+      Kitten: { allOf: [{ $ref: "#/components/schemas/Cat" }] },
+    });
+    // The default schema declares the property itself, as the specification's example does.
+    const declared = await generate({
+      Pet: pet("Kitten"),
+      Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      Kitten: {
+        allOf: [{ $ref: "#/components/schemas/Cat" }],
+        properties: { petType: { type: "string", not: { enum: ["Cat"] } } },
+      },
+    });
+    // The discriminator is declared on an inline allOf member.
+    const inline = await generate({
+      Thing: {
+        allOf: [
+          {
+            properties: { kind: { type: "string" } },
+            discriminator: { propertyName: "kind", defaultMapping: "Fallback" },
+          },
+        ],
+      },
+      Fallback: { allOf: [{ $ref: "#/components/schemas/Thing" }] },
+    });
+
+    expect(child).toContain(`GenericPet: components["schemas"]["Pet"];`);
+    expect(child).toMatch(
+      /Kitten: \{\n\s+petType: "Kitten";\n\s+\} & Omit<components\["schemas"\]\["GenericPet"\], "petType">;/,
+    );
+    for (const output of [grandchild, undeclared]) {
+      expect(output).toContain(`petType: "Cat";`);
+      expect(output).toMatch(
+        /Kitten: \{\n\s+petType\?: unknown;\n\s+\} & Omit<components\["schemas"\]\["Cat"\], "petType">;/,
+      );
+      expect(output).not.toContain(`petType: "Kitten"`);
+    }
+    expect(declared).toMatch(
+      /Kitten: \{\n\s+petType\?: string;\n\s+\} & Omit<components\["schemas"\]\["Cat"\], "petType">;/,
+    );
+    expect(declared).not.toContain("petType?: unknown");
+    expect(inline).toMatch(
+      /Fallback: \{\n\s+kind\?: unknown;\n\s+\} & Omit<components\["schemas"\]\["Thing"\], "kind">;/,
+    );
+    expect([child, grandchild, undeclared, inline].join("\n")).not.toContain("Pick<");
   });
 
   test("applies the generation options to 3.2's additions", async () => {
@@ -457,6 +524,8 @@ describe("OpenAPI 3.2 across files", () => {
     // Media types aren't components Redocly saves, so one from another file is copied in place.
     expect(output).toContain(`"application/json": string[];`);
     expect(output).toContain(`Pet: components["schemas"]["Dog"] | components["schemas"]["Cat"];`);
-    expect(output).toContain(`kind?: "Dog";`);
+    // The defaultMapping target from the other file is recognized: it keeps its own optional string property.
+    expect(output).toMatch(/Dog: \{\n\s+kind\?: string;/);
+    expect(output).not.toContain(`kind: "Dog"`);
   });
 });

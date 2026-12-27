@@ -6,8 +6,9 @@ import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveR
  * openapi-typescript's `scanDiscriminators`, which runs before any type is generated. It records every discriminator
  * by the pointer of its schema, and adds the discriminator property, as a required string enum, to each schema a
  * discriminator maps to. It changes the document in place, so the order of its walk matters and is kept exactly. In an
- * OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names gets the property as optional instead,
- * since a payload without it is that schema.
+ * OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names gets no value of its own and keeps the
+ * property as it declares it: it is the schema for a payload without the property and for any value the mapping
+ * doesn't name.
  */
 
 /**
@@ -15,10 +16,37 @@ import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveR
  * without one. Bundling has made every reference local, so the value is a pointer or a schema name in
  * `components.schemas`.
  */
-export function defaultMappingRef(discriminator: JsonObject, version: OpenApiVersion): string | undefined {
+function defaultMappingRef(discriminator: JsonObject, version: OpenApiVersion): string | undefined {
   const target = discriminator.defaultMapping;
   if (version !== "3.2" || typeof target !== "string" || target === "") return undefined;
   return target.startsWith("#") ? target : `#/components/schemas/${escapePointer(target)}`;
+}
+
+/**
+ * Whether a schema with a discriminator is a base that other schemas inherit from through `allOf`, rather than a
+ * union: its `oneOf` and `anyOf` reference no variants with `$ref`, the schemas a discriminator selects between.
+ * Members written in place only constrain the base, such as "an email or a phone is required".
+ */
+function isBase(schema: unknown): boolean {
+  if (!isRecord(schema)) return false;
+  return !["oneOf", "anyOf"].some((keyword) => {
+    const members = schema[keyword];
+    return Array.isArray(members) && members.some((member) => isRecord(member) && "$ref" in member);
+  });
+}
+
+/**
+ * Whether the schema at `ref` has a name to serve as its discriminator value: it is a schema under
+ * `components.schemas` or a `$defs` entry. A mapping that points at a schema elsewhere has made it a component by
+ * now, since bundling saves mapping targets under `components.schemas`. The pointer is read as written, without
+ * decoding, since a segment may hold any character.
+ */
+function isNamed(ref: string): boolean {
+  const segments = ref.split("/");
+  return (
+    (segments.length === 4 && segments[0] === "#" && segments[1] === "components" && segments[2] === "schemas") ||
+    (segments.length >= 3 && segments.at(-2) === "$defs")
+  );
 }
 
 type Visitor = (object: JsonObject, path: readonly (string | number)[]) => void;
@@ -72,38 +100,75 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
     for (const [mappedRef, { inferred, defined }] of Object.entries(mapping)) {
       if (refsHandled.includes(mappedRef)) continue;
       if (!inferred && !defined) continue;
+      if (mappedRef === defaultMappingRef(discriminator, version)) continue;
       const values = defined ?? [inferred];
-      const optional = mappedRef === defaultMappingRef(discriminator, version);
-      if (patchDiscriminatorEnum(document, mappedRef, values, discriminator, optional)) refsHandled.push(mappedRef);
+      if (patchDiscriminatorEnum(document, mappedRef, values, discriminator)) refsHandled.push(mappedRef);
     }
   });
 
-  walk(document, (object, path) => {
-    if (!Array.isArray(object.allOf)) return;
-    for (const item of object.allOf) {
+  const inheritedThrough = new Map<string, Set<JsonObject>>();
+  const unmappedDefaults = new Map<string, string>();
+  // By pointer, as openapi-typescript scans: bundling can put one schema object at two pointers.
+  const scanned = new Set<string>();
+  const addMember = (ref: string, member: JsonObject): void => {
+    let members = inheritedThrough.get(ref);
+    if (!members) inheritedThrough.set(ref, (members = new Set()));
+    members.add(member);
+  };
+
+  /*
+   * An allOf inherits the discriminator of a member only when the member is a base and the schema with the allOf has
+   * a name for its value. openapi-typescript treats every such allOf as inheritance, so a union or an unnamed schema
+   * loses the discriminator property, and a named schema may get a value no payload has (openapi-typescript #1464).
+   * A member that references a schema with an allOf of its own is scanned after that schema, so a schema listed
+   * before its parent still inherits what the parent inherits.
+   */
+  const scanAllOf = (object: JsonObject, ref: string): void => {
+    if (scanned.has(ref) || !Array.isArray(object.allOf)) return;
+    scanned.add(ref);
+    // As in openapi-typescript, the loop also visits a member patchDiscriminatorEnum adds to this allOf.
+    for (const item of object.allOf as unknown[]) {
       // A member a redocly.yaml decorator emptied adds nothing (openapi-typescript stops on it).
       if (item === undefined) continue;
-      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${createRef(path)}`);
+      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${ref}`);
       if ("$ref" in item) {
-        const inherited = typeof item.$ref === "string" ? objects.get(item.$ref) : undefined;
+        const target = typeof item.$ref === "string" ? item.$ref : undefined;
+        const parent = target === undefined ? undefined : resolveRef(document, target);
+        if (target !== undefined && isRecord(parent)) scanAllOf(parent, target);
+        const inherited = target === undefined ? undefined : objects.get(target);
         // openapi-typescript stops looking at the rest of this allOf here.
-        if (!inherited) return;
-        const ref = createRef(path);
+        if (target === undefined || inherited === undefined) return;
+        if (!isBase(parent) || !isNamed(ref)) continue;
+        if (ref === defaultMappingRef(inherited, version)) {
+          // The default schema gets no value of its own, and passes the discriminator on to schemas that inherit from
+          // it. A member that narrows the property, being a schema that inherits it, leaves the property out, and the
+          // default schema takes any value.
+          objects.set(ref, { ...inherited });
+          if (inheritedThrough.has(target)) {
+            addMember(ref, item);
+            unmappedDefaults.set(ref, toText(inherited.propertyName));
+          }
+          continue;
+        }
         const values = mappingEntries(inherited)
-          .filter(([, target]) => target === ref)
+          .filter(([, mapped]) => mapped === ref)
           .map(([value]) => value);
-        const optional = ref === defaultMappingRef(inherited, version);
-        if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited, optional)) {
+        if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited)) {
           refsHandled.push(ref);
         }
         objects.set(ref, { ...inherited });
-      } else if (isRecord(item.discriminator) && item.discriminator.propertyName) {
-        objects.set(createRef(path), { ...item.discriminator });
+        addMember(ref, item);
+      } else if (isRecord(item.discriminator) && item.discriminator.propertyName && isBase(item) && isNamed(ref)) {
+        objects.set(ref, { ...item.discriminator });
+        addMember(ref, item);
       }
     }
+  };
+  walk(document, (object, path) => {
+    if (Array.isArray(object.allOf)) scanAllOf(object, createRef(path));
   });
 
-  return { objects, refsHandled };
+  return { objects, refsHandled, inheritedThrough, unmappedDefaults };
 }
 
 /** The `mapping` entries as a `for...in` loop reads them, or none without a mapping. */
@@ -127,13 +192,12 @@ function discriminatorEnum(values: readonly unknown[], previous: unknown): JsonO
   };
 }
 
-/** Adds the discriminator property as an enum to the schema at `ref`, required unless `optional` (`patchDiscriminatorEnum`). */
+/** Adds the discriminator property as a required enum to the schema at `ref` (`patchDiscriminatorEnum`). */
 function patchDiscriminatorEnum(
   document: JsonObject,
   ref: string,
   values: readonly unknown[],
   discriminator: JsonObject,
-  optional: boolean,
 ): boolean {
   const schema = resolveRef(document, ref);
   const propertyName = toText(discriminator.propertyName);
@@ -141,7 +205,7 @@ function patchDiscriminatorEnum(
     if (!Array.isArray(schema.allOf)) throw new DocumentError(`allOf must be an array at ${ref}`);
     schema.allOf.push({
       type: "object",
-      ...(optional ? {} : { required: [discriminator.propertyName] }),
+      required: [discriminator.propertyName],
       properties: { [propertyName]: discriminatorEnum(values, undefined) },
     });
     return true;
@@ -151,14 +215,11 @@ function patchDiscriminatorEnum(
       if (schema.properties) throw new DocumentError(`properties must be an object at ${ref}`);
       schema.properties = {};
     }
-    // A payload matching the default may leave the property out, so the default schema doesn't require it.
-    if (!optional) {
-      if (!schema.required) {
-        schema.required = [discriminator.propertyName];
-      } else {
-        if (!Array.isArray(schema.required)) throw new DocumentError(`required must be an array at ${ref}`);
-        if (!schema.required.includes(discriminator.propertyName)) schema.required.push(discriminator.propertyName);
-      }
+    if (!schema.required) {
+      schema.required = [discriminator.propertyName];
+    } else {
+      if (!Array.isArray(schema.required)) throw new DocumentError(`required must be an array at ${ref}`);
+      if (!schema.required.includes(discriminator.propertyName)) schema.required.push(discriminator.propertyName);
     }
     const properties = schema.properties as JsonObject;
     properties[propertyName] = discriminatorEnum(values, properties[propertyName]);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.1
+
+Discriminators in `allOf` ([openapi-typescript #1464](https://github.com/openapi-ts/openapi-typescript/issues/1464)). An `allOf` now inherits a schema's discriminator only when that schema is a base, whose `oneOf` and `anyOf` reference no variants with `$ref`, and the schema with the `allOf` has a name for its value (under `components.schemas`, or a `$defs` entry). Elsewhere it combines the schema as it is.
+
+- Over a `oneOf` or `anyOf` union, openapi-typescript and openapi-typekit 2.0.0 wrote `Omit<Device, "type">`, which drops the discriminator and each member's own properties, so TypeScript couldn't narrow on it; a named schema such as `ActiveDevice` also got `type: "ActiveDevice"`, a value no payload has. Now it is `components["schemas"]["Device"]`.
+- An inline, property or item schema combining a base keeps the base's discriminator property. A request body built from `allOf: [{ $ref: Pet }, …]` now requires `petType`, as `Pet` does.
+- A schema listed before the schema it inherits from, or inheriting through a schema that is only a `$ref` to another, now gets its own discriminator value, where it lost the property, and a discriminator written next to a `$ref` is ignored, as the discriminator scan always ignored it.
+- A schema that inherits a discriminator and declares the property itself gets its value in that declaration, where it got the property twice, which doesn't compile.
+- Inheritance from a base is unchanged, including bases whose `oneOf` or `anyOf` only constrain them, such as `required` or `not` alternatives.
+- In an OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it. openapi-typekit 2.0.0 gave it its own name as the only value (`petType?: "OtherPet"`), but the default schema is also the one for any value the mapping doesn't name. Schemas that inherit from it still get their own values.
+- Code that relied on the wrong types may need a change: a value the type had dropped, or a comparison with a value no payload has.
+- The README notes that the exported OpenAPI document types include the security objects, says why there is no `--type-mappings` flag, and shows how a `transform` hook maps a `format` to a type.
+
+See [the differences](docs/differences.md#bugs-fixed).
+
 ## 2.0.0
 
 A property with a default is no longer required unless the document lists it in `required` ([openapi-typescript #2012](https://github.com/openapi-ts/openapi-typescript/issues/2012)).

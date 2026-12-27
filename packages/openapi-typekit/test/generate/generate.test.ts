@@ -222,6 +222,9 @@ describe("schemas", () => {
         Cat: {
           allOf: [{ $ref: "#/components/schemas/Pet" }, { type: "object", properties: { meow: { type: "boolean" } } }],
         },
+        Kitten: {
+          allOf: [{ $ref: "#/components/schemas/Cat" }, { type: "object", properties: { age: { type: "integer" } } }],
+        },
         Shape: {
           oneOf: [{ $ref: "#/components/schemas/Circle" }, { $ref: "#/components/schemas/Square" }],
           discriminator: { propertyName: "kind" },
@@ -232,6 +235,373 @@ describe("schemas", () => {
           properties: { kind: { type: "string", description: "The kind" }, side: { type: "number" } },
         },
       }),
+    );
+  });
+});
+
+/*
+ * An allOf inherits the discriminator of a schema it names or holds only when that schema is a base, whose oneOf and
+ * anyOf reference no variants with $ref, and the schema with the allOf has a name for its value: under
+ * components.schemas, or a $defs entry. Elsewhere openapi-typescript still omits the discriminator property and may add a value no payload
+ * has (openapi-typescript #1464); here the allOf combines the schema as it is.
+ */
+describe("discriminators in allOf that aren't inheritance", () => {
+  const device = {
+    Device: {
+      oneOf: [{ $ref: "#/components/schemas/DeviceTypeA" }, { $ref: "#/components/schemas/DeviceTypeB" }],
+      discriminator: {
+        propertyName: "type",
+        mapping: {
+          DEVICE_TYPE_A: "#/components/schemas/DeviceTypeA",
+          DEVICE_TYPE_B: "#/components/schemas/DeviceTypeB",
+        },
+      },
+    },
+    DeviceTypeA: { type: "object", properties: { type: { type: "string" }, a: { type: "string" } } },
+    DeviceTypeB: { type: "object", properties: { type: { type: "string" }, b: { type: "string" } } },
+  };
+  const pet = {
+    Pet: {
+      type: "object",
+      required: ["petType"],
+      properties: { petType: { type: "string" }, name: { type: "string" } },
+      discriminator: { propertyName: "petType" },
+    },
+  };
+  const jsonResponse = (schema: Json): Json => ({
+    get: { responses: { "200": { description: "OK", content: { "application/json": { schema } } } } },
+  });
+
+  test("an inline allOf over a discriminated union keeps the union and its discriminator", async () => {
+    const output = await generate(
+      withPaths(
+        { "/devices": jsonResponse({ allOf: [{ $ref: "#/components/schemas/Device" }] }) },
+        { schemas: device },
+      ),
+    );
+
+    expect(output).toContain('"application/json": components["schemas"]["Device"];');
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("a named schema combining a discriminated union gets no discriminator value of its own", async () => {
+    const output = await generate(
+      withSchemas({
+        ...device,
+        ActiveDevice: {
+          allOf: [
+            { $ref: "#/components/schemas/Device" },
+            { type: "object", properties: { status: { type: "string" } } },
+          ],
+        },
+      }),
+    );
+
+    expect(output).toMatch(/ActiveDevice: components\["schemas"\]\["Device"\] & \{/);
+    expect(output).not.toContain('type: "ActiveDevice"');
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("an inline allOf over a base schema keeps its discriminator property", async () => {
+    const output = await generate(
+      withPaths(
+        {
+          "/pets": jsonResponse({
+            allOf: [
+              { $ref: "#/components/schemas/Pet" },
+              { type: "object", properties: { owner: { type: "string" } } },
+            ],
+          }),
+        },
+        { schemas: pet },
+      ),
+    );
+
+    expect(output).toMatch(/"application\/json": components\["schemas"\]\["Pet"\] & \{/);
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("a named schema whose allOf holds an inline discriminated union gets no discriminator value of its own", async () => {
+    const output = await generate(
+      withSchemas({
+        ...device,
+        Tracked: {
+          allOf: [
+            {
+              oneOf: [{ $ref: "#/components/schemas/DeviceTypeA" }, { $ref: "#/components/schemas/DeviceTypeB" }],
+              discriminator: { propertyName: "type" },
+            },
+            { type: "object", properties: { trackedAt: { type: "string" } } },
+          ],
+        },
+      }),
+    );
+
+    expect(output).toContain('components["schemas"]["DeviceTypeA"] | components["schemas"]["DeviceTypeB"]');
+    expect(output).not.toContain('type: "Tracked"');
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("an inline allOf member with its own discriminator keeps its property in an inline schema", async () => {
+    const output = await generate(
+      withPaths({
+        "/things": jsonResponse({
+          allOf: [
+            { type: "object", properties: { kind: { type: "string" } }, discriminator: { propertyName: "kind" } },
+            { type: "object", properties: { size: { type: "number" } } },
+          ],
+        }),
+      }),
+    );
+
+    expect(output).toContain("kind?: string;");
+    expect(output).not.toContain("Omit<");
+    expect(output).not.toContain('kind: "schema"');
+  });
+
+  test("a named schema combining an anyOf union gets no discriminator value of its own", async () => {
+    const { oneOf: variants, ...union } = device.Device;
+    const output = await generate(
+      withSchemas({
+        ...device,
+        Device: { ...union, anyOf: variants },
+        ActiveDevice: { allOf: [{ $ref: "#/components/schemas/Device" }] },
+      }),
+    );
+
+    expect(output).toContain('ActiveDevice: components["schemas"]["Device"];');
+    expect(output).not.toContain('type: "ActiveDevice"');
+  });
+
+  test("a property's allOf over a base or a union keeps the discriminator property", async () => {
+    const output = await generate(
+      withSchemas({
+        ...device,
+        ...pet,
+        Owner: {
+          type: "object",
+          properties: {
+            pet: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+            device: { allOf: [{ $ref: "#/components/schemas/Device" }] },
+          },
+        },
+      }),
+    );
+
+    expect(output).toContain('pet?: components["schemas"]["Pet"];');
+    expect(output).toContain('device?: components["schemas"]["Device"];');
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("an array's items combining a base keep the discriminator property and get no value of their own", async () => {
+    const output = await generate(
+      withSchemas({ ...pet, Pets: { type: "array", items: { allOf: [{ $ref: "#/components/schemas/Pet" }] } } }),
+    );
+
+    expect(output).toContain('Pets: components["schemas"]["Pet"][];');
+    expect(output).not.toContain('petType: "items"');
+    expect(output).not.toContain("Omit<");
+  });
+
+  test("a oneOf or anyOf member combining a base keeps the discriminator property and gets no value of its own", async () => {
+    const output = await generate(
+      withSchemas({
+        ...pet,
+        Choice: { oneOf: [{ allOf: [{ $ref: "#/components/schemas/Pet" }] }, { type: "string" }] },
+        Either: { anyOf: [{ allOf: [{ $ref: "#/components/schemas/Pet" }] }] },
+      }),
+    );
+
+    expect(output).toContain('Choice: components["schemas"]["Pet"] | string;');
+    expect(output).toContain('Either: components["schemas"]["Pet"];');
+    expect(output).not.toContain('petType: "0"');
+  });
+
+  test("a nested allOf in an inline member keeps a union it combines, at any index", async () => {
+    const output = await generate(
+      withSchemas({
+        ...device,
+        ...pet,
+        Cat: {
+          allOf: [
+            { $ref: "#/components/schemas/Pet" },
+            { allOf: [{ $ref: "#/components/schemas/Device" }], properties: { meow: { type: "boolean" } } },
+          ],
+        },
+      }),
+    );
+
+    expect(output).toContain('petType: "Cat"');
+    expect(output).toContain('Omit<components["schemas"]["Pet"], "petType">');
+    expect(output).not.toContain('Omit<components["schemas"]["Device"]');
+  });
+
+  test("a path segment with a percent sign that isn't an escape doesn't stop the generator", async () => {
+    const output = await generate(
+      withSchemas({
+        ...pet,
+        Holder: { type: "object", properties: { "100%pet": { allOf: [{ $ref: "#/components/schemas/Pet" }] } } },
+      }),
+    );
+
+    expect(output).toContain('"100%pet"?: components["schemas"]["Pet"];');
+  });
+
+  test("a discriminator next to a $ref in an allOf member isn't inherited", async () => {
+    const output = await generate(
+      withSchemas({
+        Plain: { type: "object", properties: { kind: { type: "string" } } },
+        Sibling: {
+          allOf: [
+            { $ref: "#/components/schemas/Plain", discriminator: { propertyName: "kind" } },
+            { type: "object", properties: { x: { type: "string" } } },
+          ],
+        },
+      }),
+    );
+
+    expect(output).toMatch(/Sibling: components\["schemas"\]\["Plain"\] & \{/);
+    expect(output).not.toContain("Omit<");
+  });
+});
+
+describe("discriminators in allOf that are inheritance", () => {
+  test("a child declaring the discriminator property itself gets its value there, once", async () => {
+    const output = await generate(
+      withSchemas({
+        Pet: {
+          type: "object",
+          required: ["petType"],
+          properties: { petType: { type: "string" } },
+          discriminator: { propertyName: "petType" },
+        },
+        Lion: {
+          allOf: [{ $ref: "#/components/schemas/Pet" }],
+          properties: { petType: { type: "string", description: "The kind" }, mane: { type: "boolean" } },
+        },
+      }),
+    );
+
+    expect(output).toMatch(
+      /Lion: \{\n\s+\/\*\* @description The kind \*\/\n\s+petType: "Lion";\n\s+mane\?: boolean;\n\s+\} & Omit<components\["schemas"\]\["Pet"\], "petType">;/,
+    );
+    expect(output).not.toContain("petType?: string");
+  });
+
+  test("a base whose oneOf or anyOf only constrains, without referencing variants, is still a base", async () => {
+    const constraints: Json[][] = [
+      [{ required: ["email"] }, { required: ["phone"] }],
+      [
+        { required: ["email"], not: { required: ["phone"] } },
+        { required: ["phone"], not: { required: ["email"] } },
+      ],
+    ];
+    for (const [keyword, alternatives] of ["oneOf", "anyOf"].flatMap((keyword) =>
+      constraints.map((alternatives) => [keyword, alternatives] as const),
+    )) {
+      await expectSameAsReference(
+        withSchemas({
+          Contact: {
+            type: "object",
+            required: ["kind"],
+            properties: { kind: { type: "string" }, email: { type: "string" }, phone: { type: "string" } },
+            [keyword]: alternatives,
+            discriminator: { propertyName: "kind" },
+          },
+          Person: {
+            allOf: [
+              { $ref: "#/components/schemas/Contact" },
+              { type: "object", properties: { name: { type: "string" } } },
+            ],
+          },
+        }),
+      );
+    }
+  });
+
+  test("a $defs entry inherits under its name, and so does the component bundling copies a mapped one to", async () => {
+    await expectSameAsReference(
+      withSchemas({
+        Animal: {
+          type: "object",
+          required: ["kind"],
+          properties: { kind: { type: "string" } },
+          discriminator: { propertyName: "kind", mapping: { lion: "#/components/schemas/Zoo/$defs/Lion" } },
+        },
+        Zoo: {
+          type: "object",
+          properties: {
+            lion: { $ref: "#/components/schemas/Zoo/$defs/Lion" },
+            tiger: { $ref: "#/components/schemas/Zoo/$defs/Tiger" },
+          },
+          $defs: {
+            Lion: {
+              allOf: [
+                { $ref: "#/components/schemas/Animal" },
+                { type: "object", properties: { roar: { type: "boolean" } } },
+              ],
+            },
+            Tiger: {
+              allOf: [
+                { $ref: "#/components/schemas/Animal" },
+                { type: "object", properties: { stripes: { type: "integer" } } },
+              ],
+            },
+          },
+        },
+      }),
+    );
+  });
+
+  test("a schema listed before the schema it inherits from gets its own value", async () => {
+    const output = await generate(
+      withSchemas({
+        Bengal: {
+          allOf: [{ $ref: "#/components/schemas/Cat" }, { type: "object", properties: { spots: { type: "boolean" } } }],
+        },
+        Pet: {
+          type: "object",
+          required: ["petType"],
+          properties: { petType: { type: "string" } },
+          discriminator: { propertyName: "petType" },
+        },
+        Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      }),
+    );
+
+    expect(output).toMatch(
+      /Bengal: \{\n\s+petType: "Bengal";\n\s+\} & \(Omit<components\["schemas"\]\["Cat"\], "petType">/,
+    );
+  });
+
+  test("a schema inherits through a schema that is only a $ref to another, however the $ref is written", async () => {
+    const base = {
+      type: "object",
+      required: ["petType"],
+      properties: { petType: { type: "string" } },
+      discriminator: { propertyName: "petType" },
+    };
+    const alias = await generate(
+      withSchemas({
+        Kitten: { allOf: [{ $ref: "#/components/schemas/Alias" }] },
+        Pet: base,
+        Alias: { $ref: "#/components/schemas/Cat" },
+        Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      }),
+    );
+    const encoded = await generate(
+      withSchemas({
+        Kitten: { allOf: [{ $ref: "#/components/schemas/My%20Cat" }] },
+        Pet: base,
+        "My Cat": { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+      }),
+    );
+
+    expect(alias).toMatch(
+      /Kitten: \{\n\s+petType: "Kitten";\n\s+\} & Omit<components\["schemas"\]\["Alias"\], "petType">/,
+    );
+    expect(encoded).toMatch(
+      /Kitten: \{\n\s+petType: "Kitten";\n\s+\} & Omit<components\["schemas"\]\["My Cat"\], "petType">/,
     );
   });
 });
