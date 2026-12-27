@@ -34,9 +34,7 @@ import {
   toText,
   type TransformOptions,
 } from "./context.ts";
-import { defaultMappingRef } from "./discriminators.ts";
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
-import { addsNoType } from "./members.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
 import { documentRefType, literal, omit, propertyName, refType, withRequired } from "./literals.ts";
@@ -195,6 +193,16 @@ function unionMembers(items: readonly unknown[], keyword: string, options: Trans
   );
 }
 
+/** Keywords that only annotate a schema. */
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  "title",
+  "description",
+  "$comment",
+  "deprecated",
+  "example",
+  "examples",
+]);
+
 /**
  * Whether an `allOf` member adds no type of its own, only `required` or nothing: annotations, `required`, and at most
  * `type: object` or an empty `properties`. openapi-typescript typed such a member by itself, which lost its `required`
@@ -203,7 +211,13 @@ function unionMembers(items: readonly unknown[], keyword: string, options: Trans
  * and keep them.
  */
 function addsOnlyRequired(item: JsonObject, options: TransformOptions): boolean {
-  const onlyRequired = addsNoType(item);
+  const onlyRequired = Object.entries(item).every(
+    ([key, value]) =>
+      ANNOTATIONS.has(key) ||
+      key === "required" ||
+      (key === "type" && value === "object") ||
+      (key === "properties" && isRecord(value) && Object.keys(value).length === 0),
+  );
   const emptyObject = (item.type === "object" || "properties" in item) && !options.ctx.options.emptyObjectsUnknown;
   return onlyRequired && (spreadRequired(item.required).length > 0 || emptyObject);
 }
@@ -459,7 +473,6 @@ function discriminatorProperty(discriminator: JsonObject, options: TransformOpti
     if (match) value = match[0];
   }
   return property(propertyName(discriminator.propertyName), literal(value), {
-    optional: path === defaultMappingRef(discriminator, options.ctx.version),
     readonly: options.ctx.options.immutable,
   });
 }

@@ -241,8 +241,8 @@ describe("schemas", () => {
 
 /*
  * An allOf inherits the discriminator of a schema it names or holds only when that schema is a base, whose oneOf and
- * anyOf hold no variants (a $ref, or a member that adds a type), and the schema with the allOf has a name for its
- * value: under components.schemas, or a $defs entry. Elsewhere openapi-typescript still omits the discriminator property and may add a value no payload
+ * anyOf reference no variants with $ref, and the schema with the allOf has a name for its value: under
+ * components.schemas, or a $defs entry. Elsewhere openapi-typescript still omits the discriminator property and may add a value no payload
  * has (openapi-typescript #1464); here the allOf combines the schema as it is.
  */
 describe("discriminators in allOf that aren't inheritance", () => {
@@ -417,30 +417,6 @@ describe("discriminators in allOf that aren't inheritance", () => {
     expect(output).not.toContain('petType: "0"');
   });
 
-  test("a union whose variants are written inline isn't a base", async () => {
-    const output = await generate(
-      withSchemas({
-        Device: {
-          discriminator: { propertyName: "type" },
-          oneOf: [
-            { type: "object", required: ["type"], properties: { type: { const: "A" }, a: { type: "string" } } },
-            { type: "object", required: ["type"], properties: { type: { const: "B" }, b: { type: "number" } } },
-          ],
-        },
-        ActiveDevice: {
-          allOf: [
-            { $ref: "#/components/schemas/Device" },
-            { type: "object", properties: { status: { type: "string" } } },
-          ],
-        },
-      }),
-    );
-
-    expect(output).toMatch(/ActiveDevice: components\["schemas"\]\["Device"\] & \{/);
-    expect(output).not.toContain('type: "ActiveDevice"');
-    expect(output).not.toContain("Omit<");
-  });
-
   test("a nested allOf in an inline member keeps a union it combines, at any index", async () => {
     const output = await generate(
       withSchemas({
@@ -490,15 +466,24 @@ describe("discriminators in allOf that aren't inheritance", () => {
 });
 
 describe("discriminators in allOf that are inheritance", () => {
-  test("a base whose oneOf or anyOf lists only required alternatives is still a base", async () => {
-    for (const keyword of ["oneOf", "anyOf"]) {
+  test("a base whose oneOf or anyOf only constrains, without referencing variants, is still a base", async () => {
+    const constraints: Json[][] = [
+      [{ required: ["email"] }, { required: ["phone"] }],
+      [
+        { required: ["email"], not: { required: ["phone"] } },
+        { required: ["phone"], not: { required: ["email"] } },
+      ],
+    ];
+    for (const [keyword, alternatives] of ["oneOf", "anyOf"].flatMap((keyword) =>
+      constraints.map((alternatives) => [keyword, alternatives] as const),
+    )) {
       await expectSameAsReference(
         withSchemas({
           Contact: {
             type: "object",
             required: ["kind"],
             properties: { kind: { type: "string" }, email: { type: "string" }, phone: { type: "string" } },
-            [keyword]: [{ required: ["email"] }, { required: ["phone"] }],
+            [keyword]: alternatives,
             discriminator: { propertyName: "kind" },
           },
           Person: {

@@ -218,7 +218,7 @@ describe("OpenAPI 3.2", () => {
     expect(output).toContain("export type MediaTypeItemList = components['mediaTypes']['ItemList'];");
   });
 
-  test("makes the discriminator property optional on the schema defaultMapping names", async () => {
+  test("leaves the discriminator property of the schema defaultMapping names as it declares it", async () => {
     // A fresh object each time: the discriminator scan patches each schema's properties in place.
     const kind = (): Json => ({ kind: { type: "string" } });
     const schemas = (defaultMapping: string): Json => ({
@@ -231,7 +231,7 @@ describe("OpenAPI 3.2", () => {
     });
     for (const defaultMapping of ["Dog", "#/components/schemas/Dog"]) {
       const output = await types(document32({ paths: {}, components: { schemas: schemas(defaultMapping) } }));
-      expect(output, defaultMapping).toContain(`kind?: "Dog";`);
+      expect(output, defaultMapping).toMatch(/Dog: \{\n\s+kind\?: string;/);
       expect(output, defaultMapping).toContain(`kind: "Cat";`);
     }
     const inherited = await types(
@@ -246,7 +246,8 @@ describe("OpenAPI 3.2", () => {
         },
       }),
     );
-    expect(inherited).toContain(`kind?: "Dog";`);
+    expect(inherited).toContain(`Dog: components["schemas"]["Pet"];`);
+    expect(inherited).not.toContain(`kind?: "Dog"`);
     expect(inherited).toContain(`kind: "Cat";`);
   });
 
@@ -457,6 +458,8 @@ describe("OpenAPI 3.2 across files", () => {
     // Media types aren't components Redocly saves, so one from another file is copied in place.
     expect(output).toContain(`"application/json": string[];`);
     expect(output).toContain(`Pet: components["schemas"]["Dog"] | components["schemas"]["Cat"];`);
-    expect(output).toContain(`kind?: "Dog";`);
+    // The defaultMapping target from the other file is recognized: it keeps its own optional string property.
+    expect(output).toMatch(/Dog: \{\n\s+kind\?: string;/);
+    expect(output).not.toContain(`kind: "Dog"`);
   });
 });
