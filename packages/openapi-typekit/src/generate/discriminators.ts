@@ -1,6 +1,7 @@
 import type { OpenApiVersion } from "../document/check.ts";
 import { createRef, escapePointer } from "../document/ref.ts";
 import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveRef, toText } from "./context.ts";
+import { addsNoType } from "./members.ts";
 
 /*
  * openapi-typescript's `scanDiscriminators`, which runs before any type is generated. It records every discriminator
@@ -23,14 +24,14 @@ export function defaultMappingRef(discriminator: JsonObject, version: OpenApiVer
 
 /**
  * Whether a schema with a discriminator is a base that other schemas inherit from through `allOf`, rather than a
- * union of variants: no member of its `oneOf` or `anyOf` names a variant with `$ref`. Members that only list
- * `required` alternatives, such as "an email or a phone", aren't variants.
+ * union of variants: no member of its `oneOf` or `anyOf` is a variant, a `$ref` or a member that adds a type. Members
+ * that only list `required` alternatives, such as "an email or a phone", aren't variants.
  */
 function isBase(schema: unknown): boolean {
   if (!isRecord(schema)) return false;
   return !["oneOf", "anyOf"].some((keyword) => {
     const members = schema[keyword];
-    return Array.isArray(members) && members.some((member) => isRecord(member) && "$ref" in member);
+    return Array.isArray(members) && members.some((member) => isRecord(member) && !addsNoType(member));
   });
 }
 
@@ -105,14 +106,14 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
     }
   });
 
-  const inheritedThrough = new Map<string, Set<number>>();
+  const inheritedThrough = new Map<string, Set<JsonObject>>();
   // By pointer, as openapi-typescript scans: bundling can put one schema object at two pointers.
   const scanned = new Set<string>();
-  const inheritThrough = (ref: string, index: number, discriminator: JsonObject): void => {
+  const inheritThrough = (ref: string, member: JsonObject, discriminator: JsonObject): void => {
     objects.set(ref, { ...discriminator });
     let members = inheritedThrough.get(ref);
     if (!members) inheritedThrough.set(ref, (members = new Set()));
-    members.add(index);
+    members.add(member);
   };
 
   /*
@@ -125,10 +126,8 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
   const scanAllOf = (object: JsonObject, ref: string): void => {
     if (scanned.has(ref) || !Array.isArray(object.allOf)) return;
     scanned.add(ref);
-    const { allOf } = object;
-    // An index loop, as in openapi-typescript, also visits a member patchDiscriminatorEnum adds to this allOf.
-    for (let index = 0; index < allOf.length; index += 1) {
-      const item: unknown = allOf[index];
+    // As in openapi-typescript, the loop also visits a member patchDiscriminatorEnum adds to this allOf.
+    for (const item of object.allOf as unknown[]) {
       // A member a redocly.yaml decorator emptied adds nothing (openapi-typescript stops on it).
       if (item === undefined) continue;
       if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${ref}`);
@@ -147,14 +146,14 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
         if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited, optional)) {
           refsHandled.push(ref);
         }
-        inheritThrough(ref, index, inherited);
+        inheritThrough(ref, item, inherited);
       } else if (isRecord(item.discriminator) && item.discriminator.propertyName && isBase(item) && isNamed(ref)) {
-        inheritThrough(ref, index, item.discriminator);
+        inheritThrough(ref, item, item.discriminator);
       }
     }
   };
   walk(document, (object, path) => {
-    scanAllOf(object, createRef(path));
+    if (Array.isArray(object.allOf)) scanAllOf(object, createRef(path));
   });
 
   return { objects, refsHandled, inheritedThrough };

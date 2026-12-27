@@ -36,6 +36,7 @@ import {
 } from "./context.ts";
 import { defaultMappingRef } from "./discriminators.ts";
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
+import { addsNoType } from "./members.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
 import { documentRefType, literal, omit, propertyName, refType, withRequired } from "./literals.ts";
@@ -194,16 +195,6 @@ function unionMembers(items: readonly unknown[], keyword: string, options: Trans
   );
 }
 
-/** Keywords that only annotate a schema. */
-const ANNOTATIONS: ReadonlySet<string> = new Set([
-  "title",
-  "description",
-  "$comment",
-  "deprecated",
-  "example",
-  "examples",
-]);
-
 /**
  * Whether an `allOf` member adds no type of its own, only `required` or nothing: annotations, `required`, and at most
  * `type: object` or an empty `properties`. openapi-typescript typed such a member by itself, which lost its `required`
@@ -212,13 +203,7 @@ const ANNOTATIONS: ReadonlySet<string> = new Set([
  * and keep them.
  */
 function addsOnlyRequired(item: JsonObject, options: TransformOptions): boolean {
-  const onlyRequired = Object.entries(item).every(
-    ([key, value]) =>
-      ANNOTATIONS.has(key) ||
-      key === "required" ||
-      (key === "type" && value === "object") ||
-      (key === "properties" && isRecord(value) && Object.keys(value).length === 0),
-  );
+  const onlyRequired = addsNoType(item);
   const emptyObject = (item.type === "object" || "properties" in item) && !options.ctx.options.emptyObjectsUnknown;
   return onlyRequired && (spreadRequired(item.required).length > 0 || emptyObject);
 }
@@ -262,18 +247,18 @@ function allOfMembers(items: readonly unknown[], parentRequired: unknown, option
       if (Array.isArray(item.required)) itemRequired.push(...(item.required as unknown[]));
       itemType = transformSchema({ ...item, required: itemRequired }, options);
     }
-    const discriminator = allOfDiscriminator(item, items.indexOf(item), options);
+    const discriminator = allOfDiscriminator(item, options);
     return discriminator ? omit(itemType, [discriminator.propertyName]) : itemType;
   });
 }
 
 /**
- * The discriminator the schema being transformed inherits through the `allOf` member at `index`, as the discriminator
- * scan decided: the one recorded for the schema the member references, or the member's own.
+ * The discriminator the schema being transformed inherits through an `allOf` member, as the discriminator scan
+ * decided: the one recorded for the schema the member references, or the member's own.
  */
-function allOfDiscriminator(item: JsonObject, index: number, options: TransformOptions): JsonObject | undefined {
+function allOfDiscriminator(item: JsonObject, options: TransformOptions): JsonObject | undefined {
   const { ctx, path } = options;
-  if (ctx.discriminators.inheritedThrough.get(path)?.has(index) !== true) return undefined;
+  if (ctx.discriminators.inheritedThrough.get(path)?.has(item) !== true) return undefined;
   const discriminator = "$ref" in item ? ctx.discriminators.objects.get(toText(item.$ref)) : item.discriminator;
   return isRecord(discriminator) ? discriminator : undefined;
 }
