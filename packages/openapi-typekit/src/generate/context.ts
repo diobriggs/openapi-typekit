@@ -26,6 +26,12 @@ export interface Discriminators {
    * objects, so an `allOf` nested in a member, which is generated under the same pointer, isn't mistaken for them.
    */
   readonly inheritedThrough: ReadonlyMap<string, ReadonlySet<JsonObject>>;
+  /**
+   * For each schema an OpenAPI 3.2 discriminator's `defaultMapping` names that inherits through a member which narrows
+   * the discriminator property, the pointer of the schema that declares the discriminator. The default schema takes
+   * the property as that schema declares it, since it is also the schema for any value the mapping doesn't name.
+   */
+  readonly restoredFrom: ReadonlyMap<string, string>;
 }
 
 /** A declaration printed after the root types, in the order it was first needed. */

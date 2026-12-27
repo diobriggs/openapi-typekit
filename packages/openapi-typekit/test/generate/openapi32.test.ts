@@ -251,6 +251,48 @@ describe("OpenAPI 3.2", () => {
     expect(inherited).toContain(`kind: "Cat";`);
   });
 
+  test("passes the discriminator on through the schema defaultMapping names, which keeps the base's property", async () => {
+    const pet = (defaultMapping: string): Json => ({
+      type: "object",
+      properties: { petType: { type: "string" } },
+      discriminator: { propertyName: "petType", defaultMapping },
+    });
+    const child = await types(
+      document32({
+        paths: {},
+        components: {
+          schemas: {
+            Pet: pet("GenericPet"),
+            GenericPet: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+            Kitten: { allOf: [{ $ref: "#/components/schemas/GenericPet" }] },
+          },
+        },
+      }),
+    );
+    const grandchild = await types(
+      document32({
+        paths: {},
+        components: {
+          schemas: {
+            Pet: pet("Kitten"),
+            Cat: { allOf: [{ $ref: "#/components/schemas/Pet" }] },
+            Kitten: { allOf: [{ $ref: "#/components/schemas/Cat" }] },
+          },
+        },
+      }),
+    );
+
+    expect(child).toContain(`GenericPet: components["schemas"]["Pet"];`);
+    expect(child).toMatch(
+      /Kitten: \{\n\s+petType: "Kitten";\n\s+\} & Omit<components\["schemas"\]\["GenericPet"\], "petType">;/,
+    );
+    expect(grandchild).toContain(`petType: "Cat";`);
+    expect(grandchild).toContain(
+      `Kitten: Omit<components["schemas"]["Cat"], "petType"> & Pick<components["schemas"]["Pet"], "petType">;`,
+    );
+    expect(grandchild).not.toContain(`petType: "Kitten"`);
+  });
+
   test("applies the generation options to 3.2's additions", async () => {
     const document = document32({
       paths: {

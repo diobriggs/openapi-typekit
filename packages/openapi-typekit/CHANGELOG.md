@@ -8,7 +8,7 @@ Discriminators in `allOf` ([openapi-typescript #1464](https://github.com/openapi
 - An inline, property or item schema combining a base keeps the base's discriminator property. A request body built from `allOf: [{ $ref: Pet }, …]` now requires `petType`, as `Pet` does.
 - A schema listed before the schema it inherits from, or inheriting through a schema that is only a `$ref` to another, now gets its own discriminator value, where it lost the property, and a discriminator written next to a `$ref` is ignored, as the discriminator scan always ignored it.
 - Inheritance from a base is unchanged, including bases whose `oneOf` or `anyOf` only constrain them, such as `required` or `not` alternatives.
-- In an OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it. openapi-typekit 2.0.0 gave it its own name as the only value (`petType?: "OtherPet"`), but the default schema is also the one for any value the mapping doesn't name.
+- In an OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it. openapi-typekit 2.0.0 gave it its own name as the only value (`petType?: "OtherPet"`), but the default schema is also the one for any value the mapping doesn't name. Schemas that inherit from it still get their own values.
 - Code that relied on the wrong types may need a change: a value the type had dropped, or a comparison with a value no payload has.
 - The README notes that the exported OpenAPI document types include the security objects, says why there is no `--type-mappings` flag, and shows how a `transform` hook maps a `format` to a type.
 

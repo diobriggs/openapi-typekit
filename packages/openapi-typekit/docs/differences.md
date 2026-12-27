@@ -39,7 +39,7 @@ openapi-typescript reads an OpenAPI 3.2 document by 3.1's rules and leaves out w
 - A parameter described by `content` instead of `schema` is typed from its media type's schema, where 3.1's rules write `string`.
 - A media type with only `itemSchema`, such as JSON Lines or server-sent events, is an array of its items, since 3.2 describes the content as a whole as that sequence. With `schema` as well, `schema` describes the whole content and is used.
 - `components` has `mediaTypes`, and content that references one is typed as `components["mediaTypes"]["Name"]`. `--root-types` adds a `MediaTypeName` alias for each.
-- The schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it, with no value of its own: it is the schema for a payload without the property and for any value the mapping doesn't name, as the specification's example `petType: { not: { enum: [Cat, Dog, Lizard] } }` shows.
+- The schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it, with no value of its own: it is the schema for a payload without the property and for any value the mapping doesn't name, as the specification's example `petType: { not: { enum: [Cat, Dog, Lizard] } }` shows. Schemas that inherit from it still get their own values, and when it inherits from a schema that narrows the property, it takes the property as the schema declaring the discriminator declares it (`Pick<Pet, "petType">`).
 - `--make-paths-enum` includes QUERY operations and custom methods.
 - The Node API's document types have 3.2's fields.
 
