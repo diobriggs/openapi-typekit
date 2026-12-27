@@ -11,6 +11,7 @@ Discriminators in `allOf` ([openapi-typescript #1464](https://github.com/openapi
 - Inheritance from a base is unchanged, including bases whose `oneOf` or `anyOf` only constrain them, such as `required` or `not` alternatives.
 - In an OpenAPI 3.2 document, the schema a discriminator's `defaultMapping` names keeps the discriminator property as it declares it. openapi-typekit 2.0.0 gave it its own name as the only value (`petType?: "OtherPet"`), but the default schema is also the one for any value the mapping doesn't name. Schemas that inherit from it still get their own values.
 - Code that relied on the wrong types may need a change: a value the type had dropped, or a comparison with a value no payload has.
+- Node's network modules load only when a document is fetched from a URL. Since 1.0.1 they loaded on every run, about 10 ms of startup, so generating from local files is back to 1.0.0's speed.
 - The README notes that the exported OpenAPI document types include the security objects, says why there is no `--type-mappings` flag, and shows how a `transform` hook maps a `format` to a type.
 
 See [the differences](docs/differences.md#bugs-fixed).

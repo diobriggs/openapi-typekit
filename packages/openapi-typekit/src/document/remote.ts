@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { brotliDecompress, constants, gunzip, inflate, inflateRaw } from "node:zlib";
 import { DocumentError } from "../generate/context.ts";
+import { isAbsoluteUrl } from "./ref.ts";
 
 /*
  * Loading documents from URLs. A document decides what its references load, so a document from the internet must
@@ -52,10 +53,6 @@ export function requestHeaders(target: URL, rules: readonly HeaderRule[]): Recor
     if (matchesHeaderRule(target, rule.matches)) headers[rule.name.toLowerCase()] = rule.value;
   }
   return headers;
-}
-
-export function isAbsoluteUrl(ref: string): boolean {
-  return ref.startsWith("http://") || ref.startsWith("https://");
 }
 
 /** "This network", loopback, private, shared (carrier-grade NAT) and link-local IPv4 addresses. */
