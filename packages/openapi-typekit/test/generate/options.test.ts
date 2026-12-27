@@ -112,7 +112,7 @@ const BOOLEAN_OPTIONS = OPTION_NAMES.filter((name) => !TYPEKIT_OPTIONS.has(name)
 
 describe("options", () => {
   test.each(BOOLEAN_OPTIONS)("%s alone", async (name) => {
-    await expectSameAsReference(DOCUMENT, { [name]: !(name === "defaultNonNullable") });
+    await expectSameAsReference(DOCUMENT, { [name]: true });
   });
 
   test.each([
@@ -128,7 +128,6 @@ describe("options", () => {
     { exportType: true, immutable: true, alphabetize: true },
     { readWriteMarkers: true, immutable: true },
     { excludeDeprecated: true, alphabetize: true },
-    { propertiesRequiredByDefault: true, defaultNonNullable: false },
     { additionalProperties: true, emptyObjectsUnknown: true },
   ])("%j", async (options) => {
     await expectSameAsReference(DOCUMENT, options);
@@ -138,9 +137,7 @@ describe("options", () => {
     const random = seededRandom(0x0b75);
     let compared = 0;
     for (let round = 0; round < 1000; round += 1) {
-      const options = Object.fromEntries(
-        BOOLEAN_OPTIONS.filter(() => random() < 0.25).map((name) => [name, name !== "defaultNonNullable"]),
-      );
+      const options = Object.fromEntries(BOOLEAN_OPTIONS.filter(() => random() < 0.25).map((name) => [name, true]));
       const generated = withoutFixedAllOfMembers(randomDocument(random, round));
       // Length ranges are an intended difference with arrayLength, tested on their own below.
       const document = options.arrayLength ? withoutLengthRanges(generated) : generated;

@@ -15,6 +15,8 @@ export interface CaseResult {
 
 export interface ParitySettings {
   readonly referenceCli: string;
+  /** Flags the reference gets after each case's arguments, and the candidate doesn't. */
+  readonly referenceFlags: readonly string[];
   readonly candidateCli: string;
   /** Cases to run at once. */
   readonly jobs: number;
@@ -45,7 +47,10 @@ function withIntendedDifferencesIn(run: CliRun): CliRun {
  */
 export async function runParity(cases: readonly ParityCase[], settings: ParitySettings): Promise<CaseResult[]> {
   return mapConcurrent(cases, settings.jobs, async (parityCase) => {
-    const reference = withIntendedDifferencesIn(await runCase(settings.referenceCli, parityCase, settings.timeoutMs));
+    const referenceCase = { ...parityCase, args: [...parityCase.args, ...settings.referenceFlags] };
+    const reference = withIntendedDifferencesIn(
+      await runCase(settings.referenceCli, referenceCase, settings.timeoutMs),
+    );
     const candidate = await runCase(settings.candidateCli, parityCase, settings.timeoutMs);
     const result: CaseResult = { parityCase, reference, candidate, differences: compareRuns(reference, candidate) };
     settings.onResult?.(result);

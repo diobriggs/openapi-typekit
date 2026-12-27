@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ParityCase } from "../../parity/corpus.ts";
+import type { CliRun } from "../../parity/run-cli.ts";
 import { type CaseResult, runParity } from "../../parity/run-parity.ts";
 
 const clis = path.join(import.meta.dirname, "..", "fixtures", "clis");
@@ -30,6 +31,7 @@ describe("runParity", () => {
     const results = await runParity(cases, {
       referenceCli: path.join(clis, "print-file.ts"),
       candidateCli: path.join(clis, "print-file-renamed.ts"),
+      referenceFlags: [],
       jobs: 2,
       timeoutMs: 10_000,
       onResult: (result) => seen.push(result),
@@ -44,6 +46,21 @@ describe("runParity", () => {
     expect(seen).toHaveLength(2);
   });
 
+  test("adds the reference's own flags to its runs only, after the case's arguments", async () => {
+    const [result] = await runParity([{ name: "flags", args: ["spec.yaml"], cwd: workDir }], {
+      referenceCli: path.join(clis, "describe.ts"),
+      candidateCli: path.join(clis, "describe.ts"),
+      referenceFlags: ["--default-non-nullable=false"],
+      jobs: 1,
+      timeoutMs: 10_000,
+    });
+
+    const argsOf = (run: CliRun | undefined): unknown =>
+      (JSON.parse(run?.stdout.toString() ?? "{}") as { args?: unknown }).args;
+    expect(argsOf(result?.reference)).toEqual(["spec.yaml", "--default-non-nullable=false"]);
+    expect(argsOf(result?.candidate)).toEqual(["spec.yaml"]);
+  });
+
   test("runs a case that writes files in a temporary copy of its folders and compares the files", async () => {
     await mkdir(path.join(workDir, "project", "specs"), { recursive: true });
     await writeFile(
@@ -56,7 +73,7 @@ describe("runParity", () => {
       cwd: workDir,
       workspace: { copy: ["project"], runIn: "project", outputs: ["project/out/a.ts"] },
     };
-    const settings = { referenceCli: path.join(clis, "copy-file.ts"), jobs: 1, timeoutMs: 10_000 };
+    const settings = { referenceCli: path.join(clis, "copy-file.ts"), referenceFlags: [], jobs: 1, timeoutMs: 10_000 };
 
     const [same] = await runParity([parityCase], { ...settings, candidateCli: path.join(clis, "copy-file.ts") });
     // The header rewrite is the one difference expected in files, as in standard output.

@@ -74,6 +74,31 @@ describe("the command line", () => {
     expect(candidate.stdout).toMatch(/^✨ openapi-typekit \S+\n🚀 spec\.yaml → candidate\/out\.ts \[[\d.]+m?s\]\n$/u);
   });
 
+  test("ignores --default-non-nullable, which openapi-typekit 2 removed, with a warning and whatever its value", async () => {
+    await writeFile(
+      path.join(workDir, "defaults.yaml"),
+      `openapi: 3.1.0
+info: { title: Test, version: "1" }
+paths: {}
+components:
+  schemas:
+    Pet: { type: object, properties: { tag: { type: string, default: none } } }
+`,
+    );
+    const plain = await cli(CANDIDATE, ["defaults.yaml"], workDir);
+    expect(plain.stdout).toContain("tag?: string;");
+
+    for (const flags of [
+      ["--default-non-nullable"],
+      ["--default-non-nullable", "true"],
+      ["--default-non-nullable=false"],
+    ]) {
+      const outcome = await cli(CANDIDATE, ["defaults.yaml", ...flags], workDir);
+      expect([outcome.code, outcome.stdout]).toEqual([0, plain.stdout]);
+      expect(outcome.stderr).toContain("Ignoring unknown options, as openapi-typescript does: --default-non-nullable");
+    }
+  });
+
   test("writes to standard output what it writes to a file", async () => {
     const toFile = await cli(CANDIDATE, ["spec.yaml", "--output", "out.ts"], workDir);
     const toStdout = await cli(CANDIDATE, ["spec.yaml"], workDir);

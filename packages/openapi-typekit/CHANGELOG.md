@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0
+
+A property with a default is no longer required unless the document lists it in `required` ([openapi-typescript #2012](https://github.com/openapi-ts/openapi-typescript/issues/2012)).
+
+- **Breaking:** openapi-typescript 7, and openapi-typekit 1, made a property with a `default` required outside parameters and request bodies themselves. A schema shared by a request and a response then made clients send values the server fills in, and promised response properties the server can leave out (GitHub's API leaves out a repository's `allow_rebase_merge` for users who don't administer it). Code that reads such a property now handles `undefined`.
+- **Breaking:** `--default-non-nullable` and the Node API's `defaultNonNullable` are removed. The command line ignores the flag with a warning, but before the input with a separate value (`--default-non-nullable false spec.yaml`), the value is read as the input file, so remove it from your command.
+- The types are openapi-typescript 7.13.0's with `--default-non-nullable false`, byte for byte apart from the header and the fixes listed in the differences.
+
+See [the differences](docs/differences.md#defaults-dont-make-properties-required).
+
 ## 1.0.1
 
 Security fixes for documents loaded from URLs ([GHSA-xm4w-xcpw-fw7g](https://github.com/diobriggs/openapi-typekit/security/advisories/GHSA-xm4w-xcpw-fw7g)). openapi-typescript 7.13.0 has the same problems.

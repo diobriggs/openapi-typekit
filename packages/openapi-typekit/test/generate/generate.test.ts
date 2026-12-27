@@ -93,6 +93,44 @@ describe("schemas", () => {
     );
   });
 
+  test("a default doesn't make a property required, in components, request bodies or responses", async () => {
+    const output = await generate(
+      withPaths(
+        {
+          "/pets": {
+            post: {
+              requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/Pet" } } } },
+              responses: {
+                "200": {
+                  description: "OK",
+                  content: {
+                    "application/json": {
+                      schema: { type: "object", properties: { page: { type: "integer", default: 1 } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        {
+          schemas: {
+            Pet: {
+              type: "object",
+              required: ["name"],
+              properties: { name: { type: "string", default: "Rex" }, active: { type: "boolean", default: true } },
+            },
+          },
+        },
+      ),
+    );
+
+    expect(output).toContain("name: string;");
+    expect(output).toContain("active?: boolean;");
+    expect(output).toContain("page?: number;");
+    expect(output).not.toMatch(/\b(active|page): /);
+  });
+
   test("additional properties, pattern properties and $defs", async () => {
     await expectSameAsReference(
       withSchemas({

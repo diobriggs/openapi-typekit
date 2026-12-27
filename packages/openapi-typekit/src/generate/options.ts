@@ -6,8 +6,6 @@ export interface GenerateOptions {
   readonly alphabetize: boolean;
   /** Generate tuples from `minItems` and `maxItems`. */
   readonly arrayLength: boolean;
-  /** Make a property with a default value required, outside parameters and request bodies. On by default. */
-  readonly defaultNonNullable: boolean;
   /** Generate `unknown` instead of `Record<string, never>` for empty object schemas. */
   readonly emptyObjectsUnknown: boolean;
   /** Export TypeScript enums instead of unions for string and number enums. */
@@ -57,7 +55,6 @@ export const DEFAULT_OPTIONS: GenerateOptions = {
   additionalProperties: false,
   alphabetize: false,
   arrayLength: false,
-  defaultNonNullable: true,
   emptyObjectsUnknown: false,
   enum: false,
   enumValues: false,

@@ -506,19 +506,13 @@ function propertyMembers(schema: JsonObject, properties: [string, unknown][], op
     const ref = object && "$ref" in object ? object.$ref : undefined;
     const readOnly = Boolean(object && "readOnly" in object && object.readOnly);
     const writeOnly = Boolean(object && "writeOnly" in object && object.writeOnly);
-    const hasDefault = object !== undefined && "default" in object && object.default !== undefined;
     if (ctx.options.excludeDeprecated) {
       const target = ref ? resolveRef(ctx.document, toText(ref)) : value;
       if (isRecord(target) && target.deprecated) continue;
     }
     const required =
       requiredIncludes(schema.required, key) === true ||
-      (schema.required === undefined && ctx.options.propertiesRequiredByDefault) ||
-      (hasDefault &&
-        ctx.options.defaultNonNullable &&
-        !options.path.includes("parameters") &&
-        !options.path.includes("requestBody") &&
-        !options.path.includes("requestBodies"));
+      (schema.required === undefined && ctx.options.propertiesRequiredByDefault);
     const path = createRef([options.path, key]);
     let type = ref ? documentRefType(ref, options) : transformSchema(value, { ...options, path });
     let optional = !required;

@@ -19,7 +19,6 @@ export const BOOLEAN_FLAGS = [
   "alphabetize",
   "arrayLength",
   "contentNever",
-  "defaultNonNullable",
   "propertiesRequiredByDefault",
   "emptyObjectsUnknown",
   "enum",
