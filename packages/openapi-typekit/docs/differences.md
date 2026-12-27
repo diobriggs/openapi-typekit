@@ -83,6 +83,7 @@ openapi-typekit reads what openapi-typescript uses `redocly.yaml` for: the `apis
 - Lint settings (`extends` of Redocly's built-in rulesets, `rules`) are ignored, with a one-line notice, and so are decorator names Redocly doesn't have, such as `remove-unused-components`. `registry-dependencies` is accepted: it doesn't change the document.
 - Redocly's other decorators (`info-override` and the rest), `preprocessors` and `plugins` that turn something on, `extends` of another config file, and `$ref`s in `apis` or `resolve` stop the command with a message. They can rewrite the document, and openapi-typekit doesn't run Redocly.
 - A `filter-in` or `filter-out` without a `property` and a `value`, or with a `matchStrategy` other than `any` or `all` (left out, it is `any`), stops with a message. Redocly runs it anyway, and it removes nothing, or more than intended.
+- A header rule whose `matches` has no protocol (`api.example.com/**`) applies to https URLs only, so the header is never sent unencrypted. openapi-typescript also sends it to the same address over plain http. To send a header over http, write the protocol (`http://api.example.com/**`).
 
 ## Node API
 

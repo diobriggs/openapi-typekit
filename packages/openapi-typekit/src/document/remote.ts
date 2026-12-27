@@ -28,9 +28,9 @@ export interface HeaderRule {
 }
 
 /**
- * Redocly's header matching: a glob, where a pattern without a protocol is for https URLs only. It's matched against
- * the URL as parsed, without its fragment, so a rule sees the host the request goes to. (URLs with credentials aren't
- * loaded at all.)
+ * A header rule's glob. A pattern without a protocol is for https URLs only, so the header is never sent unencrypted;
+ * Redocly matches it against http URLs too. It's matched against the URL as parsed, without its fragment, so a rule
+ * sees the host the request goes to. (URLs with credentials aren't loaded at all.)
  */
 function matchesHeaderRule(target: URL, pattern: string): boolean {
   const matched = new URL(target);

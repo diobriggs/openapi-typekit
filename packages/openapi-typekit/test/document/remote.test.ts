@@ -466,6 +466,30 @@ describe("headers", () => {
     expect(server.requests).toEqual([{ path: expect.any(String) as string, apiKey: undefined }]);
   });
 
+  test("from a rule without a protocol go only to https URLs", async () => {
+    const server = await serve((_request, response) => {
+      sendJson(response, PET);
+    });
+    const host = new URL(server.origin).host;
+    await new UrlLoader([{ matches: `${host}/**`, name: "X-API-KEY", value: "secret" }]).load(
+      `${server.origin}/a.json`,
+      true,
+    );
+    await new UrlLoader([{ matches: `http://${host}/**`, name: "X-API-KEY", value: "secret" }]).load(
+      `${server.origin}/b.json`,
+      true,
+    );
+    expect(server.requests).toEqual([
+      { path: "/a.json", apiKey: undefined },
+      { path: "/b.json", apiKey: "secret" },
+    ]);
+    expect(
+      requestHeaders(new URL(`https://${host}/a.json`), [
+        { matches: `${host}/**`, name: "X-API-KEY", value: "secret" },
+      ]),
+    ).toMatchObject({ "x-api-key": "secret" });
+  });
+
   test("match a URL whatever its fragment", async () => {
     const server = await serve((_request, response) => {
       sendJson(response, PET);
