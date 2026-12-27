@@ -34,7 +34,7 @@ import {
   toText,
   type TransformOptions,
 } from "./context.ts";
-import { defaultMappingRef, inheritsDiscriminator } from "./discriminators.ts";
+import { defaultMappingRef } from "./discriminators.ts";
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
@@ -262,22 +262,20 @@ function allOfMembers(items: readonly unknown[], parentRequired: unknown, option
       if (Array.isArray(item.required)) itemRequired.push(...(item.required as unknown[]));
       itemType = transformSchema({ ...item, required: itemRequired }, options);
     }
-    const discriminator = allOfDiscriminator(item, options);
+    const discriminator = allOfDiscriminator(item, items.indexOf(item), options);
     return discriminator ? omit(itemType, [discriminator.propertyName]) : itemType;
   });
 }
 
 /**
- * The discriminator the schema being transformed inherits through an `allOf` member: the one recorded for the schema
- * the member references, or the member's own, when the member is a base and the schema has a value of its own.
+ * The discriminator the schema being transformed inherits through the `allOf` member at `index`, as the discriminator
+ * scan decided: the one recorded for the schema the member references, or the member's own.
  */
-function allOfDiscriminator(item: JsonObject, options: TransformOptions): JsonObject | undefined {
+function allOfDiscriminator(item: JsonObject, index: number, options: TransformOptions): JsonObject | undefined {
   const { ctx, path } = options;
-  const inherited = "$ref" in item ? ctx.discriminators.objects.get(toText(item.$ref)) : undefined;
-  const discriminator = inherited ?? item.discriminator;
-  if (!isRecord(discriminator)) return undefined;
-  const parent = inherited ? resolveRef(ctx.document, toText(item.$ref)) : item;
-  return inheritsDiscriminator(parent, discriminator, path) ? discriminator : undefined;
+  if (ctx.discriminators.inheritedThrough.get(path)?.has(index) !== true) return undefined;
+  const discriminator = "$ref" in item ? ctx.discriminators.objects.get(toText(item.$ref)) : item.discriminator;
+  return isRecord(discriminator) ? discriminator : undefined;
 }
 
 /** `[...(required ?? [])]`: arrays and strings spread, anything else is not iterable. */

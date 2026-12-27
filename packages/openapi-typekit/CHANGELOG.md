@@ -2,8 +2,14 @@
 
 ## 2.0.1
 
-- An `allOf` that names a schema with a discriminator no longer drops the discriminator property unless it inherits from a base schema ([openapi-typescript #1464](https://github.com/openapi-ts/openapi-typescript/issues/1464)). Over a `oneOf` union, openapi-typescript and openapi-typekit 2.0.0 wrote `Omit<Device, "type">`, which loses the property and each member's own properties, so TypeScript couldn't narrow on it; a named schema such as `ActiveDevice` also got `type: "ActiveDevice"`, a value no payload has. Now those combine `components["schemas"]["Device"]` as it is. Inheritance from a base, such as `Cat: allOf [Pet]` with `petType: "Cat"`, is unchanged.
-- The differences note that the exported OpenAPI document types include the security objects, and the README says why there is no `--type-mappings` flag and how a `transform` hook maps a `format` to a type.
+Discriminators in `allOf` ([openapi-typescript #1464](https://github.com/openapi-ts/openapi-typescript/issues/1464)). An `allOf` now inherits a schema's discriminator only when that schema is a base, whose `oneOf` and `anyOf` name no variants with `$ref`, and the schema with the `allOf` has a name for its value (under `components.schemas`, or a `$defs` entry). Elsewhere it combines the schema as it is.
+
+- Over a `oneOf` or `anyOf` union, openapi-typescript and openapi-typekit 2.0.0 wrote `Omit<Device, "type">`, which drops the discriminator and each member's own properties, so TypeScript couldn't narrow on it; a named schema such as `ActiveDevice` also got `type: "ActiveDevice"`, a value no payload has. Now it is `components["schemas"]["Device"]`.
+- An inline, property or item schema combining a base keeps the base's discriminator property. A request body built from `allOf: [{ $ref: Pet }, …]` now requires `petType`, as `Pet` does.
+- A schema listed before the schema it inherits from now gets its own discriminator value, where it lost the property, and a discriminator written next to a `$ref` is ignored, as the discriminator scan always ignored it.
+- Inheritance from a base is unchanged, including bases whose `oneOf` or `anyOf` only list `required` alternatives.
+- Code that relied on the wrong types may need a change: a value the type had dropped, or a comparison with a value no payload has.
+- The README notes that the exported OpenAPI document types include the security objects, says why there is no `--type-mappings` flag, and shows how a `transform` hook maps a `format` to a type.
 
 See [the differences](docs/differences.md#bugs-fixed).
 

@@ -1,5 +1,5 @@
 import type { OpenApiVersion } from "../document/check.ts";
-import { createRef, escapePointer, parseRef } from "../document/ref.ts";
+import { createRef, escapePointer } from "../document/ref.ts";
 import { DocumentError, type Discriminators, isRecord, type JsonObject, resolveRef, toText } from "./context.ts";
 
 /*
@@ -22,17 +22,30 @@ export function defaultMappingRef(discriminator: JsonObject, version: OpenApiVer
 }
 
 /**
- * Whether the schema at `childRef` inherits `discriminator` from `parent`, a schema its `allOf` names or holds. That
- * needs `parent` to be a base, which doesn't list its own variants in `oneOf` or `anyOf`, and the child to have a
- * discriminator value of its own: a mapping entry pointing at it, or its name under `components.schemas`. Otherwise
- * the `allOf` only combines `parent` with the rest, and `parent` keeps its discriminator property. openapi-typescript
- * treats every such `allOf` as inheritance, omitting the property and adding a value no payload has
- * (openapi-typescript #1464).
+ * Whether a schema with a discriminator is a base that other schemas inherit from through `allOf`, rather than a
+ * union of variants: no member of its `oneOf` or `anyOf` names a variant with `$ref`. Members that only list
+ * `required` alternatives, such as "an email or a phone", aren't variants.
  */
-export function inheritsDiscriminator(parent: unknown, discriminator: JsonObject, childRef: string): boolean {
-  if (!isRecord(parent) || "oneOf" in parent || "anyOf" in parent) return false;
-  const named = parseRef(childRef).pointer.length === 3 && childRef.startsWith("#/components/schemas/");
-  return named || mappingEntries(discriminator).some(([, target]) => target === childRef);
+function isBase(schema: unknown): boolean {
+  if (!isRecord(schema)) return false;
+  return !["oneOf", "anyOf"].some((keyword) => {
+    const members = schema[keyword];
+    return Array.isArray(members) && members.some((member) => isRecord(member) && "$ref" in member);
+  });
+}
+
+/**
+ * Whether the schema at `ref` has a name to serve as its discriminator value: it is a schema under
+ * `components.schemas` or a `$defs` entry. A mapping that points at a schema elsewhere has made it a component by
+ * now, since bundling saves mapping targets under `components.schemas`. The pointer is read as written, without
+ * decoding, since a segment may hold any character.
+ */
+function isNamed(ref: string): boolean {
+  const segments = ref.split("/");
+  return (
+    (segments.length === 4 && segments[0] === "#" && segments[1] === "components" && segments[2] === "schemas") ||
+    (segments.length >= 3 && segments.at(-2) === "$defs")
+  );
 }
 
 type Visitor = (object: JsonObject, path: readonly (string | number)[]) => void;
@@ -92,37 +105,59 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
     }
   });
 
-  walk(document, (object, path) => {
-    if (!Array.isArray(object.allOf)) return;
-    for (const item of object.allOf) {
+  const inheritedThrough = new Map<string, Set<number>>();
+  // By pointer, as openapi-typescript scans: bundling can put one schema object at two pointers.
+  const scanned = new Set<string>();
+  const inheritThrough = (ref: string, index: number, discriminator: JsonObject): void => {
+    objects.set(ref, { ...discriminator });
+    let members = inheritedThrough.get(ref);
+    if (!members) inheritedThrough.set(ref, (members = new Set()));
+    members.add(index);
+  };
+
+  /*
+   * An allOf inherits the discriminator of a member only when the member is a base and the schema with the allOf has
+   * a name for its value. openapi-typescript treats every such allOf as inheritance, so a union or an unnamed schema
+   * loses the discriminator property, and a named schema may get a value no payload has (openapi-typescript #1464).
+   * A member that references a schema with an allOf of its own is scanned after that schema, so a schema listed
+   * before its parent still inherits what the parent inherits.
+   */
+  const scanAllOf = (object: JsonObject, ref: string): void => {
+    if (scanned.has(ref) || !Array.isArray(object.allOf)) return;
+    scanned.add(ref);
+    const { allOf } = object;
+    // An index loop, as in openapi-typescript, also visits a member patchDiscriminatorEnum adds to this allOf.
+    for (let index = 0; index < allOf.length; index += 1) {
+      const item: unknown = allOf[index];
       // A member a redocly.yaml decorator emptied adds nothing (openapi-typescript stops on it).
       if (item === undefined) continue;
-      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${createRef(path)}`);
+      if (!isRecord(item)) throw new DocumentError(`allOf members must be schema objects at ${ref}`);
       if ("$ref" in item) {
-        const inherited = typeof item.$ref === "string" ? objects.get(item.$ref) : undefined;
+        const target = typeof item.$ref === "string" ? item.$ref : undefined;
+        const parent = target === undefined ? undefined : resolveRef(document, target);
+        if (target !== undefined && isRecord(parent)) scanAllOf(parent, target);
+        const inherited = target === undefined ? undefined : objects.get(target);
         // openapi-typescript stops looking at the rest of this allOf here.
         if (!inherited) return;
-        const ref = createRef(path);
-        if (!inheritsDiscriminator(resolveRef(document, toText(item.$ref)), inherited, ref)) continue;
+        if (!isBase(parent) || !isNamed(ref)) continue;
         const values = mappingEntries(inherited)
-          .filter(([, target]) => target === ref)
+          .filter(([, mapped]) => mapped === ref)
           .map(([value]) => value);
         const optional = ref === defaultMappingRef(inherited, version);
         if (values.length > 0 && patchDiscriminatorEnum(document, ref, values, inherited, optional)) {
           refsHandled.push(ref);
         }
-        objects.set(ref, { ...inherited });
-      } else if (
-        isRecord(item.discriminator) &&
-        item.discriminator.propertyName &&
-        inheritsDiscriminator(item, item.discriminator, createRef(path))
-      ) {
-        objects.set(createRef(path), { ...item.discriminator });
+        inheritThrough(ref, index, inherited);
+      } else if (isRecord(item.discriminator) && item.discriminator.propertyName && isBase(item) && isNamed(ref)) {
+        inheritThrough(ref, index, item.discriminator);
       }
     }
+  };
+  walk(document, (object, path) => {
+    scanAllOf(object, createRef(path));
   });
 
-  return { objects, refsHandled };
+  return { objects, refsHandled, inheritedThrough };
 }
 
 /** The `mapping` entries as a `for...in` loop reads them, or none without a mapping. */

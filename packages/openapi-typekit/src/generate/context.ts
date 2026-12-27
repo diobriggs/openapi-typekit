@@ -20,6 +20,11 @@ export interface Discriminators {
   readonly objects: Map<string, JsonObject>;
   /** Pointers of schemas whose discriminator property was already added as a required enum. */
   readonly refsHandled: string[];
+  /**
+   * The `allOf` members, by index, that each schema inherits a discriminator through, by the schema's pointer. Those
+   * members' types leave out the discriminator property, which the schema gives a value of its own.
+   */
+  readonly inheritedThrough: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 /** A declaration printed after the root types, in the order it was first needed. */
