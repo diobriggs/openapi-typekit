@@ -466,6 +466,28 @@ describe("discriminators in allOf that aren't inheritance", () => {
 });
 
 describe("discriminators in allOf that are inheritance", () => {
+  test("a child declaring the discriminator property itself gets its value there, once", async () => {
+    const output = await generate(
+      withSchemas({
+        Pet: {
+          type: "object",
+          required: ["petType"],
+          properties: { petType: { type: "string" } },
+          discriminator: { propertyName: "petType" },
+        },
+        Lion: {
+          allOf: [{ $ref: "#/components/schemas/Pet" }],
+          properties: { petType: { type: "string", description: "The kind" }, mane: { type: "boolean" } },
+        },
+      }),
+    );
+
+    expect(output).toMatch(
+      /Lion: \{\n\s+\/\*\* @description The kind \*\/\n\s+petType: "Lion";\n\s+mane\?: boolean;\n\s+\} & Omit<components\["schemas"\]\["Pet"\], "petType">;/,
+    );
+    expect(output).not.toContain("petType?: string");
+  });
+
   test("a base whose oneOf or anyOf only constrains, without referencing variants, is still a base", async () => {
     const constraints: Json[][] = [
       [{ required: ["email"] }, { required: ["phone"] }],

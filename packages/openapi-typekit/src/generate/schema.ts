@@ -11,6 +11,7 @@ import {
   NUMBER,
   property,
   type PropertyMember,
+  type PropertyName,
   readonlyType,
   record,
   reference,
@@ -330,6 +331,7 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
   }
 
   const members: Member[] = [];
+  let inherited: PropertyMember | undefined;
   for (const keyword of ["allOf", "anyOf"]) {
     if (!schema[keyword]) continue;
     const unmapped = ctx.discriminators.unmappedDefaults.get(options.path);
@@ -347,7 +349,8 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
       ctx.discriminators.inheritedThrough.has(options.path) &&
       ctx.discriminators.objects.get(options.path);
     if (discriminator) {
-      members.unshift(discriminatorProperty(discriminator, options));
+      inherited = discriminatorProperty(discriminator, options);
+      members.unshift(inherited);
       break;
     }
   }
@@ -359,6 +362,7 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
     ("$defs" in schema && schema.$defs)
   ) {
     members.push(...propertyMembers(schema, entriesOf(schema.properties ?? {}, ctx.options, "properties"), options));
+    if (inherited) declareInheritedValue(members, inherited);
     if (isRecord(schema.$defs) && Object.keys(schema.$defs).length > 0) {
       members.push(property(propertyName("$defs"), typeLiteral(defsMembers(schema.$defs, options))));
     }
@@ -470,7 +474,26 @@ function oneOfHasType(oneOf: readonly unknown[], type: unknown): boolean {
   });
 }
 
-function discriminatorProperty(discriminator: JsonObject, options: TransformOptions): Member {
+/**
+ * A schema that declares its inherited discriminator property itself gets the value in that declaration, which keeps
+ * its comment, instead of a second member with the same name, which doesn't compile.
+ */
+function declareInheritedValue(members: Member[], inherited: PropertyMember): void {
+  const name = propertyNameText(inherited.name);
+  for (const [index, member] of members.entries()) {
+    if (member === inherited || member.kind !== "property" || propertyNameText(member.name) !== name) continue;
+    members[index] = { ...member, type: inherited.type, optional: false };
+    members.splice(members.indexOf(inherited), 1);
+    return;
+  }
+}
+
+/** The text a property name stands for, whichever way it is written. */
+function propertyNameText(name: PropertyName): string {
+  return name.kind === "string" ? name.value : name.text;
+}
+
+function discriminatorProperty(discriminator: JsonObject, options: TransformOptions): PropertyMember {
   const { path } = options;
   let value: string | undefined = parseRef(path).pointer.pop();
   const { mapping } = discriminator;
