@@ -7,6 +7,7 @@ import { TYPE_TREES } from "./oas-types.generated.ts";
 import type { TypeSpec } from "./oas-types.ts";
 import { parseYaml } from "./parse.ts";
 import { escapePointer, isRefObject, parseRef } from "./ref.ts";
+import { type HeaderRule, isAbsoluteUrl, PrivateNetworkError, UrlLoader, type UrlLoaderOptions } from "./remote.ts";
 
 /*
  * Bundling, as openapi-typescript 7.13.0 gets it from Redocly: references to other files and URLs are loaded, and
@@ -36,29 +37,28 @@ interface Source {
   readonly mimeType: string | undefined;
 }
 
-/** A header Redocly sends to URLs matching a glob, from `resolve.http.headers` in `redocly.yaml`. */
-export interface HeaderRule {
-  readonly matches: string;
-  readonly name: string;
-  readonly value: string;
+interface Loaded {
+  readonly document: LoadedDocument;
+  /**
+   * Whether it's on this machine or a private network: a local file, or at a URL whose server has a private address.
+   * Its references may then reach private networks, and only documents that may reach them may load it.
+   */
+  readonly fromPrivateNetwork: boolean;
 }
 
-/** Redocly's header matching: a glob, where a pattern without a protocol is for https URLs only. */
-function matchesHeaderRule(url: string, pattern: string): boolean {
-  return path.posix.matchesGlob(url, /^https?:\/\//.test(pattern) ? pattern : `https://${pattern}`);
-}
-
-function isAbsoluteUrl(ref: string): boolean {
-  return ref.startsWith("http://") || ref.startsWith("https://");
+interface CacheEntry {
+  readonly loading: Promise<Loaded>;
+  /** Whether the load may reach private networks; a failed one that may not is tried again for a document that may. */
+  readonly mayReachPrivateNetwork: boolean;
 }
 
 /** Loads and caches documents by absolute path or URL, as Redocly's `BaseResolver` does. */
 export class DocumentLoader {
-  readonly #cache = new Map<string, Promise<LoadedDocument>>();
-  readonly #headers: readonly HeaderRule[];
+  readonly #cache = new Map<string, CacheEntry>();
+  readonly #urls: UrlLoader;
 
-  constructor(headers: readonly HeaderRule[] = []) {
-    this.#headers = headers;
+  constructor(headers: readonly HeaderRule[] = [], options: UrlLoaderOptions = {}) {
+    this.#urls = new UrlLoader(headers, options);
   }
 
   /** Where a reference points: a URL as is, relative to a URL base, otherwise a path relative to the base's folder. */
@@ -68,34 +68,60 @@ export class DocumentLoader {
     return path.resolve(base === null ? process.cwd() : path.dirname(base), ref);
   }
 
+  /**
+   * The document a reference in `base` points to. The document asked for (without a `base`) may be at any address.
+   * A document read from a local file may reference anything; one loaded from a URL may reference only URLs, and one
+   * at a public address only public ones (remote.ts).
+   */
   async resolveDocument(base: string | null, ref: string, isRoot = false): Promise<LoadedDocument> {
     const absoluteRef = this.resolveExternalRef(base, ref);
-    const cached = this.#cache.get(absoluteRef);
-    if (cached) return cached;
-    const document = this.#load(absoluteRef).then((source) => parseDocument(source, isRoot));
-    this.#cache.set(absoluteRef, document);
-    return document;
-  }
-
-  async #load(absoluteRef: string): Promise<Source> {
-    if (!isAbsoluteUrl(absoluteRef)) return readSource(absoluteRef);
-    const matching = this.#headers.filter((rule) => matchesHeaderRule(absoluteRef, rule.matches));
-    let response: Response;
-    try {
-      response = await fetch(absoluteRef, {
-        headers: Object.fromEntries(matching.map((rule) => [rule.name, rule.value])),
-      });
-    } catch (error) {
-      // fetch reports network failures as "fetch failed", with the reason as the cause.
-      const reason = error instanceof Error && error.cause instanceof Error ? error.cause : error;
-      throw new DocumentError(
-        `Failed to load ${absoluteRef}: ${reason instanceof Error ? reason.message : String(reason)}`,
+    let mayReachPrivateNetwork = true;
+    if (base !== null && isAbsoluteUrl(base)) {
+      if (!isAbsoluteUrl(absoluteRef)) {
+        throw new DocumentError(
+          `${absoluteRef} isn't an http or https URL, and a document loaded from a URL can only reference those.`,
+        );
+      }
+      mayReachPrivateNetwork = (await this.#cache.get(base)?.loading)?.fromPrivateNetwork ?? false;
+    }
+    const loaded = await this.#cached(absoluteRef, mayReachPrivateNetwork, isRoot);
+    if (loaded.fromPrivateNetwork && !mayReachPrivateNetwork) {
+      throw new PrivateNetworkError(
+        `Failed to load ${absoluteRef}: its server has a private network address, and a document from a public address can't load from one.`,
       );
     }
-    if (!response.ok) {
-      throw new DocumentError(`Failed to load ${absoluteRef}: ${String(response.status)} ${response.statusText}`);
+    return loaded.document;
+  }
+
+  /**
+   * Loads a document once. A load that failed for a document that may not reach private networks, whether refused or
+   * failing at a public address of a name that also has a private one, is tried again, once, for one that may.
+   */
+  async #cached(absoluteRef: string, mayReachPrivateNetwork: boolean, isRoot: boolean): Promise<Loaded> {
+    const cached = this.#cache.get(absoluteRef);
+    if (cached !== undefined) {
+      if (cached.mayReachPrivateNetwork || !mayReachPrivateNetwork) return cached.loading;
+      try {
+        return await cached.loading;
+      } catch {
+        // Tried again below.
+      }
+      // Another reference may have started the retry while this one waited.
+      const latest = this.#cache.get(absoluteRef);
+      if (latest !== undefined && latest !== cached) return latest.loading;
     }
-    return { absoluteRef, body: await response.text(), mimeType: response.headers.get("content-type") ?? undefined };
+    const entry = { loading: this.#load(absoluteRef, mayReachPrivateNetwork, isRoot), mayReachPrivateNetwork };
+    this.#cache.set(absoluteRef, entry);
+    return entry.loading;
+  }
+
+  async #load(absoluteRef: string, mayReachPrivateNetwork: boolean, isRoot: boolean): Promise<Loaded> {
+    if (!isAbsoluteUrl(absoluteRef)) {
+      const document = parseDocument(await readSource(absoluteRef), isRoot);
+      return { document, fromPrivateNetwork: true };
+    }
+    const { body, mimeType, fromPrivateNetwork } = await this.#urls.load(absoluteRef, mayReachPrivateNetwork);
+    return { document: parseDocument({ absoluteRef, body, mimeType }, isRoot), fromPrivateNetwork };
   }
 }
 

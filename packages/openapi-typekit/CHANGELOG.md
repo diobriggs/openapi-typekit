@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.1
+
+Security fixes for documents loaded from URLs. openapi-typescript 7.13.0 has the same problems.
+
+- A document loaded from a URL can no longer make openapi-typekit read local files. A reference such as `C:/Users/you/secrets.yaml` resolved to a path on Windows, and the file's contents could end up in the generated types. Now it stops with an error.
+- A document at a public address can no longer make openapi-typekit load from this machine or a private network (such as `127.0.0.1`, `192.168.0.0/16` or the cloud metadata address `169.254.169.254`), by reference or redirect. The address is checked after DNS, so a public name pointing at a private address is refused too. Local files and documents at a private address can still reference private addresses, even when their server redirects to a public one, and the document you ask for can be at any address.
+- Headers from `resolve.http.headers` go only to the hosts their rules match. Rules are matched against the URL as parsed, so a reference such as `https://attacker.example?.example.com/` no longer matches `*.example.com`, and again at each redirect, so a header no longer follows a redirect to another host. A rule must now be written as the URL parses: a lowercase host, without the default port.
+- URLs are loaded with Node's `http` and `https` modules instead of fetch, which can't check the address it connects to. Requests behave as fetch's did: the same headers, redirects, refused ports and timeouts, the same decoding of gzip, deflate and Brotli, and URLs with a username or password still aren't loaded. Each request has its own connection, and the body of a redirect or an error isn't read. Node's `NODE_USE_ENV_PROXY` no longer applies.
+
+See [the differences](docs/differences.md#documents-from-urls).
+
 ## 1.0.0
 
 The first release: a drop-in successor to openapi-typescript 7.13.0.
