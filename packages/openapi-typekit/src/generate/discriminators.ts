@@ -72,9 +72,6 @@ interface MappingEntry {
 export function scanDiscriminators(document: JsonObject, version: OpenApiVersion): Discriminators {
   const objects = new Map<string, JsonObject>();
   const refsHandled: string[] = [];
-  // For each schema carrying an inherited discriminator, the pointer of the schema that declares it. A schema not
-  // listed declares the discriminator it carries.
-  const owners = new Map<string, string>();
 
   walk(document, (object, path) => {
     const { discriminator } = object;
@@ -110,7 +107,7 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
   });
 
   const inheritedThrough = new Map<string, Set<JsonObject>>();
-  const restoredFrom = new Map<string, string>();
+  const unmappedDefaults = new Map<string, string>();
   // By pointer, as openapi-typescript scans: bundling can put one schema object at two pointers.
   const scanned = new Set<string>();
   const addMember = (ref: string, member: JsonObject): void => {
@@ -142,15 +139,14 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
         // openapi-typescript stops looking at the rest of this allOf here.
         if (target === undefined || inherited === undefined) return;
         if (!isBase(parent) || !isNamed(ref)) continue;
-        const owner = owners.get(target) ?? target;
         if (ref === defaultMappingRef(inherited, version)) {
           // The default schema gets no value of its own, and passes the discriminator on to schemas that inherit from
-          // it. A member that narrows the property, being a schema that inherits it, gives way to the owner's property.
+          // it. A member that narrows the property, being a schema that inherits it, leaves the property out, and the
+          // default schema takes any value.
           objects.set(ref, { ...inherited });
-          owners.set(ref, owner);
           if (inheritedThrough.has(target)) {
             addMember(ref, item);
-            restoredFrom.set(ref, owner);
+            unmappedDefaults.set(ref, toText(inherited.propertyName));
           }
           continue;
         }
@@ -161,7 +157,6 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
           refsHandled.push(ref);
         }
         objects.set(ref, { ...inherited });
-        owners.set(ref, owner);
         addMember(ref, item);
       } else if (isRecord(item.discriminator) && item.discriminator.propertyName && isBase(item) && isNamed(ref)) {
         objects.set(ref, { ...item.discriminator });
@@ -173,7 +168,7 @@ export function scanDiscriminators(document: JsonObject, version: OpenApiVersion
     if (Array.isArray(object.allOf)) scanAllOf(object, createRef(path));
   });
 
-  return { objects, refsHandled, inheritedThrough, restoredFrom };
+  return { objects, refsHandled, inheritedThrough, unmappedDefaults };
 }
 
 /** The `mapping` entries as a `for...in` loop reads them, or none without a mapping. */

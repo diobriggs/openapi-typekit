@@ -37,7 +37,7 @@ import {
 import { applyPostTransform, applyTransform, applyTransformProperty } from "./hooks.ts";
 import { jsdoc } from "./jsdoc.ts";
 import { enumDeclaration, enumName, enumValuesDeclaration } from "./enums.ts";
-import { documentRefType, literal, omit, pick, propertyName, refType, withRequired } from "./literals.ts";
+import { documentRefType, literal, omit, propertyName, refType, withRequired } from "./literals.ts";
 
 /** The type of a schema object, after the `postTransform` hook (`transformSchemaObject`). */
 export function transformSchema(
@@ -262,12 +262,7 @@ function allOfMembers(items: readonly unknown[], parentRequired: unknown, option
       itemType = transformSchema({ ...item, required: itemRequired }, options);
     }
     const discriminator = allOfDiscriminator(item, options);
-    if (!discriminator) return itemType;
-    const omitted = omit(itemType, [discriminator.propertyName]);
-    const declaredBy = ctx.discriminators.restoredFrom.get(options.path);
-    return declaredBy === undefined
-      ? omitted
-      : intersection([omitted, pick(documentRefType(declaredBy, options), [discriminator.propertyName])]);
+    return discriminator ? omit(itemType, [discriminator.propertyName]) : itemType;
   });
 }
 
@@ -337,12 +332,16 @@ function transformSchemaCore(schema: JsonObject, options: TransformOptions): Typ
   const members: Member[] = [];
   for (const keyword of ["allOf", "anyOf"]) {
     if (!schema[keyword]) continue;
-    // A schema gets a value of its own exactly when it inherits through a member, except the defaultMapping schema.
+    const unmapped = ctx.discriminators.unmappedDefaults.get(options.path);
+    if (unmapped !== undefined) {
+      members.unshift(property(propertyName(unmapped), UNKNOWN, { optional: true, readonly: ctx.options.immutable }));
+      break;
+    }
+    // A schema gets a value of its own exactly when it inherits through a member.
     const discriminator =
       !schema.discriminator &&
       !ctx.discriminators.refsHandled.includes(options.path) &&
       ctx.discriminators.inheritedThrough.has(options.path) &&
-      !ctx.discriminators.restoredFrom.has(options.path) &&
       ctx.discriminators.objects.get(options.path);
     if (discriminator) {
       members.unshift(discriminatorProperty(discriminator, options));

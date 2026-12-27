@@ -121,8 +121,3 @@ export function withRequired(type: TypeNode, keys: readonly unknown[], ctx: Cont
 export function omit(type: TypeNode, keys: readonly unknown[]): TypeNode {
   return reference("Omit", [type, unionNode(keys.map((key) => literal(key)))]);
 }
-
-/** `Pick<type, "a">`, built as `omit` builds `Omit`. */
-export function pick(type: TypeNode, keys: readonly unknown[]): TypeNode {
-  return reference("Pick", [type, unionNode(keys.map((key) => literal(key)))]);
-}

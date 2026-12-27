@@ -28,10 +28,10 @@ export interface Discriminators {
   readonly inheritedThrough: ReadonlyMap<string, ReadonlySet<JsonObject>>;
   /**
    * For each schema an OpenAPI 3.2 discriminator's `defaultMapping` names that inherits through a member which narrows
-   * the discriminator property, the pointer of the schema that declares the discriminator. The default schema takes
-   * the property as that schema declares it, since it is also the schema for any value the mapping doesn't name.
+   * the discriminator property, the property's name. The schema types the property as optional `unknown`: it is the
+   * schema for a payload without the property and for any value the mapping doesn't name.
    */
-  readonly restoredFrom: ReadonlyMap<string, string>;
+  readonly unmappedDefaults: ReadonlyMap<string, string>;
 }
 
 /** A declaration printed after the root types, in the order it was first needed. */
