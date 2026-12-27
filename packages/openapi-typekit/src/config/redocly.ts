@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { HeaderRule } from "../document/bundle.ts";
+import type { HeaderRule } from "../document/remote.ts";
 import type { OpenApiVersion } from "../document/check.ts";
 import type { Decorator } from "../document/decorators.ts";
 import { parseYaml } from "../document/parse.ts";
