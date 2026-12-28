@@ -6,8 +6,8 @@ import type {
   OperationFor,
   ParseAsOption,
   PathsWithRequestMethod,
-} from "../src/index.ts";
-import type { paths } from "./openapi32/schemas/openapi32.d.ts";
+} from "openapi-typekit-fetch";
+import type { paths } from "./openapi32/schemas/openapi32.ts";
 
 // The query packages type a call's options with these, so they are public from 1.1.0.
 test("exports the call-option types the query packages build on", () => {
