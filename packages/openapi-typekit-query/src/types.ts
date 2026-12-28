@@ -173,8 +173,15 @@ type IdentityPart<Operation, Init> = [Init] extends [undefined]
 /** The operation of a path and method. */
 export type OperationOf<Paths, Path, Method> = OperationFor<Paths[Path & keyof Paths], Method>;
 
-/** The first part of every key a client with a `keyPrefix` makes. */
-type PrefixPart<Prefix extends string | undefined> = Prefix extends string ? [Prefix] : [];
+/**
+ * The first part of every key a client with a `keyPrefix` makes. A prefix typed `string` rather than as a literal, as
+ * options typed `KeyOptions` give, may or may not be there.
+ */
+type PrefixPart<Prefix extends string | undefined> = string extends Prefix
+  ? [] | [string]
+  : Prefix extends string
+    ? [Prefix]
+    : [];
 
 /**
  * The key of a query of an operation: `[method, path]`, followed by what identifies the resource when the operation
@@ -219,6 +226,35 @@ export type InfiniteQueryKey<
   ...ExpandOptional<IdentityPart<OperationOf<Paths, Path, Method>, KeyIdentity<OperationOf<Paths, Path, Method>>>>,
   InfiniteMarker,
 ];
+
+/** The marker that ends a skipped query's key, so a query skipped with `skipToken` never shares a live query's entry. */
+export interface SkippedMarker {
+  readonly skipped: true;
+}
+
+/** The key of a query skipped with `skipToken`: `[method, path, { skipped: true }]`, after the client's prefix. */
+export type SkippedQueryKey<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Prefix extends string | undefined = undefined,
+> = readonly [...PrefixPart<Prefix>, Method, Path, SkippedMarker];
+
+/**
+ * The query params an infinite query's page param can go in when its `init` is an object: the operation's query params,
+ * by name.
+ */
+export type PageParamName<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+> =
+  HasLocation<ParametersOf<OperationOf<Paths, Path, Method>>, "query"> extends true
+    ? keyof NonNullable<
+        ParametersOf<OperationOf<Paths, Path, Method>>["query" & keyof ParametersOf<OperationOf<Paths, Path, Method>>]
+      > &
+        string
+    : never;
 
 /** The params part of a mutation's key: none for an operation without params, and an optional one otherwise. */
 type MutationParamsPart<Operation> =

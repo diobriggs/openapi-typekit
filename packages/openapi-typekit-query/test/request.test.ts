@@ -126,6 +126,17 @@ describe("errors that aren't responses", () => {
   });
 });
 
+test("throws for an error response a middleware returns in place of a success", async () => {
+  const maintenance = createClient<paths>({ baseUrl });
+  maintenance.use({
+    onResponse: () => Response.json({ code: 503, message: "maintenance" }, { status: 503 }),
+  });
+  respond({ method: "get", path: "/self", body: { id: "1" } });
+  const error = await rejection(request(maintenance, "get", "/self", undefined));
+  expect(error).toBeInstanceOf(ResponseError);
+  expect(error).toMatchObject({ status: 503, body: { code: 503, message: "maintenance" } });
+});
+
 test("uses the response a middleware returns", async () => {
   const refreshing = createClient<paths>({ baseUrl });
   refreshing.use({
