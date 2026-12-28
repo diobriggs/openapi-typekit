@@ -170,12 +170,40 @@ describe("the factories", () => {
         initialPageParam: 0,
         getNextPageParam,
       });
-      api.useSuspenseInfiniteQuery("get", "/paginated-data", init, {
-        // @ts-expect-error -- not a query param of the operation
-        pageParamName: "cursr",
-        initialPageParam: 0,
-        getNextPageParam,
-      });
+      const misspelled = { pageParamName: "cursr", initialPageParam: 0, getNextPageParam } as const;
+      // @ts-expect-error -- not a query param of the operation
+      api.useSuspenseInfiniteQuery("get", "/paginated-data", init, misspelled);
+    };
+    expectTypeOf(component).toBeFunction();
+  });
+
+  test("the page param is left out of init, required by name without cursor, and must fit its param", () => {
+    const component = (): void => {
+      const getNextPageParam = () => undefined;
+      api.useInfiniteQuery(
+        "get",
+        "/paginated-data",
+        // @ts-expect-error -- cursor is the page param, which each page's call gets
+        { params: { query: { limit: 10, cursor: 0 } } },
+        { initialPageParam: 0, getNextPageParam },
+      );
+      const page = { initialPageParam: 0, getNextPageParam };
+      // @ts-expect-error -- cursor is the page param, which each page's call gets
+      api.useSuspenseInfiniteQuery("get", "/paginated-data", { params: { query: { limit: 1, cursor: 0 } } }, page);
+      // @ts-expect-error -- /blogposts has no cursor param, so the page param's name is required
+      api.useInfiniteQuery("get", "/blogposts", undefined, { initialPageParam: 0, getNextPageParam });
+      api.useInfiniteQuery(
+        "get",
+        "/paginated-data",
+        { params: { query: { limit: 10 } } },
+        // @ts-expect-error -- cursor is a number
+        { initialPageParam: "start", getNextPageParam },
+      );
+      const byCursor = (cursor: number) => ({ params: { query: { limit: 10, cursor } } });
+      const named = { initialPageParam: 0, getNextPageParam, pageParamName: "cursor" } as const;
+      // @ts-expect-error -- an init function places the page param itself, so it takes no pageParamName
+      api.useInfiniteQuery("get", "/paginated-data", byCursor, named);
+      api.useInfiniteQuery("get", "/paginated-data", byCursor, { initialPageParam: 0, getNextPageParam });
     };
     expectTypeOf(component).toBeFunction();
   });

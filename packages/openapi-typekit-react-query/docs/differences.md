@@ -34,7 +34,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 ## Infinite queries
 
 - **`initialPageParam` is used as given** (#2715, #2340). openapi-react-query replaced an `initialPageParam` of `undefined` with `0`, so such a first page sent `cursor=0`. Pass the first page's param, or `undefined` for none.
-- **`pageParamName` is one of the operation's query params** (#2864). openapi-react-query took any string, so a misspelled name sent a param the document doesn't declare.
+- **`pageParamName` is one of the operation's query params** (#2864), and `init` leaves that param out. openapi-react-query took any string, so a misspelled name sent a param the document doesn't declare, and a required page param needed a placeholder in `init`. Remove such a placeholder. `pageParamName` is now required when the operation has no `cursor` param, where openapi-react-query sent an undeclared `cursor`, and the page param's type must fit the param.
 - **`init` can be a function of the page param** (#2352), for a page param that isn't a query param: `(page) => ({ body: { page } })`.
 - **`useSuspenseInfiniteQuery` is new** (#2326).
 
