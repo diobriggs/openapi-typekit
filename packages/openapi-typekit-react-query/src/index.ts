@@ -26,7 +26,7 @@ import {
   createClient as createQueryFactories,
   type DefinedInitialData,
   type DocumentPaths,
-  type InfiniteQueryOptionsInit,
+  type InfiniteQueryInitFunction,
   type InitBeforeOptions,
   type KeyOptions,
   type MutationDefinition,
@@ -169,7 +169,7 @@ export type UseSuspenseQueryMethod<
   >
 ) => UseSuspenseQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
 
-/** React Query's options for an infinite query of an operation, and the query param the page param goes in. */
+/** React Query's options for an infinite query of an operation: all but the key and query function, which the hook makes. */
 type InfiniteHookOptions<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
@@ -188,12 +188,38 @@ type InfiniteHookOptions<
     TPageParam
   >,
   "queryKey" | "queryFn"
-> &
-  PageParamOption<Paths, Method, Path>;
+>;
+
+/** React Query's options for a suspense infinite query of an operation, but the key and query function. */
+type SuspenseInfiniteHookOptions<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  Parse extends ParseAs,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+  TData,
+  TPageParam,
+> = Omit<
+  UseSuspenseInfiniteQueryOptions<
+    QueryData<Paths, Method, Path, Parse, Media>,
+    QueryError<Paths, Method, Path, Media>,
+    TData,
+    TaggedInfiniteQueryKey<Paths, Method, Path, TPageParam, Parse, Media, Prefix>,
+    TPageParam
+  >,
+  "queryKey" | "queryFn"
+>;
+
+/** An infinite query whose `init` is a function places its page param itself, so it takes no `pageParamName`. */
+interface NoPageParamName {
+  pageParamName?: never;
+}
 
 /**
- * `useInfiniteQuery`, typed from the operation. `initialPageParam` is required and used as given (#2715), and `init`
- * may be a function of the page param (#2352).
+ * `useInfiniteQuery`, typed from the operation. `initialPageParam` is required and used as given (#2715). An object
+ * `init`, checked as written, gets each page param in the query param `pageParamName` names; a function of the page
+ * param places it anywhere else (#2352).
  */
 export interface UseInfiniteQueryMethod<
   Paths extends DocumentPaths,
@@ -209,9 +235,10 @@ export interface UseInfiniteQueryMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
+    init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
     options: Omit<InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>,
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
+      NoPageParamName,
     queryClient?: QueryClient,
   ): DefinedUseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
   <
@@ -223,40 +250,76 @@ export interface UseInfiniteQueryMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
-    options: InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>,
+    init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
+    options: InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> & NoPageParamName,
+    queryClient?: QueryClient,
+  ): UseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<QueryOptionsInit<Paths, Method, Path, Parse>>,
+    options: Omit<InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
+      PageParamOption<Paths, Method, Path>,
+    queryClient?: QueryClient,
+  ): DefinedUseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<QueryOptionsInit<Paths, Method, Path, Parse>>,
+    options: InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
+      PageParamOption<Paths, Method, Path>,
     queryClient?: QueryClient,
   ): UseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
 }
 
-/** `useSuspenseInfiniteQuery`, typed from the operation (#2326). */
-export type UseSuspenseInfiniteQueryMethod<
+/** `useSuspenseInfiniteQuery`, typed from the operation (#2326), with `useInfiniteQuery`'s two forms of `init`. */
+export interface UseSuspenseInfiniteQueryMethod<
   Paths extends DocumentPaths,
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-> = <
-  Method extends HttpMethod,
-  Path extends OperationPaths<Paths, Method>,
-  TPageParam,
-  Parse extends ParseAs = "json",
-  TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
->(
-  method: Method,
-  path: Path,
-  init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
-  options: Omit<
-    UseSuspenseInfiniteQueryOptions<
-      QueryData<Paths, Method, Path, Parse, Media>,
-      QueryError<Paths, Method, Path, Media>,
-      TData,
-      TaggedInfiniteQueryKey<Paths, Method, Path, TPageParam, Parse, Media, Prefix>,
-      TPageParam
-    >,
-    "queryKey" | "queryFn"
-  > &
-    PageParamOption<Paths, Method, Path>,
-  queryClient?: QueryClient,
-) => UseSuspenseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+> {
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
+    options: SuspenseInfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
+      NoPageParamName,
+    queryClient?: QueryClient,
+  ): UseSuspenseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<QueryOptionsInit<Paths, Method, Path, Parse>>,
+    options: SuspenseInfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
+      PageParamOption<Paths, Method, Path>,
+    queryClient?: QueryClient,
+  ): UseSuspenseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+}
 
 /**
  * `useMutation`, typed from the operation. `options.params` gives params every call sends, which are part of the key and

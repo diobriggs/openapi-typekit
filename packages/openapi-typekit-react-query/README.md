@@ -69,7 +69,7 @@ function Pet({ petId }: { petId: number }) {
   );
   ```
 
-  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, or one the document requires, pass a function of it as `init`, which places it: `(page) => ({ body: { page } })`.
+  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, or one the document requires, pass a function of it as `init`, which places it: `(page) => ({ body: { page } })`. It takes no `pageParamName`, it runs for the key and for each page, so keep it pure, and TypeScript doesn't check an object a callback returns for properties its type doesn't have: add `satisfies QueryOptionsInit<paths, "query", "/search">` to catch a misspelled one.
 
 - **`useMutation(method, path, options?, queryClient?)`**:
 
