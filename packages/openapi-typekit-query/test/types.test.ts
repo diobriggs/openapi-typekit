@@ -398,6 +398,17 @@ describe("infiniteQueryOptions", () => {
   });
 });
 
+describe("a client of any paths", () => {
+  test("reads data as any, and its keys take any data, as openapi-react-query's do", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
+    const anyApi = createClient(createFetchClient<any>({ baseUrl: "https://api.example.com" }));
+    const options = anyApi.queryOptions("get", "/anything");
+    expectTypeOf(queryClient.getQueryData(options.queryKey)).toBeAny();
+    queryClient.setQueryData(anyApi.queryKey("get", "/anything"), { id: 1 });
+    expect(queryClient.getQueryData(anyApi.queryKey("get", "/anything"))).toEqual({ id: 1 });
+  });
+});
+
 describe("a document whose operations each have their own types", () => {
   test("an infinite query's object init, passed inline to a generic call, stays within what the compiler represents", () => {
     const observer = new InfiniteQueryObserver(

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { createClient } from "openapi-typekit-fetch";
 
 // Response bodies openapi-fetch 0.17.0 failed on: empty success bodies (#1977) and error responses without a body
@@ -76,5 +76,19 @@ describe("every 4XX and 5XX response gives a truthy error (#2530, #2291, #2350)"
     expect(await errorOf('{"message":"down"}')).toEqual({ message: "down" });
     expect(await errorOf("Service unavailable")).toBe("Service unavailable");
     expect(await errorOf("null")).toBeNull();
+  });
+});
+
+describe("a client of any paths reads data and errors as any, as openapi-fetch does", () => {
+  test("its data and its error are typed any", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
+    const client = createClient<any>({
+      baseUrl: "https://api.example.com",
+      fetch: () => Promise.resolve(Response.json({ id: 1 })),
+    });
+    const result = await client.GET("/anything");
+    expectTypeOf(result.data).toBeAny();
+    expectTypeOf(result.error).toBeAny();
+    expect(result.data).toEqual({ id: 1 });
   });
 });
