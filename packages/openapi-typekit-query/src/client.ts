@@ -1,5 +1,7 @@
 import {
   type DataTag,
+  type InfiniteData,
+  type InfiniteQueryObserverOptions,
   type MutationFunction,
   type MutationObserverOptions,
   type QueryFunction,
@@ -22,6 +24,7 @@ import { buildMutationKey, buildQueryKey, type KeyOptions } from "./keys.ts";
 import { request, type RequestResult, type RuntimeClient } from "./request.ts";
 import type {
   DocumentPaths,
+  InfiniteQueryKey,
   KeyIdentity,
   MutationKey,
   OperationError,
@@ -176,6 +179,115 @@ export interface QueryOptionsMethod<
     init: InitOf<Paths, Method, Path, Parse> | SkipToken,
     options?: OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData>,
   ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>;
+}
+
+/** An infinite query's key, tagged with its pages' type and its error type. */
+type TaggedInfiniteKey<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Parse extends ParseAs,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+  TPageParam,
+> = DataTag<
+  InfiniteQueryKey<Paths, Method, Path, Prefix>,
+  InfiniteData<DataOf<Paths, Method, Path, Parse, Media>, TPageParam>,
+  ErrorOf<Paths, Method, Path, Media>
+>;
+
+/** The TanStack options `infiniteQueryOptions` takes: all but the key and query function, which it makes. */
+export type InfiniteQueryOptionsOptions<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
+  InfiniteQueryObserverOptions<Data, Error, TData, Key, TPageParam>,
+  "queryKey" | "queryFn"
+> & {
+  /** The query param the page param goes in when `init` is an object. Default: `cursor`. */
+  pageParamName?: string;
+};
+
+/** What `infiniteQueryOptions` returns: the caller's options, with the key and query function it makes. */
+export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
+  InfiniteQueryObserverOptions<Data, Error, TData, Key, TPageParam>,
+  "queryFn"
+> & { queryFn: QueryFunction<Data, Key, TPageParam> };
+
+/**
+ * An infinite query's `init`: the call's options, whose `params.query[pageParamName]` gets each page param, or a
+ * function of the page param that returns them, for a page param anywhere else, such as the body (#2352).
+ */
+type InfiniteInit<Init, TPageParam> = InitBeforeOptions<Init> | ((pageParam: TPageParam) => Init);
+
+/** The TanStack options of an infinite query of an operation. */
+type InfiniteOptionsOf<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Parse extends ParseAs,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+  TData,
+  TPageParam,
+> = InfiniteQueryOptionsOptions<
+  DataOf<Paths, Method, Path, Parse, Media>,
+  ErrorOf<Paths, Method, Path, Media>,
+  TData,
+  TaggedInfiniteKey<Paths, Method, Path, Parse, Media, Prefix, TPageParam>,
+  TPageParam
+>;
+
+/** What `infiniteQueryOptions` returns for an infinite query of an operation. */
+type InfiniteResultOf<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Parse extends ParseAs,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+  TData,
+  TPageParam,
+> = InfiniteQueryOptionsObject<
+  DataOf<Paths, Method, Path, Parse, Media>,
+  ErrorOf<Paths, Method, Path, Media>,
+  TData,
+  TaggedInfiniteKey<Paths, Method, Path, Parse, Media, Prefix, TPageParam>,
+  TPageParam
+>;
+
+/**
+ * `infiniteQueryOptions`: a TanStack infinite query's options for an operation, its key and its query function.
+ * `initialPageParam` is required and used as given, so the first page has no page param unless it gives one (#2715).
+ */
+export interface InfiniteQueryOptionsMethod<
+  Paths extends DocumentPaths,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+> {
+  <
+    Method extends HttpMethod,
+    Path extends PathsFor<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<DataOf<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InfiniteInit<InitOf<Paths, Method, Path, Parse>, TPageParam>,
+    options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<DataOf<Paths, Method, Path, Parse, Media>, TPageParam>>,
+  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+    DefinedInitialData<InfiniteData<DataOf<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  <
+    Method extends HttpMethod,
+    Path extends PathsFor<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<DataOf<Paths, Method, Path, Parse, Media>, TPageParam>,
+  >(
+    method: Method,
+    path: Path,
+    init: InfiniteInit<InitOf<Paths, Method, Path, Parse>, TPageParam>,
+    options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>,
+  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
 }
 
 /**
@@ -384,6 +496,7 @@ export interface QueryFactories<
 > {
   queryOptions: QueryOptionsMethod<Paths, Media, Prefix>;
   queryKey: QueryKeyMethod<Paths, Media, Prefix>;
+  infiniteQueryOptions: InfiniteQueryOptionsMethod<Paths, Media, Prefix>;
   mutationOptions: MutationOptionsMethod<Paths, Media, Prefix>;
   mutationKey: MutationKeyMethod<Paths, Prefix>;
   request: RequestMethod<Paths, Media>;
@@ -396,9 +509,24 @@ type Fields = Readonly<Record<string, unknown>>;
 interface RuntimeFactories {
   queryOptions(method: string, path: string, init?: object | SkipToken, options?: object): object;
   queryKey(method: string, path: string, init?: object): readonly unknown[];
+  infiniteQueryOptions(method: string, path: string, init: object | InitFunction | undefined, options: object): object;
   mutationOptions(method: string, path: string, definition?: object): object;
   mutationKey(method: string, path: string, params?: object): readonly unknown[];
   request(method: string, path: string, init?: object): Promise<RequestResult<unknown>>;
+}
+
+/** An infinite query's `init` as a function of the page param. */
+type InitFunction = (pageParam: unknown) => object | undefined;
+
+function isInitFunction(init: object | InitFunction | undefined): init is InitFunction {
+  return typeof init === "function";
+}
+
+/** An infinite query's call options for one page: the page param in `params.query[name]`. */
+function withPageParam(init: object | undefined, name: string, pageParam: unknown): Fields {
+  const call = init as Fields | undefined;
+  const params = call?.params as Fields | undefined;
+  return { ...call, params: { ...params, query: { ...(params?.query as Fields | undefined), [name]: pageParam } } };
 }
 
 /** A mutation call's params, with the definition's params merged over them, location by location. */
@@ -442,6 +570,25 @@ export function createClient<
     },
     queryKey(method, path, init) {
       return buildQueryKey(options, method, path, init, false);
+    },
+    infiniteQueryOptions(method, path, init, definition) {
+      const { pageParamName = "cursor", ...infiniteOptions } = definition as Fields;
+      const callFor = (pageParam: unknown): object | undefined =>
+        isInitFunction(init) ? init(pageParam) : withPageParam(init, String(pageParamName), pageParam);
+      return {
+        ...infiniteOptions,
+        // The key holds the call's identity without the page param, which varies from page to page; an init function's
+        // key is its call for the first page.
+        queryKey: buildQueryKey(
+          options,
+          method,
+          path,
+          isInitFunction(init) ? init(infiniteOptions.initialPageParam) : init,
+          true,
+        ),
+        queryFn: async ({ pageParam, signal }: { pageParam: unknown; signal: AbortSignal }) =>
+          (await request(client, method, path, { ...callFor(pageParam), signal })).data,
+      };
     },
     mutationOptions(method, path, definition = {}) {
       const { params, parseAs, ...mutationOptions } = definition as Fields;

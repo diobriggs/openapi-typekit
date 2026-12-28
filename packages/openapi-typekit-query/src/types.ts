@@ -189,6 +189,37 @@ export type QueryKey<
   Prefix extends string | undefined = undefined,
 > = readonly [...PrefixPart<Prefix>, Method, Path, ...IdentityPart<OperationOf<Paths, Path, Method>, Init>];
 
+/** An optional identity as the two tuples it can be, since a required marker can't follow an optional element. */
+type ExpandOptional<Part extends readonly unknown[]> = Part extends readonly []
+  ? Part
+  : [] extends Part
+    ? Part extends readonly [(infer Identity)?]
+      ? [] | [Exclude<Identity, undefined>]
+      : Part
+    : Part;
+
+/** The marker that ends an infinite query's key, so it never shares a cache entry with a regular query (#2184). */
+export interface InfiniteMarker {
+  readonly infinite: true;
+}
+
+/**
+ * The key of an infinite query of an operation: its query key followed by `{ infinite: true }`. A `[method, path]`
+ * prefix still matches both kinds.
+ */
+export type InfiniteQueryKey<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Prefix extends string | undefined = undefined,
+> = readonly [
+  ...PrefixPart<Prefix>,
+  Method,
+  Path,
+  ...ExpandOptional<IdentityPart<OperationOf<Paths, Path, Method>, KeyIdentity<OperationOf<Paths, Path, Method>>>>,
+  InfiniteMarker,
+];
+
 /** The params part of a mutation's key: none for an operation without params, and an optional one otherwise. */
 type MutationParamsPart<Operation> =
   true extends HasLocation<ParametersOf<Operation>, ValueLocation | ListedLocation>

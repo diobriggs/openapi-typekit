@@ -1,8 +1,11 @@
 export { isResponseError, ResponseError } from "./response-error.ts";
 export type { KeyOptions } from "./keys.ts";
-export type { KeyIdentity, MutationKey, QueryKey } from "./types.ts";
+export type { InfiniteMarker, InfiniteQueryKey, KeyIdentity, MutationKey, QueryKey } from "./types.ts";
 export { createClient } from "./client.ts";
 export type {
+  InfiniteQueryOptionsMethod,
+  InfiniteQueryOptionsObject,
+  InfiniteQueryOptionsOptions,
   MutationKeyMethod,
   MutationOptionsMethod,
   MutationOptionsObject,
