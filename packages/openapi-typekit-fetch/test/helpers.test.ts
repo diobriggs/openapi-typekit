@@ -39,6 +39,9 @@ interface Operation {
   };
 }
 
+/** A symbol key, which a response map's statuses never are. */
+const marker = Symbol("marker");
+
 describe("the helper types", () => {
   test("upstream's deprecated aliases and internal inference helpers aren't exported", () => {
     // @ts-expect-error -- deprecated upstream; FilterKeys replaces it
@@ -83,6 +86,16 @@ describe("the helper types", () => {
     expectTypeOf<FirstErrorStatus<{ 200: "ok" }>>().toBeNever();
   });
 
+  test("FirstErrorStatus reads each map of a union, and skips an optional status, as in openapi-typescript-helpers", () => {
+    expectTypeOf<FirstErrorStatus<{ 500: "broken" } | { 404: "missing" }>>().toEqualTypeOf<"broken" | "missing">();
+    expectTypeOf<FirstErrorStatus<{ 500: "broken"; 404: "gone" } | { 404: "missing" }>>().toEqualTypeOf<
+      "broken" | "missing"
+    >();
+    expectTypeOf<FirstErrorStatus<{ 500?: "broken"; 404: "missing" }>>().toEqualTypeOf<"missing">();
+    expectTypeOf<FirstErrorStatus<{ 500?: never; 404: "missing" }>>().toEqualTypeOf<"missing">();
+    expectTypeOf<FirstErrorStatus<{ 500?: "broken" }>>().toBeNever();
+  });
+
   test("the operation helpers read an operation's parts", () => {
     expectTypeOf<ResponseObjectMap<Operation>>().toEqualTypeOf<Operation["responses"]>();
     expectTypeOf<ResponseObjectMap<{ parameters: object }>>().toEqualTypeOf<Record<string | number, never>>();
@@ -111,6 +124,70 @@ describe("the helper types", () => {
     expectTypeOf<SuccessResponse<AnyResponses>>().toBeAny();
     expectTypeOf<ErrorResponse<AnyResponses>>().toBeAny();
     expectTypeOf<FirstErrorStatus<AnyResponses>>().toBeAny();
+  });
+
+  describe("a response map's index signature covers every status", () => {
+    interface Item {
+      content: { "application/json": { id: string } };
+    }
+    interface Problem {
+      content: { "application/json": { message: string } };
+    }
+    // Written as interfaces too: TypeScript reads `Record<K, V>[anything]` as V, which can hide a missed status.
+    // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+    interface ByStatus {
+      [status: string]: Item;
+    }
+    // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+    interface ByCode {
+      [status: number]: Item;
+    }
+    // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+    interface ByCodeText {
+      [status: `${number}`]: Item;
+    }
+    // TypeScript requires a listed status's response to fit the index signature, so reading the signature reads it too.
+    interface Listed {
+      200: Item;
+      [status: string]: Item | Problem;
+    }
+
+    test("for the success and error content, as in openapi-typescript-helpers", () => {
+      expectTypeOf<SuccessResponse<Record<string, Item>>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<ErrorResponse<Record<string, Item>>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<SuccessResponse<ByStatus>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<ErrorResponse<ByStatus>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<SuccessResponse<ByCode>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<ErrorResponse<ByCode>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<OKStatusUnion<ByCode>>().toEqualTypeOf<Item>();
+      expectTypeOf<SuccessResponse<ByCodeText>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<ErrorResponse<ByCodeText>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<SuccessResponse<Listed>>().toEqualTypeOf<{ id: string } | { message: string }>();
+      expectTypeOf<ErrorResponse<Listed>>().toEqualTypeOf<{ id: string } | { message: string }>();
+      expectTypeOf<SuccessResponse<{ default: Problem; [status: number]: Item }>>().toEqualTypeOf<{ id: string }>();
+    });
+
+    test("for FirstErrorStatus, as covering 500, the first error status", () => {
+      expectTypeOf<FirstErrorStatus<Record<string, Item>>>().toEqualTypeOf<Item>();
+      expectTypeOf<FirstErrorStatus<ByStatus>>().toEqualTypeOf<Item>();
+      expectTypeOf<FirstErrorStatus<ByCode>>().toEqualTypeOf<Item>();
+      expectTypeOf<FirstErrorStatus<ByCodeText>>().toEqualTypeOf<Item>();
+      expectTypeOf<FirstErrorStatus<Listed>>().toEqualTypeOf<Item | Problem>();
+      // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+      expectTypeOf<FirstErrorStatus<{ [status: `5${string}`]: Problem }>>().toEqualTypeOf<Problem>();
+      // A listed status is still read first, written as a number or a string.
+      expectTypeOf<FirstErrorStatus<{ 500: Problem; [status: number]: Item | Problem }>>().toEqualTypeOf<Problem>();
+      expectTypeOf<FirstErrorStatus<{ 404: Problem; "500": Item }>>().toEqualTypeOf<Item>();
+    });
+  });
+
+  test("a symbol key is no status", () => {
+    interface WithSymbol {
+      200: { content: { "application/json": { id: string } } };
+      [marker]: { content: { "application/json": { message: string } } };
+    }
+    expectTypeOf<SuccessResponse<WithSymbol>>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<ErrorResponse<WithSymbol>>().toBeNever();
   });
 
   test("the JSON response helpers include +json media types", () => {

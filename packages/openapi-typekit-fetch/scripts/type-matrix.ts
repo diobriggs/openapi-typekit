@@ -39,14 +39,14 @@ function tsc(args: readonly string[]): { ok: boolean; output: string } {
 
 /**
  * Each config, with the flags it needs on this version. TypeScript 7 removed node10 resolution, which 6 deprecated, and
- * TypeScript compiles wrappers generic over the path from 5.4.
+ * TypeScript compiles wrappers generic over the path that take options typed FetchOptions from 5.3.
  */
 const configs: readonly { readonly name: string; readonly flags: readonly string[] }[] = [
   { name: "bundler", flags: [] },
   { name: "node16", flags: [] },
   { name: "no-strict-null-checks", flags: [] },
   ...(major < 7 ? [{ name: "node10", flags: major === 6 ? ["--ignoreDeprecations", "6.0"] : [] }] : []),
-  ...(major > 5 || minor >= 4 ? [{ name: "wrappers", flags: [] }] : []),
+  ...(major > 5 || minor >= 3 ? [{ name: "wrappers", flags: [] }] : []),
 ];
 
 /**

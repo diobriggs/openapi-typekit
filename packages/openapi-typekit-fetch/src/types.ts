@@ -511,10 +511,17 @@ type PathItemMethod<PathItem> = {
   [Method in HttpMethod]: PathItem extends Record<Method, unknown> ? Method : never;
 }[HttpMethod];
 
-/** The custom methods a path item defines: the names in its OpenAPI 3.2 `additionalOperations`. */
-type CustomMethodOf<PathItem> = PathItem extends { additionalOperations: infer Operations }
-  ? Extract<keyof Operations, string>
-  : never;
+/**
+ * The custom methods a path item defines: the names in its OpenAPI 3.2 `additionalOperations`. A path item typed `any`
+ * takes any method, as it takes every standard one: `string & {}`, which keeps a union with the standard methods from
+ * becoming `string`, so editors still suggest them.
+ */
+type CustomMethodOf<PathItem> =
+  IsAny<PathItem> extends true
+    ? string & {}
+    : PathItem extends { additionalOperations: infer Operations }
+      ? Extract<keyof Operations, string>
+      : never;
 
 /** Every custom method the paths define. */
 export type CustomMethod<Paths extends object> = { [Path in keyof Paths]: CustomMethodOf<Paths[Path]> }[keyof Paths];
@@ -524,12 +531,19 @@ export type PathsWithRequestMethod<Paths extends object, Method> = Method extend
   ? PathsWithMethod<Paths, Method>
   : { [Path in keyof Paths]: Method extends CustomMethodOf<Paths[Path]> ? Path : never }[keyof Paths];
 
-/** A path item's operation for a method: a standard one, or a custom one from `additionalOperations`. */
-export type OperationFor<PathItem, Method> = Method extends keyof PathItem
-  ? PathItem[Method]
-  : PathItem extends { additionalOperations: infer Operations }
-    ? Operations[Method & keyof Operations]
-    : never;
+/**
+ * A path item's operation for a method: a standard one from its field, or a custom one from `additionalOperations`. A
+ * custom method is never read from the path item's other fields, such as `parameters`. A path item typed `any` has
+ * every operation, typed `any`.
+ */
+export type OperationFor<PathItem, Method> =
+  IsAny<PathItem> extends true
+    ? PathItem
+    : Method extends HttpMethod
+      ? PathItem[Method & keyof PathItem]
+      : PathItem extends { additionalOperations: infer Operations }
+        ? Operations[Method & keyof Operations]
+        : never;
 
 /** A client method for one HTTP method, such as `GET`. */
 export type ClientMethod<

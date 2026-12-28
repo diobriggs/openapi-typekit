@@ -72,10 +72,24 @@ type ErrorStatusOrder = [
 /** 4XX and 5XX statuses, and `default`. */
 export type ErrorStatus = ErrorStatusOrder[number];
 
-/** A response map's keys whose status is 2xx: any 2xx status, or `2XX`. */
-type TwoXXStatusKey<T> = {
-  [K in keyof T]-?: `${K & (string | number)}` extends `2${string}` ? K : never;
+/**
+ * A response map's keys whose status matches `Pattern`, such as `2${string}`. A key every number fits, an index
+ * signature's such as `Record<string, …>`'s or `Record<number, …>`'s, always matches: the signature covers every status,
+ * and TypeScript requires each listed status's response to fit it, so reading the signature reads those too. A symbol
+ * key is no status.
+ */
+type StatusKey<T, Pattern extends string> = {
+  [K in keyof T]-?: K extends string | number
+    ? `${number}` extends `${K}`
+      ? K
+      : `${K}` extends Pattern
+        ? K
+        : never
+    : never;
 }[keyof T];
+
+/** A response map's keys whose status is 2xx: any 2xx status, `2XX`, and an index signature's. */
+type TwoXXStatusKey<T> = StatusKey<T, `2${string}`>;
 
 /**
  * A response map's keys whose status is a success: its 2xx statuses, or `default` when it has none, since `default`
@@ -83,30 +97,37 @@ type TwoXXStatusKey<T> = {
  */
 type SuccessStatusKey<T> = [TwoXXStatusKey<T>] extends [never] ? Extract<keyof T, "default"> : TwoXXStatusKey<T>;
 
-/** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX` or `default`. */
-type ErrorStatusKey<T> = {
-  [K in keyof T]-?: `${K & (string | number)}` extends `4${string}` | `5${string}` | "default" ? K : never;
-}[keyof T];
+/** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX`, `default`, and an index signature's. */
+type ErrorStatusKey<T> = StatusKey<T, `4${string}` | `5${string}` | "default">;
 
 /** The responses of a response map whose status is a success. */
 export type OKStatusUnion<T> = T[SuccessStatusKey<T>];
 
-/** The value of the first status in `Statuses` that `T` has, or `never`. */
+/** A response map's keys for a status: the status (`404`), the status written as a string (`"404"`), or an index signature's. */
+type KeyFor<T, Status extends string | number> = Extract<Status | `${Status}`, keyof T>;
+
+/**
+ * The value of the first status in `Statuses` that a response map has a key for, or `never`. An index signature's key
+ * covers the statuses it fits, as `Record<string, …>`'s covers every status. A status the map lists as optional is
+ * skipped, as openapi-typescript-helpers skipped it.
+ */
 type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends readonly [
-  infer Status extends PropertyKey,
+  infer Status extends string | number,
   ...infer Rest,
 ]
-  ? T extends Record<Status, infer Value>
-    ? Value
-    : FirstPresent<T, Rest>
+  ? // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- the empty object type: the key is missing or optional exactly when {} fits
+    {} extends Pick<T, KeyFor<T, Status>>
+    ? FirstPresent<T, Rest>
+    : T[KeyFor<T, Status>]
   : never;
 
 /**
- * The response for the first error status a response map has: 5XX, then 4XX, then `default`. A response map typed
- * `any` gives `any`, as in openapi-typescript-helpers.
+ * The response for the first error status a response map has: 5XX, then 4XX, then `default`. Each map of a union is
+ * read on its own. A response map typed `any` gives `any`, as in openapi-typescript-helpers.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
-export type FirstErrorStatus<T> = IsAny<T> extends true ? any : FirstPresent<T, ErrorStatusOrder>;
+export type FirstErrorStatus<T> =
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
+  IsAny<T> extends true ? any : T extends unknown ? FirstPresent<T, ErrorStatusOrder> : never;
 
 // OpenAPI objects
 
