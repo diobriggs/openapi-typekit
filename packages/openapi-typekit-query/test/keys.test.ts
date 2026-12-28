@@ -1,25 +1,25 @@
 import { hashKey, QueryClient } from "@tanstack/query-core";
 import type { MutationKey, QueryKey } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { buildMutationKey, buildQueryKey } from "../src/keys.ts";
+import { buildMutationKey, buildQueryKey, keyConfig } from "../src/keys.ts";
 import type { paths } from "./schemas/api.ts";
 
 const postInit = { params: { path: { post_id: "1" }, query: { version: 2 } } };
 
 describe("query keys", () => {
   test("no identity gives [method, path]", () => {
-    expect(buildQueryKey({}, "get", "/string-array", undefined, "query")).toEqual(["get", "/string-array"]);
-    expect(buildQueryKey({}, "get", "/string-array", {}, "query")).toEqual(["get", "/string-array"]);
+    expect(buildQueryKey(keyConfig({}), "get", "/string-array", undefined, "query")).toEqual(["get", "/string-array"]);
+    expect(buildQueryKey(keyConfig({}), "get", "/string-array", {}, "query")).toEqual(["get", "/string-array"]);
   });
 
   test("identity holds path, query, querystring and body", () => {
-    expect(buildQueryKey({}, "get", "/blogposts/{post_id}", postInit, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({}), "get", "/blogposts/{post_id}", postInit, "query")).toEqual([
       "get",
       "/blogposts/{post_id}",
       { params: { path: { post_id: "1" }, query: { version: 2 } } },
     ]);
     const search = { params: { querystring: { q: "x" } }, body: { filter: { tags: ["a"] } } };
-    expect(buildQueryKey({}, "query", "/search", search, "query")).toEqual(["query", "/search", search]);
+    expect(buildQueryKey(keyConfig({}), "query", "/search", search, "query")).toEqual(["query", "/search", search]);
   });
 
   test("leaves out fetch-option headers, signal, baseUrl and the other transport options (#2516)", () => {
@@ -35,8 +35,8 @@ describe("query keys", () => {
       middleware: [],
       querySerializer: { array: { style: "form", explode: false } },
     };
-    expect(buildQueryKey({}, "get", "/blogposts/{post_id}", transport, "query")).toEqual(
-      buildQueryKey({}, "get", "/blogposts/{post_id}", postInit, "query"),
+    expect(buildQueryKey(keyConfig({}), "get", "/blogposts/{post_id}", transport, "query")).toEqual(
+      buildQueryKey(keyConfig({}), "get", "/blogposts/{post_id}", postInit, "query"),
     );
   });
 
@@ -48,13 +48,13 @@ describe("query keys", () => {
         cookie: { session: "secret", locale: "fr-CA" },
       },
     };
-    expect(buildQueryKey({}, "get", "/blogposts/{post_id}", init, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({}), "get", "/blogposts/{post_id}", init, "query")).toEqual([
       "get",
       "/blogposts/{post_id}",
       { params: { path: { post_id: "1" } } },
     ]);
     const keyParams = { header: ["Accept-Language"], cookie: ["LOCALE"] };
-    expect(buildQueryKey({ keyParams }, "get", "/blogposts/{post_id}", init, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({ keyParams }), "get", "/blogposts/{post_id}", init, "query")).toEqual([
       "get",
       "/blogposts/{post_id}",
       { params: { path: { post_id: "1" }, header: { "accept-language": "fr" }, cookie: { locale: "fr-CA" } } },
@@ -63,43 +63,50 @@ describe("query keys", () => {
 
   test("a named header param alone makes an identity", () => {
     const init = { params: { header: { "x-tenant-id": "acme" } } };
-    expect(buildQueryKey({}, "get", "/self", init, "query")).toEqual(["get", "/self"]);
-    expect(buildQueryKey({ keyParams: { header: ["X-Tenant-Id"] } }, "get", "/self", init, "query")).toEqual([
-      "get",
-      "/self",
-      { params: { header: { "x-tenant-id": "acme" } } },
-    ]);
+    expect(buildQueryKey(keyConfig({}), "get", "/self", init, "query")).toEqual(["get", "/self"]);
+    expect(buildQueryKey(keyConfig({ keyParams: { header: ["X-Tenant-Id"] } }), "get", "/self", init, "query")).toEqual(
+      ["get", "/self", { params: { header: { "x-tenant-id": "acme" } } }],
+    );
   });
 
   test("keyPrefix comes first (#1979)", () => {
-    expect(buildQueryKey({ keyPrefix: "billing" }, "get", "/string-array", undefined, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({ keyPrefix: "billing" }), "get", "/string-array", undefined, "query")).toEqual([
       "billing",
       "get",
       "/string-array",
     ]);
-    expect(buildQueryKey({ keyPrefix: "billing" }, "get", "/blogposts/{post_id}", postInit, "infinite")).toEqual([
-      "billing",
-      "get",
-      "/blogposts/{post_id}",
-      { params: postInit.params },
-      { infinite: true },
-    ]);
+    expect(
+      buildQueryKey(keyConfig({ keyPrefix: "billing" }), "get", "/blogposts/{post_id}", postInit, "infinite"),
+    ).toEqual(["billing", "get", "/blogposts/{post_id}", { params: postInit.params }, { infinite: true }]);
   });
 
   test("infinite keys hold the call's identity, {} when it has none, then { infinite: true } (#2184)", () => {
-    expect(buildQueryKey({}, "get", "/string-array", undefined, "infinite")).toEqual([
+    expect(buildQueryKey(keyConfig({}), "get", "/string-array", undefined, "infinite")).toEqual([
       "get",
       "/string-array",
       {},
       { infinite: true },
     ]);
-    const regular = buildQueryKey({}, "get", "/paginated-data", { params: { query: { limit: 3 } } }, "query");
-    const infinite = buildQueryKey({}, "get", "/paginated-data", { params: { query: { limit: 3 } } }, "infinite");
+    const regular = buildQueryKey(
+      keyConfig({}),
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 3 } } },
+      "query",
+    );
+    const infinite = buildQueryKey(
+      keyConfig({}),
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 3 } } },
+      "infinite",
+    );
     expect(hashKey(infinite)).not.toBe(hashKey(regular));
   });
 
   test("undefined params hash like absent ones, and so do empty ones", () => {
-    const hash = (init: object | undefined): string => hashKey(buildQueryKey({}, "get", "/blogposts", init, "query"));
+    const hash = (init: object | undefined): string =>
+      hashKey(buildQueryKey(keyConfig({}), "get", "/blogposts", init, "query"));
     expect(hash({ params: { query: { tags: ["a"], published: undefined } } })).toBe(
       hash({ params: { query: { tags: ["a"] } } }),
     );
@@ -110,9 +117,21 @@ describe("query keys", () => {
 
   test("a [method, path] prefix invalidates the operation's queries and infinite queries (#1806)", async () => {
     const queryClient = new QueryClient();
-    const regular = buildQueryKey({}, "get", "/paginated-data", { params: { query: { limit: 3 } } }, "query");
-    const infinite = buildQueryKey({}, "get", "/paginated-data", { params: { query: { limit: 3 } } }, "infinite");
-    const other = buildQueryKey({}, "get", "/string-array", undefined, "query");
+    const regular = buildQueryKey(
+      keyConfig({}),
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 3 } } },
+      "query",
+    );
+    const infinite = buildQueryKey(
+      keyConfig({}),
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 3 } } },
+      "infinite",
+    );
+    const other = buildQueryKey(keyConfig({}), "get", "/string-array", undefined, "query");
     queryClient.setQueryData(regular, { items: [1] });
     queryClient.setQueryData(infinite, { pages: [{ items: [1] }], pageParams: [undefined] });
     queryClient.setQueryData(other, ["a"]);
@@ -136,18 +155,21 @@ describe("query bodies", () => {
     { name: "a nested Blob", body: { file: new Blob(["a"]) } },
     { name: "a BigInt", body: { count: 1n } },
   ])("a query body that isn't plain JSON throws: $name", ({ body }) => {
-    expect(() => buildQueryKey({}, "query", "/search", { body }, "query")).toThrow(new TypeError(message));
+    expect(() => buildQueryKey(keyConfig({}), "query", "/search", { body }, "query")).toThrow(new TypeError(message));
   });
 
   test("parseAs is part of the key when it isn't json, since it changes the data", () => {
-    expect(buildQueryKey({}, "get", "/string-array", { parseAs: "text" }, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({}), "get", "/string-array", { parseAs: "text" }, "query")).toEqual([
       "get",
       "/string-array",
       { parseAs: "text" },
     ]);
-    expect(buildQueryKey({}, "get", "/string-array", { parseAs: "json" }, "query")).toEqual(["get", "/string-array"]);
+    expect(buildQueryKey(keyConfig({}), "get", "/string-array", { parseAs: "json" }, "query")).toEqual([
+      "get",
+      "/string-array",
+    ]);
     const init = { params: { path: { post_id: "1" } }, parseAs: "blob" };
-    expect(buildQueryKey({}, "get", "/blogposts/{post_id}", init, "query")).toEqual([
+    expect(buildQueryKey(keyConfig({}), "get", "/blogposts/{post_id}", init, "query")).toEqual([
       "get",
       "/blogposts/{post_id}",
       init,
@@ -157,33 +179,33 @@ describe("query bodies", () => {
   test("a cyclic body throws the same TypeError, while a value used twice is keyed", () => {
     const cyclic: Record<string, unknown> = { name: "loop" };
     cyclic.self = cyclic;
-    expect(() => buildQueryKey({}, "query", "/search", { body: cyclic }, "query")).toThrow(new TypeError(message));
+    expect(() => buildQueryKey(keyConfig({}), "query", "/search", { body: cyclic }, "query")).toThrow(
+      new TypeError(message),
+    );
     const shared = { tag: "a" };
-    expect(buildQueryKey({}, "query", "/search", { body: { first: shared, second: shared } }, "query")).toEqual([
-      "query",
-      "/search",
-      { body: { first: shared, second: shared } },
-    ]);
+    expect(
+      buildQueryKey(keyConfig({}), "query", "/search", { body: { first: shared, second: shared } }, "query"),
+    ).toEqual(["query", "/search", { body: { first: shared, second: shared } }]);
   });
 
   test("plain JSON bodies, and values with toJSON such as dates, are keyed", () => {
     const body = { tags: ["a", null], page: { size: 10, exact: true }, since: new Date(0) };
-    expect(buildQueryKey({}, "query", "/search", { body }, "query")).toEqual(["query", "/search", { body }]);
+    expect(buildQueryKey(keyConfig({}), "query", "/search", { body }, "query")).toEqual(["query", "/search", { body }]);
     const later = { ...body, since: new Date(1) };
-    expect(hashKey(buildQueryKey({}, "query", "/search", { body: later }, "query"))).not.toBe(
-      hashKey(buildQueryKey({}, "query", "/search", { body }, "query")),
+    expect(hashKey(buildQueryKey(keyConfig({}), "query", "/search", { body: later }, "query"))).not.toBe(
+      hashKey(buildQueryKey(keyConfig({}), "query", "/search", { body }, "query")),
     );
   });
 });
 
 describe("mutation keys", () => {
   test("are [method, path] without params", () => {
-    expect(buildMutationKey({}, "put", "/blogposts", undefined)).toEqual(["put", "/blogposts"]);
+    expect(buildMutationKey(keyConfig({}), "put", "/blogposts", undefined)).toEqual(["put", "/blogposts"]);
   });
 
   test("carry definition-time params (#2100), without unnamed header and cookie params", () => {
     expect(
-      buildMutationKey({ keyPrefix: "blog" }, "patch", "/blogposts/{post_id}", {
+      buildMutationKey(keyConfig({ keyPrefix: "blog" }), "patch", "/blogposts/{post_id}", {
         path: { post_id: "1" },
         header: { authorization: "Bearer secret" },
       }),

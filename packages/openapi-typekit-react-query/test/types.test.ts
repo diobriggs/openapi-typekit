@@ -6,12 +6,21 @@ import {
   useQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createClient as createFetchClient } from "openapi-typekit-fetch";
+import { createClient as createFetchClient, type ParseAs } from "openapi-typekit-fetch";
 import {
   createClient,
+  type InfiniteQueryInitFunction,
+  type InfiniteQueryOptionsResult,
   isResponseError,
   type KeyOptions,
   type MethodResponse,
+  type MutationOptionsResult,
+  type QueryOptionsResult,
+  type QueryParseAs,
+  type SkippedQueryKey,
+  type TaggedInfiniteQueryKey,
+  type TaggedQueryKey,
+  type TaggedSkippedQueryKey,
   type OpenapiQueryClient,
   type UseMutationMethod,
   type UseQueryMethod,
@@ -124,6 +133,28 @@ describe("hooks", () => {
     expectTypeOf(api).toExtend<OpenapiQueryClient<paths>>();
     expectTypeOf(api.useQuery).toExtend<UseQueryMethod<paths>>();
     expectTypeOf(api.useMutation).toExtend<UseMutationMethod<paths>>();
+  });
+});
+
+describe("types for wrappers", () => {
+  test("every wrapper type comes from this package, which React apps list, not openapi-typekit-query", () => {
+    expectTypeOf<QueryOptionsResult<paths, "get", "/string-array">>().not.toBeNever();
+    expectTypeOf<InfiniteQueryOptionsResult<paths, "get", "/paginated-data", number>>().not.toBeNever();
+    expectTypeOf<InfiniteQueryInitFunction<paths, "get", "/paginated-data", number>>().toBeFunction();
+    expectTypeOf<MutationOptionsResult<paths, "put", "/blogposts">>().not.toBeNever();
+    expectTypeOf<TaggedQueryKey<paths, "get", "/string-array">>().not.toBeNever();
+    expectTypeOf<TaggedInfiniteQueryKey<paths, "get", "/paginated-data", number>>().not.toBeNever();
+    expectTypeOf<SkippedQueryKey<paths, "get", "/string-array">>().not.toBeNever();
+    expectTypeOf<TaggedSkippedQueryKey<paths, "get", "/string-array">>().not.toBeNever();
+    expectTypeOf<QueryParseAs>().toEqualTypeOf<Exclude<ParseAs, "stream">>();
+  });
+
+  test("a query hook doesn't read its response as a stream, which can be read only once and so can't sit in a cache", () => {
+    const component = (): void => {
+      // @ts-expect-error -- a stream in the cache could be read only once
+      api.useQuery("get", "/string-array", { parseAs: "stream" });
+    };
+    expectTypeOf(component).toBeFunction();
   });
 });
 

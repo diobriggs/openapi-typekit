@@ -18,6 +18,24 @@ const valueLocations = ["path", "query", "querystring"] as const;
 /** The param locations that identify the resource only for the names a client lists in `keyParams`. */
 const listedLocations = ["header", "cookie"] as const;
 
+/** A client's key options as the key builders read them: read once, when the client is created. */
+export interface KeyConfig {
+  /** The client's `keyPrefix`, which starts every key, or nothing. */
+  readonly prefix: readonly string[];
+  /** The header and cookie names the client lists in `keyParams`, lowercased, since they're matched case-insensitively. */
+  readonly listed: Readonly<Record<(typeof listedLocations)[number], ReadonlySet<string>>>;
+}
+
+/** Reads a client's key options once, so making a key doesn't read them again. */
+export function keyConfig(options: KeyOptions): KeyConfig {
+  const names = (list: readonly string[] | undefined): ReadonlySet<string> =>
+    new Set((list ?? []).map((name) => name.toLowerCase()));
+  return {
+    prefix: options.keyPrefix === undefined ? [] : [options.keyPrefix],
+    listed: { header: names(options.keyParams?.header), cookie: names(options.keyParams?.cookie) },
+  };
+}
+
 const bodyMessage = "query bodies must be plain JSON values; use a mutation or a custom queryFn";
 
 /** A param location's value without its `undefined` entries, or `undefined` when nothing is left. */
@@ -29,10 +47,9 @@ function definedValue(value: unknown): unknown {
 }
 
 /** A header or cookie location's entries whose names the client lists, or `undefined` when there are none. */
-function listedValue(value: unknown, names: readonly string[] | undefined): Fields | undefined {
+function listedValue(value: unknown, listed: ReadonlySet<string>): Fields | undefined {
   const fields = fieldsOf(value);
-  if (fields === undefined || names === undefined || names.length === 0) return undefined;
-  const listed = new Set(names.map((name) => name.toLowerCase()));
+  if (fields === undefined || listed.size === 0) return undefined;
   const entries = Object.entries(fields).filter(
     ([name, entry]) => entry !== undefined && listed.has(name.toLowerCase()),
   );
@@ -40,7 +57,7 @@ function listedValue(value: unknown, names: readonly string[] | undefined): Fiel
 }
 
 /** What identifies the resource among a call's params: the values, and the listed headers and cookies. */
-function paramsIdentity(options: KeyOptions, params: unknown): Fields | undefined {
+function paramsIdentity(config: KeyConfig, params: unknown): Fields | undefined {
   const fields = fieldsOf(params);
   if (fields === undefined) return undefined;
   const identity: Record<string, unknown> = {};
@@ -49,7 +66,7 @@ function paramsIdentity(options: KeyOptions, params: unknown): Fields | undefine
     if (value !== undefined) identity[location] = value;
   }
   for (const location of listedLocations) {
-    const value = listedValue(fields[location], options.keyParams?.[location]);
+    const value = listedValue(fields[location], config.listed[location]);
     if (value !== undefined) identity[location] = value;
   }
   return Object.keys(identity).length === 0 ? undefined : identity;
@@ -72,10 +89,6 @@ function isKeyable(value: unknown, ancestors = new Set<object>()): boolean {
   return keyable;
 }
 
-function prefix(options: KeyOptions): readonly string[] {
-  return options.keyPrefix === undefined ? [] : [options.keyPrefix];
-}
-
 /**
  * The kind of query a key is for: a regular one, an infinite one, or one skipped with `skipToken`, which has no call to
  * identify and must never share a live query's cache entry.
@@ -90,15 +103,15 @@ type QueryKind = "query" | "infinite" | "skipped";
  * such as `headers`, `signal` and `baseUrl` are never part of a key.
  */
 export function buildQueryKey(
-  options: KeyOptions,
+  config: KeyConfig,
   method: string,
   path: string,
   init: object | undefined,
   kind: QueryKind,
 ): readonly unknown[] {
-  if (kind === "skipped") return [...prefix(options), method, path, { skipped: true }];
+  if (kind === "skipped") return [...config.prefix, method, path, { skipped: true }];
   const fields = fieldsOf(init);
-  const params = paramsIdentity(options, fields?.params);
+  const params = paramsIdentity(config, fields?.params);
   const body = fields?.body;
   if (!isKeyable(body)) throw new TypeError(bodyMessage);
   // The response's parseAs changes the data a cache entry holds, so it identifies the query unless it's the default.
@@ -109,7 +122,7 @@ export function buildQueryKey(
     ...(parseAs === undefined || parseAs === "json" ? {} : { parseAs }),
   };
   return [
-    ...prefix(options),
+    ...config.prefix,
     method,
     path,
     // An infinite key always holds the identity, {} when there's none, so its type is one tuple.
@@ -119,11 +132,11 @@ export function buildQueryKey(
 
 /** The key of a mutation: `[method, path]`, followed by the params given when it was defined, if any identify it. */
 export function buildMutationKey(
-  options: KeyOptions,
+  config: KeyConfig,
   method: string,
   path: string,
   params: object | undefined,
 ): readonly unknown[] {
-  const identity = paramsIdentity(options, params);
-  return [...prefix(options), method, path, ...(identity === undefined ? [] : [{ params: identity }])];
+  const identity = paramsIdentity(config, params);
+  return [...config.prefix, method, path, ...(identity === undefined ? [] : [{ params: identity }])];
 }

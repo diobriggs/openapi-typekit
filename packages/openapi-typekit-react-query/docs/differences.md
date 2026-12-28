@@ -20,7 +20,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 
 ## Empty responses
 
-- **An OK response without a body is `null`,** for queries, infinite queries and mutations (#2234, #2464). openapi-react-query gave `null` from `useQuery` and `useSuspenseQuery` only: an infinite query failed with TanStack's "data is undefined" error, a mutation gave `undefined`, and a `200` whose empty body declared a length failed on JSON parsing. Check for `null` where you checked for `undefined`.
+- **An OK response without a body is `null`,** for queries, infinite queries and mutations (#2234, #2464). openapi-react-query gave `null` from `useQuery` and `useSuspenseQuery` only: an infinite query's empty page came back as `undefined`, a mutation gave `undefined`, and a `200` whose empty body declared a length failed on JSON parsing. Check for `null` where you checked for `undefined`.
 - **`MethodResponse` includes `null`** for an operation one of whose success statuses has no content, as the data does.
 
 ## Keys

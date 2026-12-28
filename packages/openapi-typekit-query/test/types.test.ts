@@ -134,6 +134,16 @@ describe("queryOptions", () => {
     expectTypeOf(billing.queryKey("get", "/string-array")[0]).toEqualTypeOf<"billing">();
   });
 
+  test("a query doesn't read its response as a stream, which can be read only once and so can't sit in a cache", () => {
+    const pages = { params: { query: { limit: 2 } }, parseAs: "stream" } as const;
+    const page = { initialPageParam: 0, getNextPageParam: () => undefined };
+    // @ts-expect-error -- a stream in the cache could be read only once
+    api.queryOptions("get", "/string-array", { parseAs: "stream" });
+    // @ts-expect-error -- a stream in the cache could be read only once
+    api.infiniteQueryOptions("get", "/paginated-data", pages, page);
+    expectTypeOf(api.mutationOptions("put", "/blogposts", { parseAs: "stream" })).not.toBeNever();
+  });
+
   test("rejects what the operation doesn't declare", () => {
     // @ts-expect-error -- TanStack options aren't call options (#2642)
     api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } }, enabled: false });

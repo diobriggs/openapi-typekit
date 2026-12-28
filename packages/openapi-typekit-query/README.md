@@ -122,6 +122,8 @@ createClient(fetchClient, { keyParams: { header: ["Accept-Language", "X-Tenant-I
 
 If you leave out a header that changes the data, its variants share one cache entry. Make a new `QueryClient` for each server request, as TanStack's server-rendering guide does, so one never holds another user's data.
 
+Query params are always part of a key, since they identify the resource. A credential the document declares as a query param, such as `api_key`, belongs in a middleware that adds it to each request, not in `params.query`, or it reaches keys and server-rendered HTML.
+
 ## Errors
 
 A query or mutation of a response whose status isn't 2XX throws a `ResponseError`, whatever its body: an error response without a body fails too. Its `status` and `body` come from the document, so checking `status` narrows `body` to that status's content:
@@ -189,6 +191,8 @@ export function petQuery(init: QueryOptionsInit<paths, "get", "/pets/{petId}">) 
 `QueryData` and `QueryError` name what a query or mutation of an operation resolves to and throws, and `QueryKey`, `InfiniteQueryKey`, `SkippedQueryKey` and `MutationKey` are the keys' exact types, with `TaggedQueryKey`, `TaggedInfiniteQueryKey` and `TaggedSkippedQueryKey` tagged with their data and error types. The other exported types, such as `QueryFactoryOptions` and `PageParamOption`, are the parts the factories are built from, for libraries built on them, as openapi-typekit-react-query is.
 
 ## Troubleshooting
+
+**With Yarn Plug'n'Play, the types come out broken**, with `Cannot find module '@tanstack/query-core'` or data typed `{}`. Plug'n'Play lets a package see only the packages it lists, and this package reaches query-core through your adapter. Add `@tanstack/query-core` at the exact version your adapter uses, which `yarn why @tanstack/query-core` shows, so both see the one copy.
 
 **`Property '#private' in type 'Query' refers to a different member that cannot be accessed from within type 'Query'`**, or the same error naming another TanStack class, means the app has two copies of `@tanstack/query-core`, usually from installing it next to an adapter that pins another release. `npm ls @tanstack/query-core` shows the copies. Uninstall the one you added, so the adapter's copy is the only one, and run `npm dedupe`.
 
