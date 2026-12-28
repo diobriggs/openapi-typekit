@@ -1,0 +1,16 @@
+{
+  // The shipped code is held to ES2022, as the other packages' is. openapi-typekit-query and the fetch client are
+  // resolved as users install them, through their package exports, so build them first.
+  "extends": "./tsconfig.src.json",
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist/esm",
+    "declaration": true,
+    "types": [],
+    "paths": {}
+  },
+  "include": ["src"]
+}

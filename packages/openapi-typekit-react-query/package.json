@@ -1,0 +1,84 @@
+{
+  "name": "openapi-typekit-react-query",
+  "version": "1.0.0",
+  "description": "Typed React Query hooks for openapi-typekit-fetch. A drop-in, maintained successor to openapi-react-query.",
+  "keywords": [
+    "openapi",
+    "openapi3",
+    "openapi31",
+    "openapi32",
+    "react-query",
+    "tanstack-query",
+    "react",
+    "typescript",
+    "openapi-react-query"
+  ],
+  "homepage": "https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-react-query#readme",
+  "bugs": "https://github.com/diobriggs/openapi-typekit/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diobriggs/openapi-typekit.git",
+    "directory": "packages/openapi-typekit-react-query"
+  },
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "files": [
+    "dist",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "build": "node scripts/build.ts",
+    "smoke": "node scripts/smoke-test.ts",
+    "attw": "attw --pack .",
+    "generate:test-schemas": "node scripts/generate-test-schemas.ts",
+    "types": "node scripts/type-matrix.ts",
+    "react": "node scripts/react-matrix.ts",
+    "size": "node scripts/check-size.ts"
+  },
+  "dependencies": {
+    "openapi-typekit-query": "^1.0.0"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.80.0",
+    "openapi-typekit-fetch": "^1.1.0",
+    "react": "^18 || ^19"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.6",
+    "@babel/core": "8.1.9",
+    "@rolldown/plugin-babel": "0.3.2",
+    "@tanstack/react-query": "5.108.9",
+    "@testing-library/react": "16.3.3",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "babel-plugin-react-compiler": "1.0.0",
+    "esbuild": "0.28.2",
+    "jsdom": "31.3.0",
+    "msw": "3.0.12",
+    "openapi-fetch": "0.17.0",
+    "openapi-react-query": "0.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-error-boundary": "6.1.7"
+  }
+}
