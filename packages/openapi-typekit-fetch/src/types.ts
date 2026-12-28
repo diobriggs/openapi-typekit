@@ -204,26 +204,50 @@ type FormMediaType = "application/x-www-form-urlencoded" | `application/x-www-fo
 export type QuerystringSerializer<T> = (querystring: T) => string;
 
 /**
- * The `querystringSerializer` of a call: optional for a form-encoded `querystring`, which the query serializer writes,
- * and required for any other media type, which only the caller knows how to write.
+ * The `querystringSerializer` of a call: required for a `querystring` of any media type but a form-encoded one, which
+ * only the caller knows how to write. Otherwise it's optional: the query serializer writes a form-encoded one, and an
+ * operation without one takes none. Required or optional are its only two shapes (see CallInit).
  */
 type QuerystringSerializerOption<T> =
+  RequiresQuerystringSerializer<T> extends true
+    ? { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
+    : { querystringSerializer?: OptionalQuerystringSerializer<T> };
+
+/** Whether a call must give a `querystringSerializer`: for a `querystring` that isn't form-encoded. */
+type RequiresQuerystringSerializer<T> =
+  IsAny<T> extends true
+    ? false
+    : [QuerystringContent<T>] extends [never]
+      ? false
+      : keyof QuerystringContent<T> extends FormMediaType
+        ? false
+        : true;
+
+/** An optional `querystringSerializer`: none for an operation without a `querystring`. */
+type OptionalQuerystringSerializer<T> =
   IsAny<T> extends true
     ? // eslint-disable-next-line @typescript-eslint/no-explicit-any -- keeps an `any` operation's options open, as its params and body are
-      { querystringSerializer?: QuerystringSerializer<any> }
+      QuerystringSerializer<any>
     : [QuerystringContent<T>] extends [never]
-      ? { querystringSerializer?: never }
-      : keyof QuerystringContent<T> extends FormMediaType
-        ? { querystringSerializer?: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> }
-        : { querystringSerializer: QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>> };
+      ? never
+      : QuerystringSerializer<MediaTypeValue<QuerystringContent<T>>>;
 
-/** The `body` of a call: required when the operation's request body is. `Writable` leaves readOnly properties out. */
-type RequestBodyOption<T> =
+/**
+ * The `body` of a call: required when the operation's request body is, and otherwise optional, or none without a
+ * request body. Required or optional are its only two shapes (see CallInit).
+ */
+type RequestBodyOption<T> = RequiresBody<T> extends true ? { body: CallBody<T> } : { body?: OptionalBody<T> };
+
+/** Whether a call must give a `body`: when the operation has a request body that isn't optional. */
+type RequiresBody<T> =
   Writable<OperationRequestBodyContent<T>> extends never
-    ? { body?: never }
+    ? false
     : IsOperationRequestBodyOptional<T> extends true
-      ? { body?: CallBody<T> }
-      : { body: CallBody<T> };
+      ? false
+      : true;
+
+/** An optional `body`: none for an operation without a request body. `Writable` leaves readOnly properties out. */
+type OptionalBody<T> = Writable<OperationRequestBodyContent<T>> extends never ? never : CallBody<T>;
 
 /**
  * A call's body: its operation's request body, or `FormData` where that can be `multipart/form-data`, which the default
@@ -446,13 +470,14 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
 export type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
 /**
- * The options of a call to an operation, with the `parseAs` it reads the response as. They're computed one operation at
- * a time: TypeScript types options written inline from the options of every operation the path could name, and per
- * operation that's one options type each, rather than one for every combination of the options' parts.
+ * The options of a call to an operation, with the `parseAs` it reads the response as.
+ *
+ * Each part that depends on the operation (`body`, `querystringSerializer`, `parseAs`) has two shapes, required or
+ * optional, and computes its value's type apart. TypeScript types options written inline from the options of every
+ * operation the path could name, every combination of their parts' shapes, so each further shape multiplies that type
+ * and slows the first call on a large document.
  */
-export type CallInit<Operation, Parse extends ParseAs> = Operation extends unknown
-  ? FetchOptions<Operation> & ParseAsOption<Operation, Parse>
-  : never;
+export type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
 
 /** The media types of an operation's success responses. */
 type SuccessMediaType<Operation> =
@@ -464,14 +489,21 @@ type SuccessMediaType<Operation> =
 
 /**
  * A call's `parseAs`: optional, defaulting to JSON, unless the operation's success responses all have media types
- * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way. A media
- * type is read without its parameters, so `application/json; charset=utf-8` is JSON.
+ * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way.
+ * Required or optional are its only two shapes (see CallInit).
  */
-export type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
-  ? { parseAs?: Parse }
+export type ParseAsOption<Operation, Parse extends ParseAs> =
+  RequiresParseAs<Operation> extends true ? { parseAs: Exclude<Parse, "json"> } : { parseAs?: Parse };
+
+/**
+ * Whether a call must give `parseAs`: when every success response has a media type JSON parsing fails on. A media type
+ * is read without its parameters, so `application/json; charset=utf-8` is JSON.
+ */
+type RequiresParseAs<Operation> = [SuccessMediaType<Operation>] extends [never]
+  ? false
   : [Extract<BaseMediaType<SuccessMediaType<Operation>>, JSONMediaType | `${string}/*`>] extends [never]
-    ? { parseAs: Exclude<Parse, "json"> }
-    : { parseAs?: Parse };
+    ? true
+    : false;
 
 /** The standard methods a path item defines. */
 type PathItemMethod<PathItem> = {

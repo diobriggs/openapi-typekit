@@ -4,7 +4,8 @@
 
 - The types that describe a call's options are exported, for libraries built on the client such as openapi-typekit-query: `CallInit` (a call's options with its `parseAs`), `ParseAsOption`, `InitParam` (the options argument, optional when nothing is required), `OperationFor` (a path item's operation for a standard or custom method), `CustomMethod` and `PathsWithRequestMethod`.
 - A JSON response whose media type has parameters, such as `application/json; charset=utf-8`, no longer requires `parseAs`: the check for responses that aren't JSON now reads a media type without its parameters, as media types are matched. Before, such a call couldn't be written without a cast, since `parseAs` was required and `json` ruled out.
-- Calls with options written inline type-check faster on large documents. TypeScript types such options from the options of every operation the path could name, and the client's types computed those as every combination of their parts, about 36 per operation. They're now computed one operation at a time. On GitHub's REST description, the first `GET` call made about 46,000 types and now makes about 24,000, as openapi-fetch's does.
+- Calls with options written inline type-check as fast as openapi-fetch's on large documents. TypeScript types such options from the options of every operation the path could name, every combination of their parts' shapes, and the parts that depend on the operation (`body`, `querystringSerializer` and `parseAs`) had three or four shapes each. Each now has two, required or optional, and a call accepts the same options. On GitHub's REST description, the first `GET` call made about 46,000 types and now makes about 22,000; openapi-fetch's makes about 23,000.
+- A client of `any` paths no longer requires a call's options argument. Such an operation's options were already open, and now none are required either.
 
 ## 1.0.0
 

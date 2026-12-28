@@ -1,0 +1,5 @@
+{
+  // Wrappers generic over the path (../wrappers), which TypeScript compiles from 5.4, as it does openapi-fetch's.
+  "extends": "./tsconfig.bundler.json",
+  "include": ["../wrappers"]
+}
