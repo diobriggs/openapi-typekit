@@ -1,0 +1,18 @@
+{
+  // The package and its tests, checked against the foundation's and the fetch client's sources, so a change to any of
+  // them is checked here without building first. The build configs resolve them through their package exports instead.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.src.tsbuildinfo",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "paths": {
+      "openapi-typekit-react-query": ["./src/index.ts"],
+      "openapi-typekit-query": ["../openapi-typekit-query/src/index.ts"],
+      "openapi-typekit-fetch": ["../openapi-typekit-fetch/src/index.ts"],
+      "openapi-typekit-fetch/helpers": ["../openapi-typekit-fetch/src/helpers/index.ts"]
+    }
+  },
+  "include": ["src", "scripts", "test", "vitest.config.ts"],
+  "exclude": ["test/types"]
+}
