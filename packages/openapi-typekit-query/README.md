@@ -185,7 +185,7 @@ export function petQuery(init: QueryOptionsInit<paths, "get", "/pets/{petId}">) 
 }
 ```
 
-`QueryKey`, `InfiniteQueryKey` and `MutationKey` are the keys' exact types.
+`QueryData` and `QueryError` name what a query or mutation of an operation resolves to and throws, and `QueryKey`, `InfiniteQueryKey` and `MutationKey` are the keys' exact types.
 
 ## Switching from openapi-react-query
 
