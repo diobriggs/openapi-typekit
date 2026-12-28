@@ -173,21 +173,17 @@ jobs:
       - run: npm run validate
       - if: needs.pack.outputs.name == 'openapi-typekit'
         run: npm run parity -w openapi-typekit
-      # "Are the types wrong?" packs the package itself, from a build of the same commit.
-      - name: Build the packages it builds on
-        if: needs.pack.outputs.name == 'openapi-typekit-query' || needs.pack.outputs.name == 'openapi-typekit-react-query'
-        run: npm run build -w openapi-typekit-fetch && npm run build -w openapi-typekit-query
-      - run: npm run build -w "$PACKAGE"
-        env:
-          PACKAGE: ${{ needs.pack.outputs.name }}
-      - name: Check the packed types with "Are the types wrong?" (packages that run it)
-        run: npm run attw -w "$PACKAGE" --if-present
-        env:
-          PACKAGE: ${{ needs.pack.outputs.name }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarball
           path: ${{ runner.temp }}/release
+      # Every package but the generator, a command-line tool, runs "Are the types wrong?", from its own dev dependencies.
+      - name: Check the tarball's types with "Are the types wrong?"
+        if: needs.pack.outputs.name != 'openapi-typekit'
+        run: npm exec --no -w "$PACKAGE" -- attw "$RUNNER_TEMP/release/$TARBALL"
+        env:
+          PACKAGE: ${{ needs.pack.outputs.name }}
+          TARBALL: ${{ needs.pack.outputs.tarball }}
       - name: Smoke test the tarball
         run: npm run smoke -w "$PACKAGE" -- "$RUNNER_TEMP/release/$TARBALL"
         env:
