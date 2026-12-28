@@ -2,7 +2,7 @@
 
 Typed [React Query](https://tanstack.com/query/latest/docs/framework/react/overview) hooks for [openapi-typekit-fetch](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-fetch): a drop-in, maintained successor to [openapi-react-query](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-react-query) 0.5.4.
 
-openapi-react-query, part of openapi-typescript, has been in maintenance mode since December 2025, and the rest of openapi-typescript since November 2026. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
+openapi-react-query is part of openapi-typescript, which went into maintenance mode in September 2026. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
 
 ## Install
 
@@ -54,7 +54,7 @@ function Pet({ petId }: { petId: number }) {
 }
 ```
 
-- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. Pass `skipToken` as `init` to skip a query, such as `petId ? { params: { path: { petId } } } : skipToken`; a skipped query has a key of its own, so it never shares a live query's cache entry. A `signal` in `init` aborts the request, as unmounting the last component that uses the query does.
+- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. Pass `skipToken`, imported from `@tanstack/react-query`, as `init` to skip a query, such as `petId ? { params: { path: { petId } } } : skipToken`; a skipped query has a key of its own, so it never shares a live query's cache entry. A `signal` in `init` aborts the request, as unmounting the last component that uses the query does, and every later request of that query, so it suits a signal that ends a session rather than a timeout per request.
 - **`useInfiniteQuery(method, path, init, options, queryClient?)`** and **`useSuspenseInfiniteQuery(…)`**:
 
   ```tsx
@@ -69,7 +69,7 @@ function Pet({ petId }: { petId: number }) {
   );
   ```
 
-  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. For a page param anywhere else, pass a function of it as `init`: `(page) => ({ body: { page } })`.
+  Each page param goes in the query param `pageParamName` names: `cursor` by default, and one of the operation's query params. `init` leaves that param out, so there's nothing to fill in for it; give `pageParamName` when the operation has no `cursor` param, and a page param whose type fits the param. `initialPageParam` is used as given, so the first request has no cursor unless you give one. For a page param anywhere else, pass a function of it as `init`: `(page) => ({ body: { page } })`.
 
 - **`useMutation(method, path, options?, queryClient?)`**:
 
