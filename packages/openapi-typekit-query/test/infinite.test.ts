@@ -1,8 +1,8 @@
-import { hashKey, type InfiniteData, InfiniteQueryObserver, QueryClient } from "@tanstack/query-core";
+import { hashKey, InfiniteQueryObserver, QueryClient } from "@tanstack/query-core";
 import { HttpResponse, http } from "msw/http";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
-import { createClient, type InfiniteQueryKey } from "openapi-typekit-query";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { createClient } from "openapi-typekit-query";
+import { describe, expect, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
 import { baseUrl, respond, server } from "./server.ts";
@@ -135,94 +135,5 @@ describe("infiniteQueryOptions", () => {
       { params: { query: { limit: 1 } } },
       { infinite: true },
     ]);
-  });
-});
-
-describe("types", () => {
-  const queryClient = newQueryClient();
-
-  test("data is the operation's pages, and the cache is typed", () => {
-    const options = api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
-    );
-    expectTypeOf(queryClient.infiniteQuery(options)).resolves.toEqualTypeOf<InfiniteData<Page, number>>();
-    expectTypeOf(queryClient.getQueryData(options.queryKey)).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
-  });
-
-  test("page params are typed from initialPageParam", () => {
-    api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      {
-        initialPageParam: "start",
-        getNextPageParam: (lastPage, _pages, lastPageParam) => {
-          expectTypeOf(lastPage).toEqualTypeOf<Page>();
-          expectTypeOf(lastPageParam).toEqualTypeOf<string>();
-          return undefined;
-        },
-      },
-    );
-    api32.infiniteQueryOptions(
-      "query",
-      "/items",
-      (page) => {
-        expectTypeOf(page).toEqualTypeOf<number>();
-        return { body: { q: String(page) } };
-      },
-      { initialPageParam: 1, getNextPageParam: () => undefined },
-    );
-  });
-
-  test("select over the pages is inferred (#2258)", () => {
-    const options = api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      {
-        initialPageParam: 0,
-        getNextPageParam: () => undefined,
-        select: (data) => data.pages.flatMap((page) => page.items ?? []),
-      },
-    );
-    expectTypeOf(new InfiniteQueryObserver(queryClient, options).getCurrentResult().data).toEqualTypeOf<
-      number[] | undefined
-    >();
-  });
-
-  test("defined initial data stays defined", () => {
-    const options = api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      { initialPageParam: 0, getNextPageParam: () => undefined, initialData: { pages: [], pageParams: [] } },
-    );
-    expectTypeOf(options.initialData).toEqualTypeOf<InfiniteData<Page, number> | (() => InfiniteData<Page, number>)>();
-  });
-
-  test("TanStack's required page options are required (#2458)", () => {
-    const init = { params: { query: { limit: 2 } } };
-    // @ts-expect-error -- getNextPageParam is required
-    api.infiniteQueryOptions("get", "/paginated-data", init, { initialPageParam: 0 });
-    // @ts-expect-error -- initialPageParam is required
-    api.infiniteQueryOptions("get", "/paginated-data", init, { getNextPageParam: () => 1 });
-    // @ts-expect-error -- the operation requires a limit
-    api.infiniteQueryOptions("get", "/paginated-data", {}, { initialPageParam: 0, getNextPageParam: () => 1 });
-  });
-
-  test("infinite keys are exact tuples ending with the marker", () => {
-    // The compiler's assignability both ways: expect-type's deep comparison misreads readonly tuple members.
-    type Equivalent<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-    expectTypeOf<
-      Equivalent<
-        InfiniteQueryKey<paths, "get", "/string-array">,
-        readonly ["get", "/string-array", { readonly infinite: true }]
-      >
-    >().toEqualTypeOf<true>();
-    expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data">["length"]>().toEqualTypeOf<4>();
-    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<3 | 4>();
   });
 });

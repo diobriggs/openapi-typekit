@@ -1,14 +1,7 @@
-import { CancelledError, QueryClient, QueryObserver, skipToken } from "@tanstack/query-core";
+import { CancelledError, QueryClient, skipToken } from "@tanstack/query-core";
 import { HttpResponse, http } from "msw/http";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
-import {
-  createClient,
-  isResponseError,
-  type MutationOptionsResult,
-  type MutationVariables,
-  type QueryOptionsInit,
-  type QueryOptionsResult,
-} from "openapi-typekit-query";
+import { createClient, isResponseError } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
@@ -146,100 +139,5 @@ describe("request", () => {
     const { data } = await api32.request("LINK", "/items");
     expect(data).toBeNull();
     expect(methods).toEqual(["LINK"]);
-  });
-});
-
-describe("types", () => {
-  const queryClient = newQueryClient();
-
-  test("data and the cache are typed from the operation (#2492)", () => {
-    const options = api.queryOptions("get", "/string-array");
-    expectTypeOf(queryClient.query(options)).resolves.toEqualTypeOf<string[]>();
-    expectTypeOf(queryClient.getQueryData(options.queryKey)).toEqualTypeOf<string[] | undefined>();
-    expectTypeOf(queryClient.getQueryData(api.queryKey("get", "/string-array"))).toEqualTypeOf<string[] | undefined>();
-  });
-
-  test("errors narrow by documented status (#2392)", () => {
-    const options = api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } } });
-    const { error } = new QueryObserver(queryClient, options).getCurrentResult();
-    if (isResponseError(error) && error.status === 404) {
-      expectTypeOf(error.body).toEqualTypeOf<{ code: number; message: string }>();
-    }
-  });
-
-  test("select is inferred (#2852, #2258)", () => {
-    const options = api.queryOptions("get", "/string-array", undefined, {
-      select: (data) => {
-        expectTypeOf(data).toEqualTypeOf<string[]>();
-        return data.length;
-      },
-    });
-    expectTypeOf(new QueryObserver(queryClient, options).getCurrentResult().data).toEqualTypeOf<number | undefined>();
-  });
-
-  test("parseAs types the data", () => {
-    const options = api.queryOptions("get", "/string-array", { parseAs: "text" });
-    expectTypeOf(queryClient.query(options)).resolves.toEqualTypeOf<string>();
-  });
-
-  test("defined initial data stays defined, for adapters that return defined data then", () => {
-    const options = api.queryOptions("get", "/string-array", undefined, { initialData: ["a"] });
-    expectTypeOf(options.initialData).toEqualTypeOf<string[] | (() => string[])>();
-  });
-
-  test("the query function is callable unless the query can be skipped", () => {
-    expectTypeOf(api.queryOptions("get", "/string-array").queryFn).toBeFunction();
-    expectTypeOf(api.queryOptions("get", "/string-array", {}).queryFn).toBeFunction();
-    expectTypeOf(
-      api.queryOptions("get", "/string-array", { parseAs: "text" }, { staleTime: 1 }).queryFn,
-    ).toBeFunction();
-    const init = { params: { path: { post_id: "1" } } };
-    expectTypeOf(api.queryOptions("get", "/blogposts/{post_id}", init).queryFn).toBeFunction();
-    expectTypeOf<typeof skipToken>().toExtend<
-      ReturnType<typeof api.queryOptions<"get", "/blogposts/{post_id}">>["queryFn"]
-    >();
-    const maybe = Math.random() > 0.5 ? { params: { path: { post_id: "1" } } } : skipToken;
-    expectTypeOf(api.queryOptions("get", "/blogposts/{post_id}", maybe).queryFn).toExtend<
-      typeof skipToken | ((...args: never[]) => unknown)
-    >();
-  });
-
-  test("rejects what the operation doesn't declare", () => {
-    // @ts-expect-error -- TanStack options aren't call options (#2642)
-    api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } }, enabled: false });
-    // @ts-expect-error -- an undeclared query param (#2864)
-    api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" }, query: { draft: true } } });
-    // @ts-expect-error -- a required param is missing
-    api.queryOptions("get", "/blogposts/{post_id}", { params: { path: {} } });
-    // @ts-expect-error -- the operation requires params
-    api.queryOptions("get", "/blogposts/{post_id}");
-    // @ts-expect-error -- the path has no PUT
-    api.queryOptions("put", "/string-array");
-    // @ts-expect-error -- no such path
-    api.queryOptions("get", "/nowhere");
-  });
-
-  test("wrappers can name the method's parameters and result (#2178)", () => {
-    expectTypeOf<Parameters<typeof api.queryOptions>[1]>().not.toBeNever();
-    expectTypeOf<Parameters<typeof api.queryKey>[1]>().not.toBeNever();
-  });
-
-  test("wrappers can name an operation's init, variables and results with generated paths (#2178, #2267)", () => {
-    function postQuery(init: QueryOptionsInit<paths, "get", "/blogposts/{post_id}">) {
-      return api.queryOptions("get", "/blogposts/{post_id}", init);
-    }
-    // Assignable both ways. expect-type's deep comparison misreads readonly tuple members, so this uses the compiler's.
-    type Equivalent<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-    type PostQuery = QueryOptionsResult<paths, "get", "/blogposts/{post_id}">;
-    expect(postQuery({ params: { path: { post_id: "1" } } }).queryKey).toEqual([
-      "get",
-      "/blogposts/{post_id}",
-      { params: { path: { post_id: "1" } } },
-    ]);
-    expectTypeOf<Equivalent<ReturnType<typeof postQuery>, PostQuery>>().toEqualTypeOf<true>();
-    expectTypeOf(api.mutationOptions("put", "/blogposts")).toEqualTypeOf<
-      MutationOptionsResult<paths, "put", "/blogposts">
-    >();
-    expectTypeOf<MutationVariables<paths, "put", "/blogposts">>().toHaveProperty("body");
   });
 });

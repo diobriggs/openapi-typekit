@@ -9,6 +9,10 @@ export function component(): void {
   const error = query.error;
   if (isResponseError(error) && error.status === 404) expectTypeOf(error.body.message).toEqualTypeOf<string>();
 
+  // Defined initial data keeps the data defined.
+  const seeded = createQuery(() => api.queryOptions("get", "/string-array", undefined, { initialData: ["a"] }));
+  expectTypeOf(seeded.data).toEqualTypeOf<string[]>();
+
   const pages = createInfiniteQuery(() =>
     api.infiniteQueryOptions("get", "/paginated-data", pageInit, {
       initialPageParam: 0,

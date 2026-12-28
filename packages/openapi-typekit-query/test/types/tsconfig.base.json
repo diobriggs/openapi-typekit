@@ -1,0 +1,16 @@
+{
+  // What the type matrix checks: the public types (test/types.test.ts), compiled against the built packages as a
+  // consumer installs them, with strict, noUncheckedIndexedAccess and exactOptionalPropertyTypes. skipLibCheck stays
+  // off, so the shipped declarations are checked too, as in a project without it.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": false,
+    "noEmit": true,
+    "types": []
+  },
+  "include": ["../types.test.ts"]
+}

@@ -76,26 +76,3 @@ describe("mutationKey", () => {
     );
   });
 });
-
-describe("types", () => {
-  test("variables leave out definition-time params, which can't be overridden (#2354)", () => {
-    const options = api.mutationOptions("patch", "/blogposts/{post_id}", { params: { path: { post_id: "1" } } });
-    const observer = new MutationObserver(queryClient, options);
-    void observer.mutate({ body: {} }).catch(() => undefined);
-    // @ts-expect-error -- the path param was given when the mutation was defined
-    void observer.mutate({ body: {}, params: { path: { post_id: "2" } } }).catch(() => undefined);
-  });
-
-  test("variables are the operation's call options", () => {
-    const observer = new MutationObserver(queryClient, api.mutationOptions("put", "/blogposts"));
-    // @ts-expect-error -- the body is required
-    void observer.mutate({}).catch(() => undefined);
-    // @ts-expect-error -- the title is required
-    void observer.mutate({ body: { body: "There", publish_date: 1 } }).catch(() => undefined);
-  });
-
-  test("definition-time params are checked against the operation", () => {
-    // @ts-expect-error -- no such path param
-    api.mutationOptions("patch", "/blogposts/{post_id}", { params: { path: { id: "1" } } });
-  });
-});
