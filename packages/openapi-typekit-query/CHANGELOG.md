@@ -9,6 +9,6 @@ The first release: typed TanStack Query options for openapi-typekit-fetch, for e
 - Every 4XX and 5XX response throws a `ResponseError`, whose `status` narrows its `body`. Its message never holds the body, and its body, headers and response aren't enumerable, so logs leave them out. An OK response without a body is `null`.
 - A query's request takes TanStack's signal and the call's own `signal`, and either aborts it.
 - `@tanstack/query-core` is an optional peer, used only for its types, so the package never adds a second copy next to an adapter.
-- Infinite queries use `initialPageParam` as given. An object `init` leaves out the page param, whose `pageParamName` must be a declared query param, and an `init` function places page params anywhere else. Mutations take params when they're defined, which are part of their key.
+- Infinite queries use `initialPageParam` as given, and take an `init` function for page params outside the query string. Mutations take params when they're defined, which are part of their key.
 - OpenAPI 3.2: QUERY operations as queries, and custom methods through `request`.
 - Works with TanStack Query 5.80 and later, and TypeScript 5.4 and later.

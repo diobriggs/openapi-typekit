@@ -266,9 +266,6 @@ export type SkippedQueryKey<
   Prefix extends string | undefined = undefined,
 > = readonly [...PrefixPart<Prefix>, Method, Path, SkippedMarker];
 
-/** An operation's query params, which an infinite query's page param can go in. */
-type QueryParams<Operation> = NonNullable<ParametersOf<Operation>["query" & keyof ParametersOf<Operation>]>;
-
 /**
  * The query params an infinite query's page param can go in when its `init` is an object: the operation's query params,
  * by name.
@@ -279,43 +276,10 @@ export type PageParamName<
   Path extends PathsWithMethod<Paths, Method>,
 > =
   HasLocation<ParametersOf<OperationOf<Paths, Path, Method>>, "query"> extends true
-    ? keyof QueryParams<OperationOf<Paths, Path, Method>> & string
-    : never;
-
-/** The query param an infinite query's page param goes in when `pageParamName` isn't given: `cursor`, if it's declared. */
-export type DefaultPageParamName<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends PathsWithMethod<Paths, Method>,
-> = "cursor" extends PageParamName<Paths, Method, Path> ? "cursor" : never;
-
-/** The type of the query param an infinite query's page param goes in. */
-export type PageParamValue<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends PathsWithMethod<Paths, Method>,
-  Name extends string,
-> = QueryParams<OperationOf<Paths, Path, Method>>[Name & keyof QueryParams<OperationOf<Paths, Path, Method>>];
-
-/** A location's params, optional when none of them is required, as the fetch client reads an operation's. */
-type QueryPart<Query> = [RequiredKeysOf<Query>] extends [never] ? { query?: Query } : { query: Query };
-
-/**
- * An operation without the query param an infinite query's page param goes in, which the query puts in each page's call
- * itself. The fetch client's own rules then decide what the rest of the call requires.
- */
-export type WithoutPageParam<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends PathsWithMethod<Paths, Method>,
-  Name extends string,
-> =
-  OperationOf<Paths, Path, Method> extends infer Operation
-    ? Operation extends { parameters: infer Parameters }
-      ? Omit<Operation, "parameters"> & {
-          parameters: Omit<Parameters, "query"> & QueryPart<Omit<QueryParams<Operation>, Name>>;
-        }
-      : Operation
+    ? keyof NonNullable<
+        ParametersOf<OperationOf<Paths, Path, Method>>["query" & keyof ParametersOf<OperationOf<Paths, Path, Method>>]
+      > &
+        string
     : never;
 
 /** The params part of a mutation's key: none for an operation without params, and an optional one otherwise. */

@@ -13,6 +13,7 @@ const generator = path.join(packageRoot, "..", "openapi-typekit", "src", "cli.ts
 const runs: readonly (readonly string[])[] = [
   ["test/schemas/api.yaml", "-o", "test/schemas/api.d.ts"],
   ["test/schemas/openapi32.yaml", "-o", "test/schemas/openapi32.d.ts"],
+  ["test/schemas/distinct.yaml", "-o", "test/schemas/distinct.d.ts"],
 ];
 
 for (const args of runs) {
