@@ -469,11 +469,16 @@ export type MutationDefinition<
   Given = undefined,
 > = { params?: Given } & ParseAsOption<OperationOf<Paths, Path, Method>, Parse>;
 
-/** What `mutationOptions` returns: the caller's options, with the key and mutation function it makes. */
+/**
+ * What `mutationOptions` returns: the caller's options, with the key and mutation function it makes. The key is
+ * `NoInfer`, so passing the options inline to a generic call, such as `useMutation(api.mutationOptions(...))`, never
+ * infers the method and path from that call's key type: inferring them from it, before the arguments give them, can
+ * expand the options over every operation of the document and fail with "union type that is too complex to represent".
+ */
 export type MutationOptionsObject<Data, Error, TVariables, TOnMutateResult, Key> = Omit<
   MutationObserverOptions<Data, Error, TVariables, TOnMutateResult>,
   "mutationKey" | "mutationFn"
-> & { mutationKey: Key; mutationFn: MutationFunction<Data, TVariables> };
+> & { mutationKey: NoInfer<Key>; mutationFn: MutationFunction<Data, TVariables> };
 
 /** `mutationOptions`: a TanStack mutation's options for an operation, its key and its mutation function. */
 export type MutationOptionsMethod<
