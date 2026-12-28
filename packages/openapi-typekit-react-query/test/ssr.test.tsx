@@ -75,7 +75,9 @@ test("a query fetched on the server hydrates on the client without fetching agai
     { container, hydrate: true },
   );
 
-  expect(await screen.findByText("Rendered on the server")).toBeDefined();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The hydrated data shows at once, and nothing is fetched: a refetch on mount starts while the component renders, so
+  // it would still be fetching here, or its request would have reached the server.
+  expect(screen.getByText("Rendered on the server")).toBeDefined();
+  expect(browserClient.isFetching()).toBe(0);
   expect(requests).toBe(1);
 });
