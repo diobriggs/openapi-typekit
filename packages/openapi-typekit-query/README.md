@@ -110,7 +110,7 @@ A query body that TanStack can't hash, such as a `FormData` or a `Blob`, throws:
 
 Two clients for different servers can share one `QueryClient` without sharing entries: give each a `keyPrefix`, which starts every key it makes. `createClient(fetchClient, { keyPrefix: "billing" })`.
 
-When the options are a variable, write them `as const satisfies KeyOptions` rather than annotating them `: KeyOptions`, so the prefix stays known. An annotated `keyPrefix` is a `string` that may or may not be there, so keys are typed both ways, and Vue's `useInfiniteQuery` takes only a key of one shape.
+When the options are a variable, write them `as const satisfies KeyOptions` rather than annotating them `: KeyOptions`, so the prefix stays known. Options annotated `: KeyOptions` type the prefix as a `string` that may or may not be there, even without a `keyPrefix`, so keys are typed both ways, and Vue's `useInfiniteQuery` takes only a key of one shape.
 
 ### Credentials in keys
 
