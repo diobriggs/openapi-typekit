@@ -1,0 +1,59 @@
+{
+  "name": "openapi-typekit-query",
+  "version": "1.0.0",
+  "description": "Typed TanStack Query options for openapi-typekit-fetch, for React, Vue, Svelte, Solid and Angular. A maintained successor to openapi-react-query.",
+  "keywords": [
+    "openapi",
+    "openapi3",
+    "openapi31",
+    "openapi32",
+    "tanstack-query",
+    "react-query",
+    "typescript",
+    "openapi-react-query"
+  ],
+  "homepage": "https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query#readme",
+  "bugs": "https://github.com/diobriggs/openapi-typekit/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diobriggs/openapi-typekit.git",
+    "directory": "packages/openapi-typekit-query"
+  },
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/cjs/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "files": [
+    "dist",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "build": "node scripts/build.ts",
+    "generate:test-schemas": "node scripts/generate-test-schemas.ts"
+  },
+  "peerDependencies": {
+    "@tanstack/query-core": "^5.108.9",
+    "openapi-typekit-fetch": "^1.1.0"
+  },
+  "devDependencies": {
+    "@tanstack/query-core": "5.108.9",
+    "msw": "3.0.12"
+  }
+}
