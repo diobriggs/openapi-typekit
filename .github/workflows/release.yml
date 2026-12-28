@@ -7,7 +7,7 @@ name: Release
 on:
   push:
     # One pattern per package: a glob's `*` matches only after the literal name, so each package needs its own.
-    tags: ["openapi-typekit@*", "openapi-typekit-fetch@*"]
+    tags: ["openapi-typekit@*", "openapi-typekit-fetch@*", "openapi-typekit-query@*", "openapi-typekit-react-query@*"]
 
 permissions:
   contents: read
@@ -35,11 +35,63 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e -w openapi-typekit-fetch
 
+  # openapi-typekit-query's checks that validate doesn't run: the same TypeScript and TanStack Query versions as ci.yml's
+  # "Query types" jobs.
+  query-checks:
+    name: Check openapi-typekit-query on every supported TypeScript and TanStack Query
+    if: startsWith(github.ref_name, 'openapi-typekit-query@')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # A release build never uses a cache.
+      - run: npm ci
+      - run: npm run build -w openapi-typekit-fetch
+      - run: npm run build -w openapi-typekit-query
+      - run: npm run size -w openapi-typekit-query
+      - name: Type-check against the build on each supported TypeScript and TanStack Query
+        run: |
+          for version in 5.4.5 5.9.3 6.0.3 7.1.2; do
+            npm run types -w openapi-typekit-query -- --ts "$version"
+            npm run types -w openapi-typekit-query -- --ts "$version" --tanstack 5.80.0
+          done
+
+  # openapi-typekit-react-query's checks that validate doesn't run: ci.yml's "Query types" and "React query hooks" jobs.
+  react-query-checks:
+    name: Check openapi-typekit-react-query on every supported TypeScript, TanStack Query and React
+    if: startsWith(github.ref_name, 'openapi-typekit-react-query@')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # A release build never uses a cache.
+      - run: npm ci
+      - run: npm run build -w openapi-typekit-fetch
+      - run: npm run build -w openapi-typekit-query
+      - run: npm run build -w openapi-typekit-react-query
+      - run: npm run size -w openapi-typekit-react-query
+      - name: Type-check against the build on each supported TypeScript and TanStack Query
+        run: |
+          for version in 5.4.5 5.9.3 6.0.3 7.1.2; do
+            npm run types -w openapi-typekit-react-query -- --ts "$version"
+            npm run types -w openapi-typekit-react-query -- --ts "$version" --tanstack 5.80.0
+          done
+      - name: Test on each supported React
+        run: for version in 18.3 19; do npm run react -w openapi-typekit-react-query -- --react "$version"; done
+
   stage:
     name: Stage the release on npm
-    needs: client-checks
-    # Runs when client-checks passed, or was skipped because the tag names another package.
-    if: ${{ !cancelled() && needs.client-checks.result != 'failure' }}
+    needs: [client-checks, query-checks, react-query-checks]
+    # Runs when the tagged package's checks passed; the other packages' checks are skipped.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,6 +128,10 @@ jobs:
       - run: npm run validate
       - if: steps.package.outputs.name == 'openapi-typekit'
         run: npm run parity -w openapi-typekit
+      # The query packages build on the fetch client's, and the React package on openapi-typekit-query's, build.
+      - name: Build the packages it builds on
+        if: steps.package.outputs.name == 'openapi-typekit-query' || steps.package.outputs.name == 'openapi-typekit-react-query'
+        run: npm run build -w openapi-typekit-fetch && npm run build -w openapi-typekit-query
       # The build is explicit: the project's .npmrc sets ignore-scripts, which also skips prepack.
       - run: npm run build -w "$PACKAGE"
         env:
