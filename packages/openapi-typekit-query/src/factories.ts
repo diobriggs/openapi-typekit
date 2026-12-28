@@ -26,7 +26,6 @@ import type {
   MutationKey,
   OperationError,
   OperationOf,
-  PageParamName,
   QueryKey,
   SkippedQueryKey,
   SuccessData,
@@ -242,16 +241,6 @@ export type InfiniteQueryFactoryOptions<Data, Error, TData, Key extends readonly
   "queryKey" | "queryFn"
 >;
 
-/** Where an infinite query's page param goes when its `init` is an object. */
-export interface PageParamOption<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends OperationPaths<Paths, Method>,
-> {
-  /** One of the operation's query params. Default: `cursor`. */
-  pageParamName?: PageParamName<Paths, Method, Path>;
-}
-
 /** What `infiniteQueryOptions` returns: the caller's options, with the key and query function it makes. */
 export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
   InfiniteQueryObserverOptions<Data, Error, TData, Key, TPageParam>,
@@ -259,8 +248,9 @@ export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly 
 > & { queryFn: QueryFunction<Data, Key, TPageParam> };
 
 /**
- * An infinite query's `init`: the call's options, whose `params.query[pageParamName]` gets each page param, or a
- * function of the page param that returns them, for a page param anywhere else, such as the body (#2352).
+ * An infinite query's `init`: a function of the page param that returns the call's options for that page, as TanStack's
+ * query function receives the page param. It places the page param wherever the call takes it, a query param or the
+ * body (#2352), so the document's types check the page param's name, place and type.
  */
 export type InfiniteQueryOptionsInit<
   Paths extends DocumentPaths,
@@ -268,9 +258,7 @@ export type InfiniteQueryOptionsInit<
   Path extends OperationPaths<Paths, Method>,
   TPageParam,
   Parse extends ParseAs = "json",
-> =
-  | InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>
-  | ((pageParam: TPageParam) => InitOf<Paths, Method, Path, Parse>);
+> = (pageParam: TPageParam) => InitOf<Paths, Method, Path, Parse>;
 
 /** The TanStack options of an infinite query of an operation. */
 type InfiniteOptionsOf<
@@ -288,8 +276,7 @@ type InfiniteOptionsOf<
   TData,
   TaggedInfiniteQueryKey<Paths, Method, Path, TPageParam, Parse, Media, Prefix>,
   TPageParam
-> &
-  PageParamOption<Paths, Method, Path>;
+>;
 
 /** What `infiniteQueryOptions` returns for an infinite query of an operation. */
 type InfiniteResultOf<

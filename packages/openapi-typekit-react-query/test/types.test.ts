@@ -139,12 +139,10 @@ describe("the factories", () => {
       const suspense = useSuspenseQuery(api.queryOptions("get", "/string-array"));
       expectTypeOf(suspense.data).toEqualTypeOf<string[]>();
       const pages = useInfiniteQuery(
-        api.infiniteQueryOptions(
-          "get",
-          "/paginated-data",
-          { params: { query: { limit: 10 } } },
-          { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
-        ),
+        api.infiniteQueryOptions("get", "/paginated-data", (cursor) => ({ params: { query: { limit: 10, cursor } } }), {
+          initialPageParam: 0,
+          getNextPageParam: (lastPage) => lastPage.nextPage,
+        }),
       );
       expectTypeOf(pages.data).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
       const update = useMutation(
