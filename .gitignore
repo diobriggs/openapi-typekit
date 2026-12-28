@@ -5,5 +5,5 @@ dist/
 test-results/
 playwright-report/
 
-# The type matrix's generated large document, removed after each run.
-packages/openapi-typekit-query/test/types/.large-*/
+# The type matrices' generated large documents, removed after each run.
+packages/*/test/types/.large-*/

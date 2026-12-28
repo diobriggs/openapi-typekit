@@ -21,3 +21,10 @@ test("exports the call-option types the query packages build on", () => {
   expectTypeOf<ParseAsOption<SearchItems, "json">>().toEqualTypeOf<{ parseAs?: "json" }>();
   expectTypeOf<CallInit<SearchItems, "json">>().toHaveProperty("parseAs");
 });
+
+// An operation typed `any`, as a client of `any` paths has, keeps its options open: any options, or none.
+test("takes no options for an operation typed any", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- an operation typed `any` is what's tested
+  type AnyOperation = any;
+  expectTypeOf<InitParam<CallInit<AnyOperation, "json">>>().toEqualTypeOf<[init?: CallInit<AnyOperation, "json">]>();
+});
