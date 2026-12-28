@@ -443,10 +443,10 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
  * A call's options argument: optional when the operation needs no parameters or body. Only `parseAs` is inferred, so the
  * rest of the options are checked as written, unknown keys included, at every level.
  */
-type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
+export type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
+export type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
 
 /** The media types of an operation's success responses. */
 type SuccessMediaType<Operation> =
@@ -460,7 +460,7 @@ type SuccessMediaType<Operation> =
  * A call's `parseAs`: optional, defaulting to JSON, unless the operation's success responses all have media types
  * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way.
  */
-type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
+export type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
   ? { parseAs?: Parse }
   : [Extract<SuccessMediaType<Operation>, JSONMediaType | `${string}/*`>] extends [never]
     ? { parseAs: Exclude<Parse, "json"> }
@@ -477,15 +477,15 @@ type CustomMethodOf<PathItem> = PathItem extends { additionalOperations: infer O
   : never;
 
 /** Every custom method the paths define. */
-type CustomMethod<Paths extends object> = { [Path in keyof Paths]: CustomMethodOf<Paths[Path]> }[keyof Paths];
+export type CustomMethod<Paths extends object> = { [Path in keyof Paths]: CustomMethodOf<Paths[Path]> }[keyof Paths];
 
 /** The paths that define a method, standard or custom. */
-type PathsWithRequestMethod<Paths extends object, Method> = Method extends HttpMethod
+export type PathsWithRequestMethod<Paths extends object, Method> = Method extends HttpMethod
   ? PathsWithMethod<Paths, Method>
   : { [Path in keyof Paths]: Method extends CustomMethodOf<Paths[Path]> ? Path : never }[keyof Paths];
 
 /** A path item's operation for a method: a standard one, or a custom one from `additionalOperations`. */
-type OperationFor<PathItem, Method> = Method extends keyof PathItem
+export type OperationFor<PathItem, Method> = Method extends keyof PathItem
   ? PathItem[Method]
   : PathItem extends { additionalOperations: infer Operations }
     ? Operations[Method & keyof Operations]
