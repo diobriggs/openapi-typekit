@@ -23,6 +23,7 @@ import {
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
+import type { paths as distinctPaths } from "./schemas/distinct.ts";
 
 /*
  * The public types, checked with only the query-core APIs every supported TanStack Query 5 release has, so the type
@@ -31,6 +32,7 @@ import type { paths as paths32 } from "./schemas/openapi32.ts";
 
 const api = createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }));
 const api32 = createClient(createFetchClient<paths32>({ baseUrl: "https://api.example.com" }));
+const distinct = createClient(createFetchClient<distinctPaths>({ baseUrl: "https://api.example.com" }));
 const queryClient = new QueryClient();
 
 /** Assignable both ways, as the compiler decides it; expect-type's deep comparison misreads readonly tuple members. */
@@ -262,10 +264,10 @@ describe("infiniteQueryOptions", () => {
       "/paginated-data",
       { params: { query: { limit: 2 } } },
       {
-        initialPageParam: 0,
+        initialPageParam: "start",
         getNextPageParam: (lastPage, _pages, lastPageParam) => {
           expectTypeOf(lastPage).toEqualTypeOf<Page>();
-          expectTypeOf(lastPageParam).toEqualTypeOf<number>();
+          expectTypeOf(lastPageParam).toEqualTypeOf<string>();
           return undefined;
         },
       },
@@ -323,48 +325,6 @@ describe("infiniteQueryOptions", () => {
     });
   });
 
-  test("the page param is left out of init, so there's no placeholder to write", () => {
-    const getNextPageParam = () => undefined;
-    api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      // @ts-expect-error -- cursor is the page param, which the query supplies
-      { params: { query: { limit: 2, cursor: 0 } } },
-      { initialPageParam: 0, getNextPageParam },
-    );
-    api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2, cursor: 5 } } },
-      { pageParamName: "page", initialPageParam: 1, getNextPageParam },
-    );
-    // limit was the only required param, so with limit as the page param, init is optional.
-    api.infiniteQueryOptions("get", "/paginated-data", undefined, {
-      pageParamName: "limit",
-      initialPageParam: 10,
-      getNextPageParam,
-    });
-  });
-
-  test("pageParamName is required when the operation has no cursor param, and the page param must fit its param", () => {
-    const getNextPageParam = () => undefined;
-    // @ts-expect-error -- /blogposts has no cursor param, so the page param's name is required
-    api.infiniteQueryOptions("get", "/blogposts", undefined, { initialPageParam: 0, getNextPageParam });
-    api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      // @ts-expect-error -- cursor is a number
-      { initialPageParam: "start", getNextPageParam },
-    );
-    const byCursor = (cursor: number) => ({ params: { query: { limit: 2, cursor } } });
-    const named = { initialPageParam: 0, getNextPageParam, pageParamName: "cursor" } as const;
-    // @ts-expect-error -- an init function places the page param itself, so it takes no pageParamName
-    api.infiniteQueryOptions("get", "/paginated-data", byCursor, named);
-    // @ts-expect-error -- /string-array has no query params, so its page param can't go in one
-    api.infiniteQueryOptions("get", "/string-array", {}, { initialPageParam: 5, getNextPageParam });
-  });
-
   test("TanStack's required page options are required (#2458)", () => {
     const init = { params: { query: { limit: 2 } } };
     // @ts-expect-error -- getNextPageParam is required
@@ -384,5 +344,38 @@ describe("infiniteQueryOptions", () => {
     >().toEqualTypeOf<true>();
     expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data">["length"]>().toEqualTypeOf<4>();
     expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<3 | 4>();
+  });
+});
+
+describe("a document whose operations each have their own types", () => {
+  test("an infinite query's object init, passed inline to a generic call, stays within what the compiler represents", () => {
+    const observer = new InfiniteQueryObserver(
+      queryClient,
+      distinct.infiniteQueryOptions(
+        "get",
+        "/r0/items",
+        { params: { query: { limit: 20 } } },
+        { initialPageParam: undefined as string | undefined, getNextPageParam: (page) => page.next },
+      ),
+    );
+    expectTypeOf(observer.getCurrentResult().data?.pages[0]?.items0).toEqualTypeOf<string[] | undefined>();
+  });
+
+  test("a wrapper generic over the path takes an object init", () => {
+    function feed<FeedPath extends "/r0/items" | "/r1/items">(
+      path: FeedPath,
+      init: QueryOptionsInit<distinctPaths, "get", FeedPath>,
+    ) {
+      return distinct.infiniteQueryOptions("get", path, init, {
+        initialPageParam: undefined as string | undefined,
+        getNextPageParam: () => undefined,
+      });
+    }
+    expect(feed("/r1/items", { params: { query: { limit: 5 } } }).queryKey).toEqual([
+      "get",
+      "/r1/items",
+      { params: { query: { limit: 5 } } },
+      { infinite: true },
+    ]);
   });
 });

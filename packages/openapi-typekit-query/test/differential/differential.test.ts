@@ -31,6 +31,8 @@ const post = { title: "Hello", body: "World" };
 
 const CASES: readonly Case[] = [
   { name: "no params", method: "get", path: "/string-array", status: 200, body: ["a", "b"] },
+  { name: "parseAs text", method: "get", path: "/string-array", init: { parseAs: "text" }, status: 200, body: ["a"] },
+  { name: "parseAs json", method: "get", path: "/string-array", init: { parseAs: "json" }, status: 200, body: ["a"] },
   {
     name: "path and query params",
     method: "get",

@@ -69,7 +69,7 @@ function Pet({ petId }: { petId: number }) {
   );
   ```
 
-  Each page param goes in the query param `pageParamName` names: `cursor` by default, and one of the operation's query params. `init` leaves that param out, so there's nothing to fill in for it; give `pageParamName` when the operation has no `cursor` param, and a page param whose type fits the param. `initialPageParam` is used as given, so the first request has no cursor unless you give one. For a page param anywhere else, pass a function of it as `init`: `(page) => ({ body: { page } })`.
+  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, or one the document requires, pass a function of it as `init`, which places it: `(page) => ({ body: { page } })`.
 
 - **`useMutation(method, path, options?, queryClient?)`**:
 
@@ -90,7 +90,7 @@ const { data } = useQuery($api.queryOptions("get", "/pets/{petId}", { params: { 
 
 ## Keys and invalidation
 
-A query's key is `[method, path]`, followed by `{ params, body }` when the call has any (#2034). `params` holds the path, query and querystring params: `["get", "/pets/{petId}", { params: { path: { petId: 12 } } }]`. Keys never hold `headers` or other transport options, so a server render that passes a cookie and the browser that doesn't share one cache entry.
+A query's key is `[method, path]`, followed by `{ params, body, parseAs }` when the call has any (#2034); `parseAs` only when it isn't JSON, since it changes the data. `params` holds the path, query and querystring params: `["get", "/pets/{petId}", { params: { path: { petId: 12 } } }]`. Keys never hold `headers` or other transport options, so a server render that passes a cookie and the browser that doesn't share one cache entry.
 
 Header and cookie params, which often carry credentials, are left out of keys too, so they never reach the HTML a dehydrated cache is written into. A header that changes the data, such as `Accept-Language`, is named once: `createClient(fetchClient, { keyParams: { header: ["Accept-Language"] } })`. Make a new `QueryClient` for each server request, as React Query's server-rendering guide does.
 
