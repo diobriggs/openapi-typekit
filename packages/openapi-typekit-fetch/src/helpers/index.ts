@@ -72,10 +72,23 @@ type ErrorStatusOrder = [
 /** 4XX and 5XX statuses, and `default`. */
 export type ErrorStatus = ErrorStatusOrder[number];
 
-/** A response map's keys whose status is 2xx: any 2xx status, or `2XX`. */
-type TwoXXStatusKey<T> = {
-  [K in keyof T]-?: `${K & (string | number)}` extends `2${string}` ? K : never;
+/**
+ * A response map's keys whose status matches `Pattern`, such as `2${string}`. An index signature's key, as in
+ * `Record<string, …>`, always matches: the signature covers every status, and TypeScript requires each listed status's
+ * response to fit it, so reading the signature reads those too.
+ */
+type StatusKey<T, Pattern extends string> = {
+  [K in keyof T]-?: string extends K
+    ? K
+    : number extends K
+      ? K
+      : `${K & (string | number)}` extends Pattern
+        ? K
+        : never;
 }[keyof T];
+
+/** A response map's keys whose status is 2xx: any 2xx status, `2XX`, and an index signature's. */
+type TwoXXStatusKey<T> = StatusKey<T, `2${string}`>;
 
 /**
  * A response map's keys whose status is a success: its 2xx statuses, or `default` when it has none, since `default`
@@ -83,22 +96,25 @@ type TwoXXStatusKey<T> = {
  */
 type SuccessStatusKey<T> = [TwoXXStatusKey<T>] extends [never] ? Extract<keyof T, "default"> : TwoXXStatusKey<T>;
 
-/** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX` or `default`. */
-type ErrorStatusKey<T> = {
-  [K in keyof T]-?: `${K & (string | number)}` extends `4${string}` | `5${string}` | "default" ? K : never;
-}[keyof T];
+/** A response map's keys whose status is an error: any 4xx or 5xx status, `4XX`, `5XX`, `default`, and an index signature's. */
+type ErrorStatusKey<T> = StatusKey<T, `4${string}` | `5${string}` | "default">;
 
 /** The responses of a response map whose status is a success. */
 export type OKStatusUnion<T> = T[SuccessStatusKey<T>];
 
-/** The value of the first status in `Statuses` that `T` has, or `never`. */
+/**
+ * The value of the first status in `Statuses` that `T` has a key for, or `never`: the status (`404`), the status
+ * written as a string (`"404"`), or an index signature that covers it, as `Record<string, …>`'s covers every status.
+ */
 type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends readonly [
-  infer Status extends PropertyKey,
+  infer Status extends string | number,
   ...infer Rest,
 ]
-  ? T extends Record<Status, infer Value>
-    ? Value
-    : FirstPresent<T, Rest>
+  ? Status extends keyof T
+    ? T[Status]
+    : `${Status}` extends keyof T
+      ? T[`${Status}` & keyof T]
+      : FirstPresent<T, Rest>
   : never;
 
 /**

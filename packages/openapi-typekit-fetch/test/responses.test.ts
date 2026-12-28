@@ -92,3 +92,31 @@ describe("a client of any paths reads data and errors as any, as openapi-fetch d
     expect(result.data).toEqual({ id: 1 });
   });
 });
+
+describe("a response map with an index signature covers every status, as in openapi-fetch", () => {
+  interface IndexPaths {
+    "/by-status": { get: { responses: Record<string, { content: { "application/json": { id: number } } }> } };
+    // Written as a type literal too: TypeScript reads `Record<K, V>[anything]` as V, which can hide a missed status.
+    // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+    "/by-code": { get: { responses: { [status: number]: { content: { "text/plain": string } } } } };
+  }
+  const client = createClient<IndexPaths>({
+    baseUrl: "https://api.example.com",
+    fetch: () => Promise.resolve(Response.json({ id: 1 })),
+  });
+
+  test("its data and its error are typed from the signature's response", async () => {
+    const result = await client.GET("/by-status");
+    expectTypeOf(result.data).toEqualTypeOf<{ id: number } | undefined>();
+    expectTypeOf(result.error).toEqualTypeOf<{ id: number } | undefined>();
+    expect(result.data).toEqual({ id: 1 });
+  });
+
+  test("a call reads a text response with parseAs, which the types require for it", async () => {
+    const result = await client.GET("/by-code", { parseAs: "text" });
+    expectTypeOf(result.data).toEqualTypeOf<string | undefined>();
+    expect(result.data).toBe('{"id":1}');
+    // @ts-expect-error -- `/by-code` answers text, which JSON parsing fails on
+    await client.GET("/by-code");
+  });
+});

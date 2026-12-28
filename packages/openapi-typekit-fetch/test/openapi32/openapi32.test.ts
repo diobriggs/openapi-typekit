@@ -1,5 +1,11 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { createClient, createPathBasedClient, type FetchOptions } from "openapi-typekit-fetch";
+import {
+  createClient,
+  createPathBasedClient,
+  type CustomMethod,
+  type FetchOptions,
+  type PathsWithRequestMethod,
+} from "openapi-typekit-fetch";
 import type { PathsWithMethod } from "openapi-typekit-fetch/helpers";
 import type { paths } from "./schemas/openapi32.ts";
 
@@ -80,6 +86,35 @@ describe("custom methods", () => {
     await client.request("LINK", "/plain");
     // @ts-expect-error -- the document has no MOVE operation
     await client.request("MOVE", "/items");
+  });
+});
+
+describe("a client of any paths", () => {
+  test("takes any custom method, as it takes any path", async () => {
+    const methods: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
+    const client = createClient<any>({
+      baseUrl,
+      fetch: (request) => {
+        methods.push(request.method);
+        return Promise.resolve(Response.json({ linked: true }));
+      },
+    });
+    const result = await client.request("LINK", "/items");
+    expectTypeOf(result.data).toBeAny();
+    expect(result.data).toEqual({ linked: true });
+    expect(methods).toEqual(["LINK"]);
+  });
+
+  test("a path item typed any takes any custom method, as it takes any standard one", () => {
+    interface AnyItemPaths {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a path item typed `any` is what's tested
+      "/items": any;
+    }
+    expectTypeOf<CustomMethod<AnyItemPaths>>().toEqualTypeOf<string>();
+    expectTypeOf<PathsWithRequestMethod<AnyItemPaths, "LINK">>().toEqualTypeOf<"/items">();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
+    expectTypeOf<CustomMethod<any>>().toEqualTypeOf<string>();
   });
 });
 

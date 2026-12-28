@@ -1,5 +1,5 @@
 {
-  // Wrappers generic over the path (../wrappers), which TypeScript compiles from 5.4.
+  // Wrappers generic over the path that take options typed FetchOptions (../wrappers), which TypeScript compiles from 5.3.
   "extends": "./tsconfig.bundler.json",
   "include": ["../wrappers"]
 }

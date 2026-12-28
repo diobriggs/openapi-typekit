@@ -87,6 +87,26 @@ if (data) {
 
 A path-based client is called by path instead: `createPathBasedClient<paths>(options)`, then `client["/pets/{petId}"].GET({ params: { path: { petId: 12 } } })`.
 
+## Wrapping calls
+
+A function that wraps calls to any path of a method, to add something of its own around them, takes the path as a type parameter and the call's options typed with `InitParam` and `CallInit`, and passes them on. The options are checked as written, as `client.GET`'s are:
+
+```ts
+import type { CallInit, InitParam } from "openapi-typekit-fetch";
+import type { PathsWithMethod } from "openapi-typekit-fetch/helpers";
+
+function get<Path extends PathsWithMethod<paths, "get">>(
+  path: Path,
+  ...init: InitParam<CallInit<paths[Path]["get"], "json">>
+) {
+  return client.GET(path, ...init);
+}
+
+const { data } = await get("/pets/{petId}", { params: { path: { petId: 12 } } });
+```
+
+`InitParam` makes the options optional where the operation needs none, as in `client.GET`. This wrapper reads JSON; one that takes `parseAs` too has a `Parse extends ParseAs = "json"` type parameter in place of `"json"`, and calls `client.GET<Path, Parse>(path, ...init)`. Options typed `FetchOptions<paths[Path]["get"]>`, as openapi-fetch's wrappers take them, work from TypeScript 5.3. Typing them `Parameters<typeof client.GET>[1]` asks TypeScript for every GET operation's options at once, which on a document as large as GitHub's fails with "Type instantiation is excessively deep", as it does with openapi-fetch.
+
 ## Switching from openapi-fetch
 
 1. Replace the packages: `npm uninstall openapi-fetch openapi-typescript-helpers && npm install openapi-typekit-fetch`.

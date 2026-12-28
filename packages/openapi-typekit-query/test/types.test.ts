@@ -405,6 +405,8 @@ describe("a client of any paths", () => {
     const options = anyApi.queryOptions("get", "/anything");
     expectTypeOf(queryClient.getQueryData(options.queryKey)).toBeAny();
     queryClient.setQueryData(anyApi.queryKey("get", "/anything"), { id: 1 });
+    // It takes any custom method too, as it takes any path.
+    expectTypeOf(anyApi.request).toBeCallableWith("LINK", "/anything");
     expect(queryClient.getQueryData(anyApi.queryKey("get", "/anything"))).toEqual({ id: 1 });
     const error = new QueryObserver(queryClient, options).getCurrentResult().error;
     if (isResponseError(error) && error.status === 302) expectTypeOf(error.body).toBeAny();
@@ -413,6 +415,33 @@ describe("a client of any paths", () => {
     // An opaque response's body can't be read, whatever the document says.
     if (isResponseError(error) && error.status === 0)
       expectTypeOf(error.body).toEqualTypeOf<Record<string, undefined>>();
+  });
+});
+
+describe("a response map with an index signature", () => {
+  test("covers every status: data and error bodies are typed from the signature's response", () => {
+    interface Item {
+      content: { "application/json": { id: number } };
+    }
+    interface IndexPaths {
+      "/by-status": { get: { responses: Record<string, Item> } };
+      // Written as a type literal too: TypeScript reads `Record<K, V>[anything]` as V, which can hide a missed status.
+      // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+      "/by-code": { get: { responses: { [status: number]: Item } } };
+    }
+    const indexApi = createClient(createFetchClient<IndexPaths>({ baseUrl: "https://api.example.com" }));
+    const byStatus = indexApi.queryOptions("get", "/by-status");
+    const byCode = indexApi.queryOptions("get", "/by-code");
+    expectTypeOf(queryClient.getQueryData(byStatus.queryKey)).toEqualTypeOf<{ id: number } | undefined>();
+    expectTypeOf(queryClient.getQueryData(byCode.queryKey)).toEqualTypeOf<{ id: number } | undefined>();
+    for (const error of [
+      new QueryObserver(queryClient, byStatus).getCurrentResult().error,
+      new QueryObserver(queryClient, byCode).getCurrentResult().error,
+    ]) {
+      if (isResponseError(error) && error.status === 302) expectTypeOf(error.body).toEqualTypeOf<{ id: number }>();
+      if (isResponseError(error) && error.status === 404) expectTypeOf(error.body).toEqualTypeOf<{ id: number }>();
+      if (isResponseError(error) && error.status === 500) expectTypeOf(error.body).toEqualTypeOf<{ id: number }>();
+    }
   });
 });
 
