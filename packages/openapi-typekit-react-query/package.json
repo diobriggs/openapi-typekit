@@ -47,7 +47,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "build": "node scripts/build.ts",
-    "generate:test-schemas": "node scripts/generate-test-schemas.ts"
+    "generate:test-schemas": "node scripts/generate-test-schemas.ts",
+    "react": "node scripts/react-matrix.ts"
   },
   "dependencies": {
     "openapi-typekit-query": "^1.0.0"
@@ -58,13 +59,18 @@
     "react": "^18 || ^19"
   },
   "devDependencies": {
+    "@babel/core": "8.1.9",
+    "@rolldown/plugin-babel": "0.3.2",
     "@tanstack/react-query": "5.108.9",
     "@testing-library/react": "16.3.3",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "babel-plugin-react-compiler": "1.0.0",
     "jsdom": "31.3.0",
     "msw": "3.0.12",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-error-boundary": "6.1.7"
   }
 }

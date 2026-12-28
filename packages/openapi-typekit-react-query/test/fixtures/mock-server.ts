@@ -61,7 +61,7 @@ export function useMockRequestHandler({
       receivedRequest = args.request.clone();
       receivedCookies = { ...args.cookies };
       if (handler) return handler(args);
-      return HttpResponse.json(body ?? null, { status: status ?? 200, ...(headers === undefined ? {} : { headers }) });
+      return HttpResponse.json(body, { status: status ?? 200, ...(headers === undefined ? {} : { headers }) });
     }),
   );
 
