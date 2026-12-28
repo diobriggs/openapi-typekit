@@ -1,6 +1,7 @@
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import { createClient, type QueryData } from "openapi-typekit-query";
 import type { components, paths } from "../schemas/api.ts";
+import type { paths as distinctPaths } from "../schemas/distinct.ts";
 
 /*
  * What the adapter files share. They're type-checked, never run: each adapter's hooks need a component of its framework
@@ -8,6 +9,9 @@ import type { components, paths } from "../schemas/api.ts";
  */
 
 export const api = createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }));
+
+/** A client for a document whose operations each have their own types, every param of its list operations optional. */
+export const distinct = createClient(createFetchClient<distinctPaths>({ baseUrl: "https://api.example.com" }));
 
 export type Post = components["schemas"]["Post"];
 

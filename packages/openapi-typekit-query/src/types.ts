@@ -18,7 +18,7 @@ export type DocumentPaths = {};
 
 /** An operation as the fetch client's types read it: a map of its parts, which `unknown` can't index. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated operation interfaces fit an index signature only when its values are `any`
-export type AnyOperation = Record<string | number, any>;
+type AnyOperation = Record<string | number, any>;
 
 /** A string of digits as the number it spells, such as `"404"` as `404`; anything else, such as `"4XX"`, as `never`. */
 type ToNumber<Text> = Text extends `${infer Value extends number}` ? Value : never;
@@ -219,23 +219,16 @@ export type QueryKey<
   Prefix extends string | undefined = undefined,
 > = readonly [...PrefixPart<Prefix>, Method, Path, ...IdentityPart<OperationOf<Paths, Path, Method>, Init, Parse>];
 
-/** An optional identity as the two tuples it can be, since a required marker can't follow an optional element. */
-type ExpandOptional<Part extends readonly unknown[]> = Part extends readonly []
-  ? Part
-  : [] extends Part
-    ? Part extends readonly [(infer Identity)?]
-      ? [] | [Exclude<Identity, undefined>]
-      : Part
-    : Part;
-
 /** The marker that ends an infinite query's key, so it never shares a cache entry with a regular query (#2184). */
 export interface InfiniteMarker {
   readonly infinite: true;
 }
 
 /**
- * The key of an infinite query of an operation: its query key followed by `{ infinite: true }`. A `[method, path]`
- * prefix still matches both kinds.
+ * The key of an infinite query of an operation: `[method, path, identity, { infinite: true }]`, after the client's
+ * prefix. The identity is always there, `{}` for a call that has none, so the key is one tuple: adapters such as Vue's
+ * read the key's type, and a union of a tuple with the identity and one without doesn't carry through them. A
+ * `[method, path]` prefix still matches both kinds, and a call's query key matches its infinite query.
  */
 export type InfiniteQueryKey<
   Paths extends DocumentPaths,
@@ -247,9 +240,7 @@ export type InfiniteQueryKey<
   ...PrefixPart<Prefix>,
   Method,
   Path,
-  ...ExpandOptional<
-    IdentityPart<OperationOf<Paths, Path, Method>, KeyIdentity<OperationOf<Paths, Path, Method>>, Parse>
-  >,
+  KeyIdentity<OperationOf<Paths, Path, Method>> & ParsePart<Parse>,
   InfiniteMarker,
 ];
 

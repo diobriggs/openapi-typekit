@@ -86,10 +86,11 @@ describe("query keys", () => {
     ]);
   });
 
-  test("infinite keys end with { infinite: true } (#2184)", () => {
+  test("infinite keys hold the call's identity, {} when it has none, then { infinite: true } (#2184)", () => {
     expect(buildQueryKey({}, "get", "/string-array", undefined, "infinite")).toEqual([
       "get",
       "/string-array",
+      {},
       { infinite: true },
     ]);
     const regular = buildQueryKey({}, "get", "/paginated-data", { params: { query: { limit: 3 } } }, "query");

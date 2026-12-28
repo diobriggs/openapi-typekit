@@ -80,14 +80,14 @@ function prefix(options: KeyOptions): readonly string[] {
  * The kind of query a key is for: a regular one, an infinite one, or one skipped with `skipToken`, which has no call to
  * identify and must never share a live query's cache entry.
  */
-export type QueryKind = "query" | "infinite" | "skipped";
+type QueryKind = "query" | "infinite" | "skipped";
 
 /**
- * The key of a query: `[method, path]`, followed by what identifies the resource when the call has any (its path,
- * query and querystring params, the header and cookie params the client lists, its body, and its `parseAs` when it isn't
- * JSON). An infinite query's key
- * ends with `{ infinite: true }`, and a skipped query's is `[method, path, { skipped: true }]`. Transport options such
- * as `headers`, `signal` and `baseUrl` are never part of a key.
+ * The key of a query, after the client's `keyPrefix` when it has one: `[method, path]`, followed by what identifies the
+ * resource when the call has any (its path, query and querystring params, the header and cookie params the client lists,
+ * its body, and its `parseAs` when it isn't JSON). An infinite query's key always holds the identity, `{}` when there's
+ * none, and ends with `{ infinite: true }`; a skipped query's is `[method, path, { skipped: true }]`. Transport options
+ * such as `headers`, `signal` and `baseUrl` are never part of a key.
  */
 export function buildQueryKey(
   options: KeyOptions,
@@ -112,8 +112,8 @@ export function buildQueryKey(
     ...prefix(options),
     method,
     path,
-    ...(Object.keys(identity).length === 0 ? [] : [identity]),
-    ...(kind === "infinite" ? [{ infinite: true }] : []),
+    // An infinite key always holds the identity, {} when there's none, so its type is one tuple.
+    ...(kind === "infinite" ? [identity, { infinite: true }] : Object.keys(identity).length === 0 ? [] : [identity]),
   ];
 }
 

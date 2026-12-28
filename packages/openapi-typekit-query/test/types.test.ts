@@ -10,6 +10,7 @@ import {
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import {
   createClient,
+  type InfiniteMarker,
   type InfiniteQueryKey,
   type InfiniteQueryOptionsResult,
   isResponseError,
@@ -343,15 +344,11 @@ describe("infiniteQueryOptions", () => {
     api.infiniteQueryOptions("get", "/paginated-data", {}, { initialPageParam: 0, getNextPageParam: () => 1 });
   });
 
-  test("infinite keys are exact tuples ending with the marker", () => {
-    expectTypeOf<
-      Equivalent<
-        InfiniteQueryKey<paths, "get", "/string-array">,
-        readonly ["get", "/string-array", { readonly infinite: true }]
-      >
-    >().toEqualTypeOf<true>();
+  test("infinite keys are one tuple each: the identity, then the marker", () => {
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/string-array">["length"]>().toEqualTypeOf<4>();
     expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data">["length"]>().toEqualTypeOf<4>();
-    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<3 | 4>();
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<4>();
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">[3]>().toEqualTypeOf<InfiniteMarker>();
   });
 });
 
