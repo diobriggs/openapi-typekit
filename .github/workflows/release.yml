@@ -36,7 +36,7 @@ jobs:
       - run: npm run build -w openapi-typekit-fetch
       - run: npm run size -w openapi-typekit-fetch
       - name: Type-check against the build on each supported TypeScript
-        run: for version in 5.2.2 5.9.3 6.0.3 7.1.2; do npm run types -w openapi-typekit-fetch -- --ts "$version"; done
+        run: for version in 5.2.2 5.3.3 5.9.3 6.0.3 7.1.2; do npm run types -w openapi-typekit-fetch -- --ts "$version"; done
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run e2e -w openapi-typekit-fetch
 
