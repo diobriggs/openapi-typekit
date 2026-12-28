@@ -39,6 +39,9 @@ interface Operation {
   };
 }
 
+/** A symbol key, which a response map's statuses never are. */
+const marker = Symbol("marker");
+
 describe("the helper types", () => {
   test("upstream's deprecated aliases and internal inference helpers aren't exported", () => {
     // @ts-expect-error -- deprecated upstream; FilterKeys replaces it
@@ -81,6 +84,16 @@ describe("the helper types", () => {
     expectTypeOf<FirstErrorStatus<{ "5XX": "server"; 503: "unavailable" }>>().toEqualTypeOf<"unavailable">();
     expectTypeOf<FirstErrorStatus<{ default: "other" }>>().toEqualTypeOf<"other">();
     expectTypeOf<FirstErrorStatus<{ 200: "ok" }>>().toBeNever();
+  });
+
+  test("FirstErrorStatus reads each map of a union, and skips an optional status, as in openapi-typescript-helpers", () => {
+    expectTypeOf<FirstErrorStatus<{ 500: "broken" } | { 404: "missing" }>>().toEqualTypeOf<"broken" | "missing">();
+    expectTypeOf<FirstErrorStatus<{ 500: "broken"; 404: "gone" } | { 404: "missing" }>>().toEqualTypeOf<
+      "broken" | "missing"
+    >();
+    expectTypeOf<FirstErrorStatus<{ 500?: "broken"; 404: "missing" }>>().toEqualTypeOf<"missing">();
+    expectTypeOf<FirstErrorStatus<{ 500?: never; 404: "missing" }>>().toEqualTypeOf<"missing">();
+    expectTypeOf<FirstErrorStatus<{ 500?: "broken" }>>().toBeNever();
   });
 
   test("the operation helpers read an operation's parts", () => {
@@ -129,6 +142,10 @@ describe("the helper types", () => {
     interface ByCode {
       [status: number]: Item;
     }
+    // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+    interface ByCodeText {
+      [status: `${number}`]: Item;
+    }
     // TypeScript requires a listed status's response to fit the index signature, so reading the signature reads it too.
     interface Listed {
       200: Item;
@@ -143,6 +160,8 @@ describe("the helper types", () => {
       expectTypeOf<SuccessResponse<ByCode>>().toEqualTypeOf<{ id: string }>();
       expectTypeOf<ErrorResponse<ByCode>>().toEqualTypeOf<{ id: string }>();
       expectTypeOf<OKStatusUnion<ByCode>>().toEqualTypeOf<Item>();
+      expectTypeOf<SuccessResponse<ByCodeText>>().toEqualTypeOf<{ id: string }>();
+      expectTypeOf<ErrorResponse<ByCodeText>>().toEqualTypeOf<{ id: string }>();
       expectTypeOf<SuccessResponse<Listed>>().toEqualTypeOf<{ id: string } | { message: string }>();
       expectTypeOf<ErrorResponse<Listed>>().toEqualTypeOf<{ id: string } | { message: string }>();
       expectTypeOf<SuccessResponse<{ default: Problem; [status: number]: Item }>>().toEqualTypeOf<{ id: string }>();
@@ -152,6 +171,7 @@ describe("the helper types", () => {
       expectTypeOf<FirstErrorStatus<Record<string, Item>>>().toEqualTypeOf<Item>();
       expectTypeOf<FirstErrorStatus<ByStatus>>().toEqualTypeOf<Item>();
       expectTypeOf<FirstErrorStatus<ByCode>>().toEqualTypeOf<Item>();
+      expectTypeOf<FirstErrorStatus<ByCodeText>>().toEqualTypeOf<Item>();
       expectTypeOf<FirstErrorStatus<Listed>>().toEqualTypeOf<Item | Problem>();
       // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
       expectTypeOf<FirstErrorStatus<{ [status: `5${string}`]: Problem }>>().toEqualTypeOf<Problem>();
@@ -159,6 +179,15 @@ describe("the helper types", () => {
       expectTypeOf<FirstErrorStatus<{ 500: Problem; [status: number]: Item | Problem }>>().toEqualTypeOf<Problem>();
       expectTypeOf<FirstErrorStatus<{ 404: Problem; "500": Item }>>().toEqualTypeOf<Item>();
     });
+  });
+
+  test("a symbol key is no status", () => {
+    interface WithSymbol {
+      200: { content: { "application/json": { id: string } } };
+      [marker]: { content: { "application/json": { message: string } } };
+    }
+    expectTypeOf<SuccessResponse<WithSymbol>>().toEqualTypeOf<{ id: string }>();
+    expectTypeOf<ErrorResponse<WithSymbol>>().toBeNever();
   });
 
   test("the JSON response helpers include +json media types", () => {

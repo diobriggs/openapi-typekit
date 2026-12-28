@@ -70,9 +70,9 @@ type DocumentedErrors<Responses extends AnyOperation, Media extends MediaType> =
 }[keyof Responses];
 
 /**
- * The body of a status the document doesn't list exactly: its range's body (`4XX`), else an index signature's, which
- * covers every status, else the `default` body. A `string` index signature covers the range's key too, so only a
- * `number` one needs its own check.
+ * The body of a status the document doesn't list exactly: its range's body (`4XX`), else an index signature's that
+ * every number fits, which covers every status, else the `default` body. A `string` index signature covers the range's
+ * key too, so only a `number` or `${number}` one needs its own check.
  */
 type FallbackBody<
   Responses extends AnyOperation,
@@ -80,8 +80,8 @@ type FallbackBody<
   Media extends MediaType,
 > = Range extends keyof Responses
   ? ErrorBody<Responses, Range, Media>
-  : number extends keyof Responses
-    ? ErrorBody<Responses, number & keyof Responses, Media>
+  : `${number}` extends `${Extract<keyof Responses, string | number>}`
+    ? ErrorBody<Responses, Extract<keyof Responses, number | `${number}`>, Media>
     : "default" extends keyof Responses
       ? ErrorBody<Responses, "default", Media>
       : unknown;

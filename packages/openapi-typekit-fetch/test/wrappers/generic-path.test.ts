@@ -20,3 +20,17 @@ test("takes options typed FetchOptions from a wrapper generic over the path", ()
   expectTypeOf(get).toBeFunction();
   expectTypeOf(getFiltered).toBeFunction();
 });
+
+// FetchOptions lets a call pass any parseAs, so such a wrapper's data is typed for every way of reading the response,
+// and the types don't require the parseAs a text response needs. The README's wrappers, typed with CallInit, keep both.
+test("types such a wrapper's data for any parseAs", () => {
+  const client = createClient<paths>({ baseUrl: "https://api.example.com" });
+  const get = <Path extends PathsWithMethod<paths, "get">>(path: Path, init: FetchOptions<paths[Path]["get"]>) =>
+    client.GET(path, init);
+  type Data = NonNullable<Awaited<ReturnType<typeof get<"/items">>>["data"]>;
+
+  expectTypeOf<{ id: string }[]>().toExtend<Data>();
+  expectTypeOf<string>().toExtend<Data>();
+  expectTypeOf<Blob>().toExtend<Data>();
+  expectTypeOf(() => get("/plain", {})).toBeFunction();
+});

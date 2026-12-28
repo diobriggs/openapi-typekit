@@ -6,7 +6,7 @@ import {
   type FetchOptions,
   type PathsWithRequestMethod,
 } from "openapi-typekit-fetch";
-import type { PathsWithMethod } from "openapi-typekit-fetch/helpers";
+import type { HttpMethod, PathsWithMethod } from "openapi-typekit-fetch/helpers";
 import type { paths } from "./schemas/openapi32.ts";
 
 // OpenAPI 3.2's QUERY method and custom methods (additionalOperations), from a document openapi-typekit generated.
@@ -111,10 +111,12 @@ describe("a client of any paths", () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a path item typed `any` is what's tested
       "/items": any;
     }
-    expectTypeOf<CustomMethod<AnyItemPaths>>().toEqualTypeOf<string>();
+    expectTypeOf<string>().toExtend<CustomMethod<AnyItemPaths>>();
     expectTypeOf<PathsWithRequestMethod<AnyItemPaths, "LINK">>().toEqualTypeOf<"/items">();
+    // The methods a call takes stay more than `string`, so editors still suggest the standard ones.
+    expectTypeOf<HttpMethod | CustomMethod<AnyItemPaths>>().not.toEqualTypeOf<string>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
-    expectTypeOf<CustomMethod<any>>().toEqualTypeOf<string>();
+    expectTypeOf<HttpMethod | CustomMethod<any>>().not.toEqualTypeOf<string>();
   });
 });
 

@@ -105,7 +105,7 @@ function get<Path extends PathsWithMethod<paths, "get">>(
 const { data } = await get("/pets/{petId}", { params: { path: { petId: 12 } } });
 ```
 
-`InitParam` makes the options optional where the operation needs none, as in `client.GET`. This wrapper reads JSON; one that takes `parseAs` too has a `Parse extends ParseAs = "json"` type parameter in place of `"json"`, and calls `client.GET<Path, Parse>(path, ...init)`. Options typed `FetchOptions<paths[Path]["get"]>`, as openapi-fetch's wrappers take them, work from TypeScript 5.3. Typing them `Parameters<typeof client.GET>[1]` asks TypeScript for every GET operation's options at once, which on a document as large as GitHub's fails with "Type instantiation is excessively deep", as it does with openapi-fetch.
+`InitParam` makes the options optional where the operation needs none, as in `client.GET`. This wrapper reads JSON; one that takes `parseAs` too has a `Parse extends ParseAs = "json"` type parameter in place of `"json"`, and calls `client.GET<Path, Parse>(path, ...init)`. Options typed `FetchOptions<paths[Path]["get"]>`, as openapi-fetch's wrappers take them, compile from TypeScript 5.3, but they allow any `parseAs`: `data` is then typed for every way of reading the response, and a response that isn't JSON doesn't require `parseAs`. Typing them `Parameters<typeof client.GET>[1]` asks TypeScript for every GET operation's options at once, which on a document as large as GitHub's fails with "Type instantiation is excessively deep", as it does with openapi-fetch.
 
 ## Switching from openapi-fetch
 

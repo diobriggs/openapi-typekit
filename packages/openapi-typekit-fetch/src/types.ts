@@ -513,11 +513,12 @@ type PathItemMethod<PathItem> = {
 
 /**
  * The custom methods a path item defines: the names in its OpenAPI 3.2 `additionalOperations`. A path item typed `any`
- * takes any method, as it takes every standard one.
+ * takes any method, as it takes every standard one: `string & {}`, which keeps a union with the standard methods from
+ * becoming `string`, so editors still suggest them.
  */
 type CustomMethodOf<PathItem> =
   IsAny<PathItem> extends true
-    ? string
+    ? string & {}
     : PathItem extends { additionalOperations: infer Operations }
       ? Extract<keyof Operations, string>
       : never;

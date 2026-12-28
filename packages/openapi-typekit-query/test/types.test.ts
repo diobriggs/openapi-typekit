@@ -428,15 +428,20 @@ describe("a response map with an index signature", () => {
       // Written as a type literal too: TypeScript reads `Record<K, V>[anything]` as V, which can hide a missed status.
       // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
       "/by-code": { get: { responses: { [status: number]: Item } } };
+      // eslint-disable-next-line @typescript-eslint/consistent-indexed-object-style -- an index signature, not Record, is what's tested: TypeScript reads `Record<K, V>[anything]` as V
+      "/by-code-text": { get: { responses: { [status: `${number}`]: Item } } };
     }
     const indexApi = createClient(createFetchClient<IndexPaths>({ baseUrl: "https://api.example.com" }));
     const byStatus = indexApi.queryOptions("get", "/by-status");
     const byCode = indexApi.queryOptions("get", "/by-code");
+    const byCodeText = indexApi.queryOptions("get", "/by-code-text");
     expectTypeOf(queryClient.getQueryData(byStatus.queryKey)).toEqualTypeOf<{ id: number } | undefined>();
     expectTypeOf(queryClient.getQueryData(byCode.queryKey)).toEqualTypeOf<{ id: number } | undefined>();
+    expectTypeOf(queryClient.getQueryData(byCodeText.queryKey)).toEqualTypeOf<{ id: number } | undefined>();
     for (const error of [
       new QueryObserver(queryClient, byStatus).getCurrentResult().error,
       new QueryObserver(queryClient, byCode).getCurrentResult().error,
+      new QueryObserver(queryClient, byCodeText).getCurrentResult().error,
     ]) {
       if (isResponseError(error) && error.status === 302) expectTypeOf(error.body).toEqualTypeOf<{ id: number }>();
       if (isResponseError(error) && error.status === 404) expectTypeOf(error.body).toEqualTypeOf<{ id: number }>();
