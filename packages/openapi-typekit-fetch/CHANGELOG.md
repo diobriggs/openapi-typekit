@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- The types that describe a call's options are exported, for libraries built on the client such as openapi-typekit-query: `CallInit` (a call's options with its `parseAs`), `ParseAsOption`, `InitParam` (the options argument, optional when nothing is required), `OperationFor` (a path item's operation for a standard or custom method), `CustomMethod` and `PathsWithRequestMethod`. Nothing else changes.
+
 ## 1.0.0
 
 The first release: a maintained TypeScript port of openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0.

@@ -79,6 +79,7 @@ The move is its own pull request with no behavior change. The generator's packed
   - responses (`FetchResponse`);
   - parameters a client supplies on its own, through middleware or its `headers` option (`WithSuppliedParams`, openapi-typescript #2073);
   - and what openapi-react-query imports (`ClientMethod`, `DefaultParamsOption`, `MaybeOptionalInit`).
+  - and, from 1.1.0, the call-option types that libraries built on the client need to type a call the way the client does (`CallInit`, `ParseAsOption`, `InitParam`, `OperationFor`, `CustomMethod`, `PathsWithRequestMethod`), so openapi-typekit-query reuses them instead of copying them.
 
   The full list is fixed in the plan.
 
