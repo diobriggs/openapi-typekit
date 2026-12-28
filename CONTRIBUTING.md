@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. This repository is an npm workspace: the generator lives in [`packages/openapi-typekit`](packages/openapi-typekit) and the client in [`packages/openapi-typekit-fetch`](packages/openapi-typekit-fetch).
+Thanks for helping. This repository is an npm workspace: the generator lives in [`packages/openapi-typekit`](packages/openapi-typekit), the client in [`packages/openapi-typekit-fetch`](packages/openapi-typekit-fetch), and the TanStack Query packages in [`packages/openapi-typekit-query`](packages/openapi-typekit-query) and [`packages/openapi-typekit-react-query`](packages/openapi-typekit-react-query).
 
 ## Reporting a bug
 
@@ -42,6 +42,22 @@ npm run e2e -w openapi-typekit-fetch     # the browser tests, against dist (afte
 npm run size -w openapi-typekit-fetch    # bundled and gzipped size against openapi-fetch 0.17.0 (after a build)
 npm run generate:test-schemas -w openapi-typekit-fetch   # regenerate the test documents' types with this repository's generator
 ```
+
+## The query packages (`packages/openapi-typekit-query`, `packages/openapi-typekit-react-query`)
+
+openapi-typekit-query makes TanStack Query options from the client, and openapi-typekit-react-query keeps openapi-react-query 0.5.4's hooks on top of it. Keys and outcomes must match openapi-react-query's, except for the differences listed in each package's `docs/differences.md`; openapi-react-query's own tests run against the React package (`test/upstream`). They build on the client's build, and the React package on openapi-typekit-query's, so build in that order.
+
+```sh
+npm run build -w openapi-typekit-query          # ES modules and CommonJS, each with types (after the client's build)
+npm run smoke -w openapi-typekit-query          # pack it with the client, install them in an empty project, and use them
+npm run attw -w openapi-typekit-query           # check the packed types with "Are the types wrong?" (after a build)
+npm run types -w openapi-typekit-query -- --ts 5.4.5                    # the public types against dist with one TypeScript version
+npm run types -w openapi-typekit-query -- --ts 6.0.3 --tanstack 5.80.0  # ... and one TanStack Query release
+npm run size -w openapi-typekit-query           # bundled and gzipped size against openapi-react-query 0.5.4 (after a build)
+npm run react -w openapi-typekit-react-query -- --react 18.3   # the React package's tests with one React version
+```
+
+The React package has the same `build`, `smoke`, `attw`, `types` and `size` scripts. Its `npm test` runs the suite twice, the second time with React Compiler.
 
 ## Making a change
 

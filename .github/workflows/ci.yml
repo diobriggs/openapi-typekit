@@ -32,6 +32,12 @@ jobs:
         run: npm run build -w openapi-typekit-fetch && npm run attw -w openapi-typekit-fetch
       - name: Check the client is no larger than openapi-fetch once bundled
         run: npm run size -w openapi-typekit-fetch
+      - name: Check the query packages' packed types with "Are the types wrong?"
+        run: |
+          npm run build -w openapi-typekit-query && npm run attw -w openapi-typekit-query
+          npm run build -w openapi-typekit-react-query && npm run attw -w openapi-typekit-react-query
+      - name: Check the query packages' size once bundled
+        run: npm run size -w openapi-typekit-query && npm run size -w openapi-typekit-react-query
 
   test:
     name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
@@ -63,6 +69,8 @@ jobs:
         run: npm run smoke -w openapi-typekit
       - name: Smoke test the packed client
         run: npm run smoke -w openapi-typekit-fetch
+      - name: Smoke test the packed query packages
+        run: npm run smoke -w openapi-typekit-query && npm run smoke -w openapi-typekit-react-query
 
   types:
     name: Client types (TypeScript ${{ matrix.typescript }})
@@ -85,6 +93,58 @@ jobs:
       - run: npm run types -w openapi-typekit-fetch -- --ts "$TYPESCRIPT"
         env:
           TYPESCRIPT: ${{ matrix.typescript }}
+
+  query-types:
+    name: Query types (TypeScript ${{ matrix.typescript }}, TanStack ${{ matrix.tanstack }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # TanStack Query's own declarations need TypeScript 5.4; then the last of 5, the one the repository uses, and the
+        # newest. Against the oldest supported TanStack Query release and the one the repository installs.
+        typescript: ["5.4.5", "5.9.3", "6.0.3", "7.1.2"]
+        tanstack: ["5.80.0", "installed"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w openapi-typekit-fetch
+      - run: npm run build -w openapi-typekit-query
+      - run: npm run build -w openapi-typekit-react-query
+      - name: Type-check both query packages against their builds
+        run: |
+          if [ "$TANSTACK" = installed ]; then set -- --ts "$TYPESCRIPT"; else set -- --ts "$TYPESCRIPT" --tanstack "$TANSTACK"; fi
+          npm run types -w openapi-typekit-query -- "$@"
+          npm run types -w openapi-typekit-react-query -- "$@"
+        env:
+          TYPESCRIPT: ${{ matrix.typescript }}
+          TANSTACK: ${{ matrix.tanstack }}
+
+  react:
+    name: React query hooks (React ${{ matrix.react }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last React 18 release and the newest React 19 one, so a new release is tested, not assumed.
+        react: ["18.3", "19"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run react -w openapi-typekit-react-query -- --react "$REACT"
+        env:
+          REACT: ${{ matrix.react }}
 
   e2e:
     name: Client in browsers (Chromium, Firefox, WebKit)
