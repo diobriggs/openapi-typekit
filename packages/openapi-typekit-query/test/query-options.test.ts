@@ -5,7 +5,7 @@ import { createClient, isResponseError } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
-import { baseUrl, respond, server } from "./server.ts";
+import { baseUrl, holdUntilAborted, respond, server } from "./server.ts";
 
 const api = createClient(createFetchClient<paths>({ baseUrl }));
 const api32 = createClient(createFetchClient<paths32>({ baseUrl }));
@@ -33,58 +33,31 @@ describe("queryOptions", () => {
   });
 
   test("passes the query's signal, so cancelling the query aborts the request", async () => {
-    let aborted = false;
-    server.use(
-      http.get(`${baseUrl}/string-array`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        aborted = true;
-        return HttpResponse.json([]);
-      }),
-    );
+    const held = holdUntilAborted("/string-array");
     const queryClient = newQueryClient();
     const options = api.queryOptions("get", "/string-array");
     const fetching = queryClient.query(options).catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await held.arrived;
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
-    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(held.aborted).toBe(true);
   });
 
   test("honors the call's own signal as well as the query's", async () => {
-    let aborted = false;
-    server.use(
-      http.get(`${baseUrl}/string-array`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        aborted = true;
-        return HttpResponse.json([]);
-      }),
-    );
+    const held = holdUntilAborted("/string-array");
     const controller = new AbortController();
     const options = api.queryOptions("get", "/string-array", { signal: controller.signal });
     const fetching = newQueryClient()
       .query(options)
       .catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await held.arrived;
     controller.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
-    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(held.aborted).toBe(true);
   });
 
   test("honors a call's signal that isn't this realm's AbortSignal, such as a polyfill's", async () => {
-    let aborted = false;
-    server.use(
-      http.get(`${baseUrl}/string-array`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        aborted = true;
-        return HttpResponse.json([]);
-      }),
-    );
+    const held = holdUntilAborted("/string-array");
     // A signal shaped like AbortSignal that isn't an instance of this realm's, as a polyfill or an iframe gives.
     class ForeignSignal extends EventTarget {
       aborted = false;
@@ -100,32 +73,23 @@ describe("queryOptions", () => {
     const fetching = newQueryClient()
       .query(options)
       .catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await held.arrived;
     foreign.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
-    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(held.aborted).toBe(true);
   });
 
   test("still cancels with the query's signal when the call has its own, and lets go of the call's signal", async () => {
-    let aborted = false;
-    server.use(
-      http.get(`${baseUrl}/string-array`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        aborted = true;
-        return HttpResponse.json([]);
-      }),
-    );
+    const held = holdUntilAborted("/string-array");
     const own = new AbortController().signal;
     const removed = vi.spyOn(own, "removeEventListener");
     const queryClient = newQueryClient();
     const options = api.queryOptions("get", "/string-array", { signal: own });
     const fetching = queryClient.query(options).catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await held.arrived;
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
-    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(held.aborted).toBe(true);
     await expect.poll(() => removed.mock.calls.length).toBeGreaterThan(0);
   });
 
