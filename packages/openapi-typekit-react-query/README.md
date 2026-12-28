@@ -2,7 +2,7 @@
 
 Typed [React Query](https://tanstack.com/query/latest/docs/framework/react/overview) hooks for [openapi-typekit-fetch](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-fetch): a drop-in, maintained successor to [openapi-react-query](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-react-query) 0.5.4.
 
-openapi-react-query is part of openapi-typescript, which went into maintenance mode in September 2026. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
+openapi-react-query is part of openapi-typescript, which went into maintenance mode in December 2025. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
 
 ## Install
 
@@ -54,7 +54,7 @@ function Pet({ petId }: { petId: number }) {
 }
 ```
 
-- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. Pass `skipToken` as `init` to skip a query.
+- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. Pass `skipToken` as `init` to skip a query, such as `petId ? { params: { path: { petId } } } : skipToken`; a skipped query has a key of its own, so it never shares a live query's cache entry. A `signal` in `init` aborts the request, as unmounting the last component that uses the query does.
 - **`useInfiniteQuery(method, path, init, options, queryClient?)`** and **`useSuspenseInfiniteQuery(…)`**:
 
   ```tsx
@@ -69,7 +69,7 @@ function Pet({ petId }: { petId: number }) {
   );
   ```
 
-  Each page param goes in the query param `pageParamName` names, `cursor` by default. `initialPageParam` is used as given, so the first request has no cursor unless you give one. For a page param anywhere else, pass a function of it as `init`: `(page) => ({ body: { page } })`.
+  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. For a page param anywhere else, pass a function of it as `init`: `(page) => ({ body: { page } })`.
 
 - **`useMutation(method, path, options?, queryClient?)`**:
 
@@ -131,7 +131,11 @@ import { Pet } from "./pet";
 export default async function Page({ params }: { params: Promise<{ petId: string }> }) {
   const petId = Number((await params).petId);
   const queryClient = new QueryClient();
-  await queryClient.query($api.queryOptions("get", "/pets/{petId}", { params: { path: { petId } } }));
+  // As prefetchQuery does, a failed request doesn't fail the page: failed queries aren't dehydrated, so the client
+  // component fetches the query again and shows its own error state.
+  await queryClient
+    .query($api.queryOptions("get", "/pets/{petId}", { params: { path: { petId } } }))
+    .catch(() => undefined);
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <Pet petId={petId} />

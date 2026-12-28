@@ -1,3 +1,5 @@
+import { type Fields, fieldsOf, isPlainObject } from "./fields.ts";
+
 /** How a client makes its keys. */
 export interface KeyOptions {
   /** Starts every key the client makes, so clients for different servers don't share cache entries. */
@@ -10,9 +12,6 @@ export interface KeyOptions {
   keyParams?: { header?: readonly string[]; cookie?: readonly string[] };
 }
 
-/** A call's options, or a mutation's params, as the key builder reads them. */
-type Fields = Readonly<Record<string, unknown>>;
-
 /** The param locations whose values identify the resource. */
 const valueLocations = ["path", "query", "querystring"] as const;
 
@@ -20,10 +19,6 @@ const valueLocations = ["path", "query", "querystring"] as const;
 const listedLocations = ["header", "cookie"] as const;
 
 const bodyMessage = "query bodies must be plain JSON values; use a mutation or a custom queryFn";
-
-function fieldsOf(value: unknown): Fields | undefined {
-  return typeof value === "object" && value !== null ? (value as Fields) : undefined;
-}
 
 /** A param location's value without its `undefined` entries, or `undefined` when nothing is left. */
 function definedValue(value: unknown): unknown {
@@ -62,16 +57,19 @@ function paramsIdentity(options: KeyOptions, params: unknown): Fields | undefine
 
 /**
  * Whether TanStack's key hashing, which is JSON's, keeps a value apart from other values: JSON's own values, arrays and
- * plain objects of them, and values with a `toJSON`, such as dates. A FormData, a Blob or a stream hashes as `{}`.
+ * plain objects of them, and values with a `toJSON`, such as dates. A FormData, a Blob or a stream hashes as `{}`, and
+ * a value that contains itself can't be hashed at all. `ancestors` holds the objects the value sits inside.
  */
-function isKeyable(value: unknown): boolean {
+function isKeyable(value: unknown, ancestors = new Set<object>()): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return true;
-  if (typeof value !== "object") return false;
-  if (Array.isArray(value)) return value.every(isKeyable);
+  if (typeof value !== "object" || ancestors.has(value)) return false;
   if (typeof (value as Fields).toJSON === "function") return true;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return (prototype === Object.prototype || prototype === null) && Object.values(value).every(isKeyable);
+  if (!Array.isArray(value) && !isPlainObject(value)) return false;
+  ancestors.add(value);
+  const keyable = Object.values(value).every((entry) => isKeyable(entry, ancestors));
+  ancestors.delete(value);
+  return keyable;
 }
 
 function prefix(options: KeyOptions): readonly string[] {
@@ -79,18 +77,25 @@ function prefix(options: KeyOptions): readonly string[] {
 }
 
 /**
+ * The kind of query a key is for: a regular one, an infinite one, or one skipped with `skipToken`, which has no call to
+ * identify and must never share a live query's cache entry.
+ */
+export type QueryKind = "query" | "infinite" | "skipped";
+
+/**
  * The key of a query: `[method, path]`, followed by what identifies the resource when the call has any (its path,
- * query and querystring params, the header and cookie params the client lists, and its body), and by
- * `{ infinite: true }` for an infinite query. Transport options such as `headers`, `signal` and `baseUrl` are never
- * part of it.
+ * query and querystring params, the header and cookie params the client lists, and its body). An infinite query's key
+ * ends with `{ infinite: true }`, and a skipped query's is `[method, path, { skipped: true }]`. Transport options such
+ * as `headers`, `signal` and `baseUrl` are never part of a key.
  */
 export function buildQueryKey(
   options: KeyOptions,
   method: string,
   path: string,
   init: object | undefined,
-  infinite: boolean,
+  kind: QueryKind,
 ): readonly unknown[] {
+  if (kind === "skipped") return [...prefix(options), method, path, { skipped: true }];
   const fields = fieldsOf(init);
   const params = paramsIdentity(options, fields?.params);
   const body = fields?.body;
@@ -104,7 +109,7 @@ export function buildQueryKey(
     method,
     path,
     ...(Object.keys(identity).length === 0 ? [] : [identity]),
-    ...(infinite ? [{ infinite: true }] : []),
+    ...(kind === "infinite" ? [{ infinite: true }] : []),
   ];
 }
 

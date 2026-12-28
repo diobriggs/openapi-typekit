@@ -1,5 +1,5 @@
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
-import { createClient } from "openapi-typekit-query";
+import { createClient, type QueryData } from "openapi-typekit-query";
 import type { components, paths } from "../schemas/api.ts";
 
 /*
@@ -10,6 +10,9 @@ import type { components, paths } from "../schemas/api.ts";
 export const api = createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }));
 
 export type Post = components["schemas"]["Post"];
+
+/** What the PATCH of a post resolves to. */
+export type PatchedPost = QueryData<paths, "patch", "/blogposts/{post_id}">;
 
 export interface Page {
   items?: number[];

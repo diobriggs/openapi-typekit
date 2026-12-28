@@ -68,6 +68,39 @@ describe("mutationOptions", () => {
   });
 });
 
+interface RawPaths {
+  "/raw": {
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+        querystring: { "text/plain": string };
+      };
+      requestBody?: never;
+      responses: { 200: { headers: Record<string, unknown>; content: { "application/json": { ok: boolean } } } };
+    };
+  };
+}
+
+test("a param that isn't an object, such as a text querystring, is sent as the definition gives it", async () => {
+  const urls: string[] = [];
+  const raw = createClient(
+    createFetchClient<RawPaths>({
+      baseUrl,
+      fetch: (request) => {
+        urls.push(request.url);
+        return Promise.resolve(Response.json({ ok: true }));
+      },
+    }),
+  );
+  const options = raw.mutationOptions("post", "/raw", { params: { querystring: "a=1&b=2" } });
+  expect(options.mutationKey).toEqual(["post", "/raw", { params: { querystring: "a=1&b=2" } }]);
+  await new MutationObserver(queryClient, options).mutate({ querystringSerializer: (querystring) => querystring });
+  expect(urls).toEqual([`${baseUrl}/raw?a=1&b=2`]);
+});
+
 describe("mutationKey", () => {
   test("is the operation's prefix, or its key with definition-time params", () => {
     expect(api.mutationKey("patch", "/blogposts/{post_id}")).toEqual(["patch", "/blogposts/{post_id}"]);

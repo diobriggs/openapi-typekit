@@ -56,6 +56,11 @@
     "@tanstack/query-core": "^5.80.0",
     "openapi-typekit-fetch": "^1.1.0"
   },
+  "peerDependenciesMeta": {
+    "@tanstack/query-core": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@angular/common": "22.3.4",
     "@angular/core": "22.3.4",

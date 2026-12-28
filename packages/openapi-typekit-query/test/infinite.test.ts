@@ -1,4 +1,4 @@
-import { hashKey, InfiniteQueryObserver, QueryClient } from "@tanstack/query-core";
+import { CancelledError, hashKey, InfiniteQueryObserver, QueryClient } from "@tanstack/query-core";
 import { HttpResponse, http } from "msw/http";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import { createClient } from "openapi-typekit-query";
@@ -100,6 +100,55 @@ describe("infiniteQueryOptions", () => {
     const data = await newQueryClient().infiniteQuery(options);
     expect(data.pages).toEqual([[{ id: "1" }]]);
     expect(bodies).toEqual([{ q: "lamp page 1" }]);
+  });
+
+  test("cancelling the query aborts the page's request", async () => {
+    let aborted = false;
+    server.use(
+      http.get(`${baseUrl}/paginated-data`, async ({ request }) => {
+        await new Promise((resolve) => {
+          request.signal.addEventListener("abort", resolve);
+        });
+        aborted = true;
+        return HttpResponse.json({});
+      }),
+    );
+    const queryClient = newQueryClient();
+    const options = api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 1 } } },
+      { initialPageParam: 0, getNextPageParam: () => undefined },
+    );
+    const fetching = queryClient.infiniteQuery(options).catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await queryClient.cancelQueries({ queryKey: options.queryKey });
+    expect(await fetching).toBeInstanceOf(CancelledError);
+    await expect.poll(() => aborted).toBe(true);
+  });
+
+  test("honors the call's own signal as well as the query's", async () => {
+    server.use(
+      http.get(`${baseUrl}/paginated-data`, async ({ request }) => {
+        await new Promise((resolve) => {
+          request.signal.addEventListener("abort", resolve);
+        });
+        return HttpResponse.json({});
+      }),
+    );
+    const controller = new AbortController();
+    const options = api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 1 } }, signal: controller.signal },
+      { initialPageParam: 0, getNextPageParam: () => undefined },
+    );
+    const fetching = newQueryClient()
+      .infiniteQuery(options)
+      .catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    controller.abort();
+    expect(await fetching).toMatchObject({ name: "AbortError" });
   });
 
   test("a page without a body is null (#2234)", async () => {

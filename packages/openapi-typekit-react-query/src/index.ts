@@ -33,12 +33,14 @@ import {
   type MutationParams,
   type MutationVariables,
   type OperationPaths,
+  type PageParamOption,
   type QueryData,
   type QueryError,
   type QueryFactories,
   type QueryOptionsInit,
   type TaggedInfiniteQueryKey,
   type TaggedQueryKey,
+  type TaggedSkippedQueryKey,
 } from "openapi-typekit-query";
 
 export { isResponseError, ResponseError } from "openapi-typekit-query";
@@ -56,12 +58,6 @@ export type {
 /** A hook's `init`, TanStack options and query client: `init` is optional when the operation requires nothing. */
 type HookArgs<Init, Options> =
   InitParam<Init> extends [Init]
-    ? [init: Init | SkipToken, options?: Options, queryClient?: QueryClient]
-    : [init?: Init | SkipToken, options?: Options, queryClient?: QueryClient];
-
-/** A suspense hook's `init`, TanStack options and query client; suspense queries can't be skipped. */
-type SuspenseHookArgs<Init, Options> =
-  InitParam<Init> extends [Init]
     ? [init: Init, options?: Options, queryClient?: QueryClient]
     : [init?: Init, options?: Options, queryClient?: QueryClient];
 
@@ -71,7 +67,10 @@ type MutationHookArgs<Options> =
     ? [options: Options, queryClient?: QueryClient]
     : [options?: Options, queryClient?: QueryClient];
 
-/** React Query's options for a query of an operation: all but the key and query function, which the hook makes. */
+/**
+ * React Query's options for a query of an operation: all but the key and query function, which the hook makes. When
+ * `Skip` is `SkipToken`, the query can be skipped, so its key can be the skipped query's.
+ */
 type QueryHookOptions<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
@@ -80,17 +79,24 @@ type QueryHookOptions<
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
+  Skip extends SkipToken = never,
 > = Omit<
   UseQueryOptions<
     QueryData<Paths, Method, Path, Parse, Media>,
     QueryError<Paths, Method, Path, Media>,
     TData,
-    TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+    [Skip] extends [never]
+      ? TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+      : | TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+        | TaggedSkippedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
   >,
   "queryKey" | "queryFn"
 >;
 
-/** `useQuery`, typed from the operation. Defined `initialData` makes the data defined, as React Query's does. */
+/**
+ * `useQuery`, typed from the operation. Defined `initialData` makes the data defined, as React Query's does, and an
+ * `init` that may be `skipToken` skips the query (#1941).
+ */
 export interface UseQueryMethod<
   Paths extends DocumentPaths,
   Media extends MediaType = MediaType,
@@ -122,6 +128,18 @@ export interface UseQueryMethod<
       QueryHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData>
     >
   ): UseQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    Parse extends ParseAs = "json",
+    TData = QueryData<Paths, Method, Path, Parse, Media>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<QueryOptionsInit<Paths, Method, Path, Parse>> | SkipToken,
+    options?: QueryHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>,
+    queryClient?: QueryClient,
+  ): UseQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
 }
 
 /** `useSuspenseQuery`, typed from the operation. */
@@ -137,7 +155,7 @@ export type UseSuspenseQueryMethod<
 >(
   method: Method,
   path: Path,
-  ...args: SuspenseHookArgs<
+  ...args: HookArgs<
     QueryOptionsInit<Paths, Method, Path, Parse>,
     Omit<
       UseSuspenseQueryOptions<
@@ -150,12 +168,6 @@ export type UseSuspenseQueryMethod<
     >
   >
 ) => UseSuspenseQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
-
-/** The query param the page param goes in when `init` is an object. */
-interface PageParamName {
-  /** Default: `cursor`. */
-  pageParamName?: string;
-}
 
 /** React Query's options for an infinite query of an operation, and the query param the page param goes in. */
 type InfiniteHookOptions<
@@ -177,7 +189,7 @@ type InfiniteHookOptions<
   >,
   "queryKey" | "queryFn"
 > &
-  PageParamName;
+  PageParamOption<Paths, Method, Path>;
 
 /**
  * `useInfiniteQuery`, typed from the operation. `initialPageParam` is required and used as given (#2715), and `init`
@@ -242,7 +254,7 @@ export type UseSuspenseInfiniteQueryMethod<
     >,
     "queryKey" | "queryFn"
   > &
-    PageParamName,
+    PageParamOption<Paths, Method, Path>,
   queryClient?: QueryClient,
 ) => UseSuspenseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
 

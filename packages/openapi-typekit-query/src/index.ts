@@ -4,8 +4,9 @@ export type {
   DefinedInitialData,
   InfiniteQueryOptionsInit,
   InfiniteQueryOptionsMethod,
+  InfiniteQueryFactoryOptions,
   InfiniteQueryOptionsObject,
-  InfiniteQueryOptionsOptions,
+  InfiniteQueryOptionsResult,
   InitBeforeOptions,
   MutationDefinition,
   MutationKeyMethod,
@@ -15,19 +16,30 @@ export type {
   MutationParams,
   MutationVariables,
   OperationPaths,
+  PageParamOption,
   QueryData,
   QueryError,
   QueryFactories,
+  QueryFactoryOptions,
   QueryKeyMethod,
   QueryOptionsInit,
   QueryOptionsMethod,
   QueryOptionsObject,
-  QueryOptionsOptions,
   QueryOptionsResult,
   RequestMethod,
   TaggedInfiniteQueryKey,
   TaggedQueryKey,
+  TaggedSkippedQueryKey,
 } from "./factories.ts";
 export type { KeyOptions } from "./keys.ts";
 export type { RequestResult } from "./request.ts";
-export type { DocumentPaths, InfiniteMarker, InfiniteQueryKey, KeyIdentity, MutationKey, QueryKey } from "./types.ts";
+export type {
+  DocumentPaths,
+  InfiniteMarker,
+  InfiniteQueryKey,
+  KeyIdentity,
+  MutationKey,
+  QueryKey,
+  SkippedMarker,
+  SkippedQueryKey,
+} from "./types.ts";

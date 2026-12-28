@@ -26,7 +26,9 @@ import type {
   MutationKey,
   OperationError,
   OperationOf,
+  PageParamName,
   QueryKey,
+  SkippedQueryKey,
   SuccessData,
 } from "./types.ts";
 
@@ -78,6 +80,34 @@ export type TaggedQueryKey<
   QueryError<Paths, Method, Path, Media>
 >;
 
+/** A skipped query's key, tagged like the query's own, so reading its cache entry is typed too. */
+export type TaggedSkippedQueryKey<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  Parse extends ParseAs = "json",
+  Media extends MediaType = MediaType,
+  Prefix extends string | undefined = undefined,
+> = DataTag<
+  SkippedQueryKey<Paths, Method, Path, Prefix>,
+  QueryData<Paths, Method, Path, Parse, Media>,
+  QueryError<Paths, Method, Path, Media>
+>;
+
+/** A query's key, which is the skipped query's key too when the query can be skipped. */
+type QueryKeyOf<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  Parse extends ParseAs,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+  Skip extends SkipToken,
+> = [Skip] extends [never]
+  ? TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+  : | TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+    | TaggedSkippedQueryKey<Paths, Method, Path, Parse, Media, Prefix>;
+
 /** An infinite query's key, tagged with its pages' type and its error type. */
 export type TaggedInfiniteQueryKey<
   Paths extends DocumentPaths,
@@ -106,7 +136,7 @@ export interface DefinedInitialData<Data> {
 }
 
 /** The TanStack options `queryOptions` takes: all but the key and query function, which it makes. */
-export type QueryOptionsOptions<Data, Error, TData, Key extends readonly unknown[]> = Omit<
+export type QueryFactoryOptions<Data, Error, TData, Key extends readonly unknown[]> = Omit<
   QueryObserverOptions<Data, Error, TData, Data, Key>,
   "queryKey" | "queryFn"
 >;
@@ -122,7 +152,7 @@ export type QueryOptionsObject<Data, Error, TData, Key extends readonly unknown[
   "queryFn"
 > & { queryFn: QueryFn<Data, Key, Skip> };
 
-/** The TanStack options of a query of an operation. */
+/** The TanStack options of a query of an operation, which can be skipped when `Skip` is `SkipToken`. */
 type OptionsOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
@@ -131,11 +161,12 @@ type OptionsOf<
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
-> = QueryOptionsOptions<
+  Skip extends SkipToken,
+> = QueryFactoryOptions<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
   TData,
-  TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+  QueryKeyOf<Paths, Method, Path, Parse, Media, Prefix, Skip>
 >;
 
 /** What `queryOptions` returns for a query of an operation, whose query function is `skipToken` too when `Skip` is. */
@@ -152,7 +183,7 @@ type ResultOf<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
   TData,
-  TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>,
+  QueryKeyOf<Paths, Method, Path, Parse, Media, Prefix, Skip>,
   Skip
 >;
 
@@ -175,7 +206,7 @@ export interface QueryOptionsMethod<
     method: Method,
     path: Path,
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>,
-    options: Omit<OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData>, "initialData"> &
+    options: Omit<OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
       DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>,
   ): Omit<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
     DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>;
@@ -189,7 +220,7 @@ export interface QueryOptionsMethod<
     path: Path,
     ...args: InitAndOptions<
       InitOf<Paths, Method, Path, Parse>,
-      OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData>
+      OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>
     >
   ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>;
   <
@@ -200,19 +231,26 @@ export interface QueryOptionsMethod<
   >(
     method: Method,
     path: Path,
-    init: InitOf<Paths, Method, Path, Parse> | SkipToken,
-    options?: OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData>,
+    init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>> | SkipToken,
+    options?: OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>,
   ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>;
 }
 
 /** The TanStack options `infiniteQueryOptions` takes: all but the key and query function, which it makes. */
-export type InfiniteQueryOptionsOptions<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
+export type InfiniteQueryFactoryOptions<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
   InfiniteQueryObserverOptions<Data, Error, TData, Key, TPageParam>,
   "queryKey" | "queryFn"
-> & {
-  /** The query param the page param goes in when `init` is an object. Default: `cursor`. */
-  pageParamName?: string;
-};
+>;
+
+/** Where an infinite query's page param goes when its `init` is an object. */
+export interface PageParamOption<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+> {
+  /** One of the operation's query params. Default: `cursor`. */
+  pageParamName?: PageParamName<Paths, Method, Path>;
+}
 
 /** What `infiniteQueryOptions` returns: the caller's options, with the key and query function it makes. */
 export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
@@ -244,13 +282,14 @@ type InfiniteOptionsOf<
   Prefix extends string | undefined,
   TData,
   TPageParam,
-> = InfiniteQueryOptionsOptions<
+> = InfiniteQueryFactoryOptions<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
   TData,
   TaggedInfiniteQueryKey<Paths, Method, Path, TPageParam, Parse, Media, Prefix>,
   TPageParam
->;
+> &
+  PageParamOption<Paths, Method, Path>;
 
 /** What `infiniteQueryOptions` returns for an infinite query of an operation. */
 type InfiniteResultOf<
@@ -308,6 +347,21 @@ export interface InfiniteQueryOptionsMethod<
 }
 
 /**
+ * An operation's key prefix. It's tagged with the operation's data when it's also the key of a call without options,
+ * which an operation that requires no `init` has; otherwise it only matches the operation's queries.
+ */
+type OperationKey<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  Media extends MediaType,
+  Prefix extends string | undefined,
+> =
+  InitParam<InitOf<Paths, Method, Path, "json">> extends [InitOf<Paths, Method, Path, "json">]
+    ? QueryKey<Paths, Method, Path, undefined, Prefix>
+    : TaggedQueryKey<Paths, Method, Path, "json", Media, Prefix, undefined>;
+
+/**
  * `queryKey`: an operation's key prefix, which matches every query of it, or with an `init`, the key of that call's
  * query.
  */
@@ -319,7 +373,7 @@ export interface QueryKeyMethod<
   <Method extends HttpMethod, Path extends OperationPaths<Paths, Method>>(
     method: Method,
     path: Path,
-  ): TaggedQueryKey<Paths, Method, Path, "json", Media, Prefix, undefined>;
+  ): OperationKey<Paths, Method, Path, Media, Prefix>;
   <Method extends HttpMethod, Path extends OperationPaths<Paths, Method>, Parse extends ParseAs = "json">(
     method: Method,
     path: Path,
@@ -415,11 +469,16 @@ export type MutationDefinition<
   Given = undefined,
 > = { params?: Given } & ParseAsOption<OperationOf<Paths, Path, Method>, Parse>;
 
-/** What `mutationOptions` returns: the caller's options, with the key and mutation function it makes. */
+/**
+ * What `mutationOptions` returns: the caller's options, with the key and mutation function it makes. The key is
+ * `NoInfer`, so passing the options inline to a generic call, such as `useMutation(api.mutationOptions(...))`, never
+ * infers the method and path from that call's key type: inferring them from it, before the arguments give them, can
+ * expand the options over every operation of the document and fail with "union type that is too complex to represent".
+ */
 export type MutationOptionsObject<Data, Error, TVariables, TOnMutateResult, Key> = Omit<
   MutationObserverOptions<Data, Error, TVariables, TOnMutateResult>,
   "mutationKey" | "mutationFn"
-> & { mutationKey: Key; mutationFn: MutationFunction<Data, TVariables> };
+> & { mutationKey: NoInfer<Key>; mutationFn: MutationFunction<Data, TVariables> };
 
 /** `mutationOptions`: a TanStack mutation's options for an operation, its key and its mutation function. */
 export type MutationOptionsMethod<
@@ -492,19 +551,39 @@ export type QueryOptionsResult<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
+  Parse extends ParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-  Parse extends ParseAs = "json",
 > = ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>;
+
+/** What `infiniteQueryOptions` returns for an operation, for wrappers that return it (#2178). */
+export type InfiniteQueryOptionsResult<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  TPageParam,
+  Parse extends ParseAs = "json",
+  Media extends MediaType = MediaType,
+  Prefix extends string | undefined = undefined,
+> = InfiniteResultOf<
+  Paths,
+  Method,
+  Path,
+  Parse,
+  Media,
+  Prefix,
+  InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  TPageParam
+>;
 
 /** What `mutationOptions` returns for an operation defined without params, for wrappers that return it (#2178). */
 export type MutationOptionsResult<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
+  Parse extends ParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-  Parse extends ParseAs = "json",
 > = MutationOptionsObject<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
