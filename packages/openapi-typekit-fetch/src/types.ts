@@ -458,11 +458,12 @@ type SuccessMediaType<Operation> =
 
 /**
  * A call's `parseAs`: optional, defaulting to JSON, unless the operation's success responses all have media types
- * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way.
+ * JSON parsing fails on, such as a file or text. Then the call says how to read them, and `json` isn't one way. A media
+ * type is read without its parameters, so `application/json; charset=utf-8` is JSON.
  */
 export type ParseAsOption<Operation, Parse extends ParseAs> = [SuccessMediaType<Operation>] extends [never]
   ? { parseAs?: Parse }
-  : [Extract<SuccessMediaType<Operation>, JSONMediaType | `${string}/*`>] extends [never]
+  : [Extract<BaseMediaType<SuccessMediaType<Operation>>, JSONMediaType | `${string}/*`>] extends [never]
     ? { parseAs: Exclude<Parse, "json"> }
     : { parseAs?: Parse };
 

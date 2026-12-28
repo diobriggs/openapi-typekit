@@ -2,7 +2,8 @@
 
 ## 1.1.0
 
-- The types that describe a call's options are exported, for libraries built on the client such as openapi-typekit-query: `CallInit` (a call's options with its `parseAs`), `ParseAsOption`, `InitParam` (the options argument, optional when nothing is required), `OperationFor` (a path item's operation for a standard or custom method), `CustomMethod` and `PathsWithRequestMethod`. Nothing else changes.
+- The types that describe a call's options are exported, for libraries built on the client such as openapi-typekit-query: `CallInit` (a call's options with its `parseAs`), `ParseAsOption`, `InitParam` (the options argument, optional when nothing is required), `OperationFor` (a path item's operation for a standard or custom method), `CustomMethod` and `PathsWithRequestMethod`.
+- A JSON response whose media type has parameters, such as `application/json; charset=utf-8`, no longer requires `parseAs`: the check for responses that aren't JSON now reads a media type without its parameters, as media types are matched. Before, such a call couldn't be written without a cast, since `parseAs` was required and `json` ruled out.
 
 ## 1.0.0
 
