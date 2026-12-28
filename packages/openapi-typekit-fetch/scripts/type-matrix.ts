@@ -39,7 +39,7 @@ function tsc(args: readonly string[]): { ok: boolean; output: string } {
 
 /**
  * Each config, with the flags it needs on this version. TypeScript 7 removed node10 resolution, which 6 deprecated, and
- * wrappers generic over the path compile from 5.4, as openapi-fetch's do.
+ * TypeScript compiles wrappers generic over the path from 5.4.
  */
 const configs: readonly { readonly name: string; readonly flags: readonly string[] }[] = [
   { name: "bundler", flags: [] },
@@ -50,20 +50,26 @@ const configs: readonly { readonly name: string; readonly flags: readonly string
 ];
 
 /**
- * The most a call's options written inline may cost to check, in types made, against openapi-fetch's on the same
- * document. TypeScript types such options from the options of every operation the path could name, every combination
- * of their parts' shapes, so a part with a further shape multiplies that cost (see CallInit): it was 2.1 to 2.4 times
- * openapi-fetch's when parts had three or four shapes, and is within 6% with two.
+ * The most a call's options written inline may cost to check against openapi-fetch's on the same document, in types
+ * made and in instantiations. TypeScript types such options from the options of every operation the path could name,
+ * every combination of their parts' shapes, so a part with a further shape multiplies the types (see CallInit): about
+ * twice openapi-fetch's when parts had three or four shapes, about 5% more with two. Computing the options one
+ * operation at a time instead cut the types but made several times the instantiations, which is what reaches
+ * TypeScript's limits. The instantiations run about 17% over openapi-fetch's, for options openapi-fetch doesn't have.
  */
-const inlineCostLimit = 1.25;
+const costLimits = { types: 1.25, instantiations: 1.5 } as const;
+
+/** What checking something costs, in each measure costLimits limits. */
+type Cost = Record<keyof typeof costLimits, number>;
 
 /** How many paths the large document has. */
 const largePaths = 300;
 
 /**
- * A document whose operations each have their own types, as large real documents' do, with every option part that
- * depends on the operation: required and optional query params, required and optional bodies, and responses that are
- * JSON or text, which require `parseAs`.
+ * A document whose operations each have their own types, as large real documents' do: required and optional query
+ * params, required and optional bodies, and responses that are JSON or text, which require `parseAs`. It has no
+ * `querystring` params, which openapi-fetch doesn't send, so both clients check the same options. Every option part's
+ * shapes count without them, since TypeScript combines each shape of each part whatever the operations hold.
  */
 function largeDocument(count: number): string {
   const paths = Array.from({ length: count }, (_, n) => {
@@ -117,16 +123,16 @@ export const created = client.POST("/r${String(largePaths - 2)}/items/{id}", {
 `,
 } as const;
 
-/** The types a client's two calls with options written inline make, beyond what the client and document make. */
-function inlineCost(directory: string, client: keyof typeof clientImports): number {
-  const made = (probe: keyof typeof probeBodies): number => {
+/** What a client's two calls with options written inline cost, beyond what the client and document cost. */
+function inlineCost(directory: string, client: keyof typeof clientImports): Cost {
+  const made = (probe: keyof typeof probeBodies): Cost => {
     const name = `${client}-${probe}`;
     writeFileSync(
       path.join(directory, `${name}.ts`),
       `${clientImports[client]}\nimport type { paths } from "./large.js";\n\nconst client = createClient<paths>({ baseUrl: "https://api.example.com" });\n${probeBodies[probe]}`,
     );
     const config = path.join(directory, `${name}.json`);
-    // Only the types made are counted; the configs above check the declarations, which openapi-fetch's fail on 5.2.
+    // Only the cost is measured; the configs above check the declarations, which openapi-fetch's fail on 5.2.
     writeFileSync(
       config,
       `${JSON.stringify({
@@ -137,10 +143,15 @@ function inlineCost(directory: string, client: keyof typeof clientImports): numb
     );
     const { ok, output } = tsc(["-p", config, "--extendedDiagnostics"]);
     const types = /^Types:\s+(\d+)$/m.exec(output)?.[1];
-    if (!ok || types === undefined) throw new Error(`The ${name} probe didn't check:\n${output}`);
-    return Number(types);
+    const instantiations = /^Instantiations:\s+(\d+)$/m.exec(output)?.[1];
+    if (!ok || types === undefined || instantiations === undefined) {
+      throw new Error(`The ${name} probe didn't check:\n${output}`);
+    }
+    return { types: Number(types), instantiations: Number(instantiations) };
   };
-  return made("calls") - made("none");
+  const calls = made("calls");
+  const none = made("none");
+  return { types: calls.types - none.types, instantiations: calls.instantiations - none.instantiations };
 }
 
 /** Generates the large document's types with this repository's openapi-typekit and compares the clients' cost. */
@@ -157,9 +168,11 @@ function checkInlineCost(): boolean {
     });
     const ours = inlineCost(directory, "openapi-typekit-fetch");
     const theirs = inlineCost(directory, "openapi-fetch");
-    const ok = ours <= theirs * inlineCostLimit;
+    const ok =
+      ours.types <= theirs.types * costLimits.types &&
+      ours.instantiations <= theirs.instantiations * costLimits.instantiations;
     console.log(
-      `${ok ? "ok" : "not ok"} - TypeScript ${version}, options written inline on a document of ${String(largePaths)} paths: ${String(ours)} types, openapi-fetch's ${String(theirs)}`,
+      `${ok ? "ok" : "not ok"} - TypeScript ${version}, options written inline on a document of ${String(largePaths)} paths: ${String(ours.types)} types and ${String(ours.instantiations)} instantiations, openapi-fetch's ${String(theirs.types)} and ${String(theirs.instantiations)}`,
     );
     return ok;
   } finally {

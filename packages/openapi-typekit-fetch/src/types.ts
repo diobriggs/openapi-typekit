@@ -475,7 +475,8 @@ export type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init]
  * Each part that depends on the operation (`body`, `querystringSerializer`, `parseAs`) has two shapes, required or
  * optional, and computes its value's type apart. TypeScript types options written inline from the options of every
  * operation the path could name, every combination of their parts' shapes, so each further shape multiplies that type
- * and slows the first call on a large document.
+ * and slows the first call on a large document. `params` resolves for one operation at a time, as ParamsOption
+ * distributes over it, so its shapes don't multiply.
  */
 export type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
 

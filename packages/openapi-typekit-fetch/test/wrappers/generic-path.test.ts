@@ -5,7 +5,7 @@ import type { paths } from "../openapi32/schemas/openapi32.ts";
 
 /*
  * Wrappers generic over the path, written as openapi-fetch's are: they take a call's options typed FetchOptions and
- * pass them on. TypeScript compiles them from 5.4, as openapi-fetch's, so the type matrix checks them from 5.4
+ * pass them on. TypeScript compiles them from 5.4, so the type matrix checks them from 5.4
  * (test/types/tsconfig.wrappers.json).
  */
 test("takes options typed FetchOptions from a wrapper generic over the path", () => {
