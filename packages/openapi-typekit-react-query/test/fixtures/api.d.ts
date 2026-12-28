@@ -16,6 +16,7 @@ export interface paths {
                 query: {
                     limit: number;
                     cursor?: number;
+                    page?: number;
                 };
                 header?: never;
                 path?: never;

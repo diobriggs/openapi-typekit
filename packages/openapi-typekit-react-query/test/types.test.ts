@@ -1,8 +1,16 @@
-import type { InfiniteData } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import {
   createClient,
   isResponseError,
+  type KeyOptions,
   type MethodResponse,
   type OpenapiQueryClient,
   type UseMutationMethod,
@@ -52,6 +60,31 @@ describe("hooks", () => {
     expectTypeOf(component).toBeFunction();
   });
 
+  test("a query that may be skipped has the skipped key in its options' types, and only then", () => {
+    const component = (): void => {
+      const maybe = Math.random() > 0.5 ? { params: { path: { post_id: "1" } } } : skipToken;
+      api.useQuery("get", "/blogposts/{post_id}", maybe, {
+        enabled: (query) => {
+          expectTypeOf<{ readonly skipped: true }>().toExtend<(typeof query.queryKey)[2]>();
+          return query.state.status !== "error";
+        },
+      });
+      api.useQuery(
+        "get",
+        "/blogposts/{post_id}",
+        { params: { path: { post_id: "1" } } },
+        {
+          enabled: (query) => {
+            expectTypeOf<{ readonly skipped: true }>().not.toExtend<(typeof query.queryKey)[2]>();
+            return query.state.status !== "error";
+          },
+        },
+      );
+      api.useQuery("get", "/blogposts", Math.random() > 0.5 ? undefined : skipToken);
+    };
+    expectTypeOf(component).toBeFunction();
+  });
+
   test("useInfiniteQuery and useSuspenseInfiniteQuery are typed from the operation", () => {
     const component = (): void => {
       const pages = api.useInfiniteQuery(
@@ -91,5 +124,67 @@ describe("hooks", () => {
     expectTypeOf(api).toExtend<OpenapiQueryClient<paths>>();
     expectTypeOf(api.useQuery).toExtend<UseQueryMethod<paths>>();
     expectTypeOf(api.useMutation).toExtend<UseMutationMethod<paths>>();
+  });
+});
+
+describe("the factories", () => {
+  test("React Query's own hooks take their options, typed", () => {
+    const Component = (): void => {
+      const post = useQuery(api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } } }));
+      expectTypeOf(post.data).toEqualTypeOf<Post | undefined>();
+      const seeded = useQuery(api.queryOptions("get", "/string-array", undefined, { initialData: ["a"] }));
+      expectTypeOf(seeded.data).toEqualTypeOf<string[]>();
+      const skipped = useQuery(api.queryOptions("get", "/blogposts/{post_id}", skipToken));
+      expectTypeOf(skipped.data).toEqualTypeOf<Post | undefined>();
+      const suspense = useSuspenseQuery(api.queryOptions("get", "/string-array"));
+      expectTypeOf(suspense.data).toEqualTypeOf<string[]>();
+      const pages = useInfiniteQuery(
+        api.infiniteQueryOptions(
+          "get",
+          "/paginated-data",
+          { params: { query: { limit: 10 } } },
+          { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
+        ),
+      );
+      expectTypeOf(pages.data).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
+      const update = useMutation(
+        api.mutationOptions("patch", "/blogposts/{post_id}", { params: { path: { post_id: "1" } } }),
+      );
+      expectTypeOf(update.data).toEqualTypeOf<{ status: string } | undefined>();
+    };
+    expectTypeOf(Component).toBeFunction();
+  });
+
+  test("pageParamName is one of the operation's query params (#2864)", () => {
+    const component = (): void => {
+      const init = { params: { query: { limit: 10 } } };
+      const getNextPageParam = () => undefined;
+      api.useInfiniteQuery("get", "/paginated-data", init, {
+        pageParamName: "cursor",
+        initialPageParam: 0,
+        getNextPageParam,
+      });
+      api.useInfiniteQuery("get", "/paginated-data", init, {
+        // @ts-expect-error -- not a query param of the operation
+        pageParamName: "cursr",
+        initialPageParam: 0,
+        getNextPageParam,
+      });
+      api.useSuspenseInfiniteQuery("get", "/paginated-data", init, {
+        // @ts-expect-error -- not a query param of the operation
+        pageParamName: "cursr",
+        initialPageParam: 0,
+        getNextPageParam,
+      });
+    };
+    expectTypeOf(component).toBeFunction();
+  });
+
+  test("a client given options typed KeyOptions may or may not have a prefix, and its keys say so", () => {
+    function makeApi(options?: KeyOptions) {
+      return createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }), options);
+    }
+    const key = makeApi().queryKey("get", "/string-array");
+    if (key.length === 2) expectTypeOf(key[0]).toEqualTypeOf<"get">();
   });
 });

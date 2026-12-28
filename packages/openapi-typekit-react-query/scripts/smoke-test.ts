@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -145,6 +145,22 @@ function pack(root: string, project: string): string {
   return path.join(project, npm(["pack", "--silent", "--pack-destination", project], root).trim());
 }
 
+/** The folders of every installed copy of a package under a project's node_modules, nested copies included. */
+function copiesOf(name: string, modules: string): string[] {
+  const copies = existsSync(path.join(modules, name, "package.json")) ? [path.join(modules, name)] : [];
+  for (const entry of readdirSync(modules, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const packages = entry.name.startsWith("@")
+      ? readdirSync(path.join(modules, entry.name)).map((scoped) => path.join(modules, entry.name, scoped))
+      : [path.join(modules, entry.name)];
+    for (const folder of packages) {
+      const nested = path.join(folder, "node_modules");
+      if (existsSync(nested)) copies.push(...copiesOf(name, nested));
+    }
+  }
+  return copies;
+}
+
 function check(condition: boolean, message: string): void {
   if (!condition) throw new Error(`Smoke test failed: ${message}`);
   console.log(`ok - ${message}`);
@@ -165,6 +181,10 @@ try {
   writeFileSync(path.join(project, "render.cjs"), RENDER_CJS);
   for (const file of ["consumer.ts", "consumer.mts", "consumer.cts"]) writeFileSync(path.join(project, file), CONSUMER);
   npm(["install", "--no-audit", "--no-fund", "--ignore-scripts", ...peers, ...packages], project);
+
+  // openapi-typekit-query's query-core peer is optional, so npm leaves it to React Query's own copy, which it pins.
+  const copies = copiesOf("@tanstack/query-core", path.join(project, "node_modules"));
+  check(copies.length === 1, `the project has one copy of @tanstack/query-core (found ${String(copies.length)})`);
 
   const expected = JSON.stringify(RUNTIME_EXPORTS);
   check(node(["imported.mjs"], project) === expected, "import gives exactly the listed runtime exports");

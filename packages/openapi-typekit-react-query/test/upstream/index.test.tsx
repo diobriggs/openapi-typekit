@@ -1172,6 +1172,9 @@ describe("client", () => {
             {
               getNextPageParam: (lastPage) => lastPage.nextPage,
               initialPageParam: 0,
+              // Intended difference: pageParamName is one of the operation's query params (#2864), and the document
+              // doesn't declare follow_cursor. The request is still checked.
+              // @ts-expect-error -- not a query param of the operation
               pageParamName: "follow_cursor",
             },
           ),

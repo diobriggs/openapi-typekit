@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, skipToken } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import { HttpResponse } from "msw/http";
@@ -199,6 +199,20 @@ describe("what openapi-react-query never tested", () => {
       expect(result.current.infinite.data?.pages).toEqual([{ items: [1], nextPage: 2 }]);
     });
     expect(result.current.infinite.hasNextPage).toBe(true);
+  });
+
+  test("a skipped query never takes over a live query's cache entry", async () => {
+    useMockRequestHandler({ baseUrl, method: "get", path: "/blogposts", status: 200, body: [post] });
+    const api = newApi();
+    const { result } = renderHook(
+      () => ({ live: api.useQuery("get", "/blogposts"), skipped: api.useQuery("get", "/blogposts", skipToken) }),
+      { wrapper: wrapperFor(newQueryClient()) },
+    );
+    await waitFor(() => {
+      expect(result.current.live.data).toEqual([post]);
+    });
+    expect(result.current.live.error).toBeNull();
+    expect(result.current.skipped).toMatchObject({ status: "pending", fetchStatus: "idle", data: undefined });
   });
 
   test("a page without a body is null", async () => {

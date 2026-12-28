@@ -20,6 +20,7 @@ them, apart from the changes below.
   - **An empty init identifies nothing.** `queryOptions("get", "/string-array")` and the same call with `{}` share one key, so `useQueries` with both fetches three queries, not four.
   - **An OK response without a body is `null`,** for mutations too (#2234). openapi-react-query returned `undefined` from a mutation, and a query of a `200` without a body failed parsing it as JSON. Here the response leaves out the `Content-Length: 10` upstream declared, since msw 3 waits for the 10 bytes it declares.
   - **The `DataTag` test passes.** It failed on 0.5.4.
+  - **`pageParamName` is one of the operation's query params** (#2864). One test pages with `follow_cursor`, which the document doesn't declare. It keeps the name, with the type error expected, so its requests are still checked.
 - **Waiting for a mutation to settle.** Four mutation tests waited for `isPending` to be false. That's also its value before the mutation starts, and in this environment the first check can come before the mutation does, so they wait for `isSuccess` or `isError` instead. openapi-react-query 0.5.4 itself, on openapi-fetch, fails the first of them unchanged here.
 - **Formatting:** Prettier, as everywhere in this repository.
 
