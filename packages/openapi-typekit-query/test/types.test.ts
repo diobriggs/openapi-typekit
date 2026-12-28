@@ -407,7 +407,12 @@ describe("a client of any paths", () => {
     queryClient.setQueryData(anyApi.queryKey("get", "/anything"), { id: 1 });
     expect(queryClient.getQueryData(anyApi.queryKey("get", "/anything"))).toEqual({ id: 1 });
     const error = new QueryObserver(queryClient, options).getCurrentResult().error;
-    if (isResponseError(error)) expectTypeOf(error.body).toBeAny();
+    if (isResponseError(error) && error.status === 302) expectTypeOf(error.body).toBeAny();
+    if (isResponseError(error) && error.status === 404) expectTypeOf(error.body).toBeAny();
+    if (isResponseError(error) && error.status === 500) expectTypeOf(error.body).toBeAny();
+    // An opaque response's body can't be read, whatever the document says.
+    if (isResponseError(error) && error.status === 0)
+      expectTypeOf(error.body).toEqualTypeOf<Record<string, undefined>>();
   });
 });
 
