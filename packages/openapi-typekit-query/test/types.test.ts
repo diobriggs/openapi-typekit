@@ -11,6 +11,7 @@ import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import {
   createClient,
   type InfiniteQueryKey,
+  type InfiniteQueryOptionsInit,
   type InfiniteQueryOptionsResult,
   isResponseError,
   type KeyOptions,
@@ -179,7 +180,7 @@ describe("queryOptions", () => {
     const pages = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      { params: { query: { limit: 2 } } },
+      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     expectTypeOf(pages).toExtend<Pages>();
@@ -236,7 +237,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      { params: { query: { limit: 2 } } },
+      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
       { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
     );
     expectTypeOf(new InfiniteQueryObserver(queryClient, options).getCurrentResult().data).toEqualTypeOf<
@@ -248,30 +249,23 @@ describe("infiniteQueryOptions", () => {
   test("passed inline to a generic call, the options' types don't grow too complex to represent", () => {
     const observer = new InfiniteQueryObserver(
       queryClient,
-      api.infiniteQueryOptions(
-        "get",
-        "/paginated-data",
-        { params: { query: { limit: 2 } } },
-        { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
-      ),
+      api.infiniteQueryOptions("get", "/paginated-data", (cursor) => ({ params: { query: { limit: 2, cursor } } }), {
+        initialPageParam: 0,
+        getNextPageParam: (lastPage) => lastPage.nextPage,
+      }),
     );
     expectTypeOf(observer.getCurrentResult().data).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
   });
 
   test("page params are typed from initialPageParam", () => {
-    api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      { params: { query: { limit: 2 } } },
-      {
-        initialPageParam: "start",
-        getNextPageParam: (lastPage, _pages, lastPageParam) => {
-          expectTypeOf(lastPage).toEqualTypeOf<Page>();
-          expectTypeOf(lastPageParam).toEqualTypeOf<string>();
-          return undefined;
-        },
+    api.infiniteQueryOptions("get", "/paginated-data", (cursor) => ({ params: { query: { limit: 2, cursor } } }), {
+      initialPageParam: 0,
+      getNextPageParam: (lastPage, _pages, lastPageParam) => {
+        expectTypeOf(lastPage).toEqualTypeOf<Page>();
+        expectTypeOf(lastPageParam).toEqualTypeOf<number>();
+        return undefined;
       },
-    );
+    });
     api32.infiniteQueryOptions(
       "query",
       "/items",
@@ -287,7 +281,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      { params: { query: { limit: 2 } } },
+      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
       {
         initialPageParam: 0,
         getNextPageParam: () => undefined,
@@ -303,36 +297,36 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      { params: { query: { limit: 2 } } },
+      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
       { initialPageParam: 0, getNextPageParam: () => undefined, initialData: { pages: [], pageParams: [] } },
     );
     expectTypeOf(options.initialData).toEqualTypeOf<InfiniteData<Page, number> | (() => InfiniteData<Page, number>)>();
   });
 
-  test("pageParamName is one of the operation's query params (#2864)", () => {
-    const init = { params: { query: { limit: 2 } } };
-    const getNextPageParam = () => undefined;
-    api.infiniteQueryOptions("get", "/paginated-data", init, {
-      pageParamName: "cursor",
-      initialPageParam: 0,
-      getNextPageParam,
-    });
-    api.infiniteQueryOptions("get", "/paginated-data", init, {
-      // @ts-expect-error -- not a query param of the operation
-      pageParamName: "cursr",
-      initialPageParam: 0,
-      getNextPageParam,
-    });
+  test("init is a function of the page param, which places it, so the document checks where it goes and its type", () => {
+    // Type checks only: the calls with errors aren't run.
+    const check = (): void => {
+      const page = { initialPageParam: 0, getNextPageParam: () => undefined };
+      // @ts-expect-error -- an object init: the function places the page param
+      api.infiniteQueryOptions("get", "/paginated-data", { params: { query: { limit: 2 } } }, page);
+      const byCursor = (cursor: number) => ({ params: { query: { limit: 2, cursor } } });
+      // @ts-expect-error -- pageParamName: the function places the page param
+      api.infiniteQueryOptions("get", "/paginated-data", byCursor, { ...page, pageParamName: "cursor" });
+      const byText = (cursor: string) => ({ params: { query: { limit: 2, cursor } } });
+      // @ts-expect-error -- cursor is a number, and this page param a string
+      api.infiniteQueryOptions("get", "/paginated-data", byText, page);
+    };
+    expectTypeOf(check).toBeFunction();
   });
 
   test("TanStack's required page options are required (#2458)", () => {
-    const init = { params: { query: { limit: 2 } } };
+    const init = (cursor: number) => ({ params: { query: { limit: 2, cursor } } });
     // @ts-expect-error -- getNextPageParam is required
     api.infiniteQueryOptions("get", "/paginated-data", init, { initialPageParam: 0 });
     // @ts-expect-error -- initialPageParam is required
     api.infiniteQueryOptions("get", "/paginated-data", init, { getNextPageParam: () => 1 });
     // @ts-expect-error -- the operation requires a limit
-    api.infiniteQueryOptions("get", "/paginated-data", {}, { initialPageParam: 0, getNextPageParam: () => 1 });
+    api.infiniteQueryOptions("get", "/paginated-data", () => ({}), { initialPageParam: 0, getNextPageParam: () => 1 });
   });
 
   test("infinite keys are exact tuples ending with the marker", () => {
@@ -354,27 +348,27 @@ describe("a document whose operations each have their own types", () => {
       distinct.infiniteQueryOptions(
         "get",
         "/r0/items",
-        { params: { query: { limit: 20 } } },
+        (cursor) => ({ params: { query: { limit: 20, ...(cursor === undefined ? {} : { cursor }) } } }),
         { initialPageParam: undefined as string | undefined, getNextPageParam: (page) => page.next },
       ),
     );
     expectTypeOf(observer.getCurrentResult().data?.pages[0]?.items0).toEqualTypeOf<string[] | undefined>();
   });
 
-  test("a wrapper generic over the path takes an object init", () => {
+  test("a wrapper generic over the path takes an init function", () => {
     function feed<FeedPath extends "/r0/items" | "/r1/items">(
       path: FeedPath,
-      init: QueryOptionsInit<distinctPaths, "get", FeedPath>,
+      init: InfiniteQueryOptionsInit<distinctPaths, "get", FeedPath, string>,
     ) {
       return distinct.infiniteQueryOptions("get", path, init, {
-        initialPageParam: undefined as string | undefined,
+        initialPageParam: "start",
         getNextPageParam: () => undefined,
       });
     }
-    expect(feed("/r1/items", { params: { query: { limit: 5 } } }).queryKey).toEqual([
+    expect(feed("/r1/items", (cursor) => ({ params: { query: { limit: 5, cursor } } })).queryKey).toEqual([
       "get",
       "/r1/items",
-      { params: { query: { limit: 5 } } },
+      { params: { query: { limit: 5, cursor: "start" } } },
       { infinite: true },
     ]);
   });

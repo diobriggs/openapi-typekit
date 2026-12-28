@@ -16,7 +16,6 @@ export type {
   MutationParams,
   MutationVariables,
   OperationPaths,
-  PageParamOption,
   QueryData,
   QueryError,
   QueryFactories,
