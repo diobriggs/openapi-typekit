@@ -42,7 +42,10 @@ export interface OutcomeDifference extends Difference {
 
 type Fields = Readonly<Record<string, unknown>>;
 
-/** The parts of a call that identify the resource: its path, query and querystring params, and its body. */
+/**
+ * The parts of a call that identify the resource: its path, query and querystring params, its body, and its `parseAs`
+ * when it isn't JSON, since it changes the data.
+ */
 function identityOf(init: Fields): Fields | undefined {
   const params = init.params as Fields | undefined;
   const keyParams = Object.fromEntries(
@@ -51,6 +54,7 @@ function identityOf(init: Fields): Fields | undefined {
   const identity = {
     ...(Object.keys(keyParams).length === 0 ? {} : { params: keyParams }),
     ...(init.body === undefined ? {} : { body: init.body }),
+    ...(init.parseAs === undefined || init.parseAs === "json" ? {} : { parseAs: init.parseAs }),
   };
   return Object.keys(identity).length === 0 ? undefined : identity;
 }
@@ -64,7 +68,10 @@ export const KEY_DIFFERENCES: readonly KeyDifference[] = [
       const init = testCase.init ?? {};
       const params = (init.params ?? {}) as Fields;
       return (
-        Object.keys(init).some((key) => key !== "params" && key !== "body") || "header" in params || "cookie" in params
+        Object.keys(init).some((key) => !["params", "body", "parseAs"].includes(key)) ||
+        init.parseAs === "json" ||
+        "header" in params ||
+        "cookie" in params
       );
     },
     apply: (upstreamKey) => {

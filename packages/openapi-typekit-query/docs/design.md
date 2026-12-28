@@ -45,7 +45,7 @@ openapi-react-query 0.5.4 is the TanStack Query layer for openapi-fetch, and ope
 `createClient(fetchClient, options?)` returns, for one openapi-typekit-fetch client:
 
 - **`queryOptions(method, path, init?, options?)`**: TanStack's query options, with a key tagged with its data and error types (`DataTag`) and a query function. `init` may be `skipToken`. Three overloads keep what TanStack's adapters read: defined `initialData` makes the data defined, and an `init` that may be `skipToken` makes the query function `skipToken` too; otherwise the query function is a plain function. (The build first inferred a `Skip` type parameter; inference falls back to its constraint whenever an `init` is passed, so the overloads replaced it.)
-- **`infiniteQueryOptions(method, path, init, options)`**: the page param goes in `params.query[pageParamName]` (default `cursor`), or `init` is a function of it. An object `init` is typed without the page param, so there's no placeholder, `pageParamName` must name a declared query param and is required without `cursor`, and the page param's type must fit it; the object and function forms are separate overloads. `initialPageParam` is required and used as given; its type types the page params. The same defined-`initialData` overload applies.
+- **`infiniteQueryOptions(method, path, init, options)`**: the page param goes in `params.query[pageParamName]` (default `cursor`), or `init` is a function of it. `initialPageParam` is required and used as given; its type types the page params. The same defined-`initialData` overload applies.
 - **`mutationOptions(method, path, options?)`**: params given here are part of the key and sent with every call; `mutate()`'s variables leave them out, so they can't be overridden. `parseAs` is given here too, so the data type is known when the mutation is defined.
 - **`queryKey(method, path, init?)`, `mutationKey(method, path, params?)`**: the keys the factories make; with only a method and path, the prefix.
 - **`request(method, path, init)`**: the one request function, resolving to `{ data, response }`, with OpenAPI 3.2 custom methods.
@@ -55,7 +55,7 @@ The factories put their key and function after the caller's options, so an untyp
 
 ### Keys
 
-- **Query key:** `[method, path]`, or `[method, path, { params, body }]` with the path, query and querystring params, the listed header and cookie params, and the body. Params that are all `undefined`, and empty param objects, are left out. Transport options never are part of it (#2516).
+- **Query key:** `[method, path]`, or `[method, path, { params, body, parseAs }]` with the path, query and querystring params, the listed header and cookie params, the body, and `parseAs` when it isn't JSON, since it changes the data. Params that are all `undefined`, and empty param objects, are left out. Transport options never are part of it (#2516).
 - **Infinite key:** the query key followed by `{ infinite: true }` (#2184). An optional identity is typed as two exact tuples, since a required marker can't follow an optional element.
 - **Mutation key:** `[method, path]`, with `{ params }` given at definition.
 - **Bodies TanStack's JSON hashing can't keep apart** (FormData, Blob, streams, URLSearchParams, Map, BigInt) throw. JSON values, arrays and plain objects of them, and values with `toJSON`, such as dates, are keyed.

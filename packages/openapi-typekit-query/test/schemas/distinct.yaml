@@ -1,0 +1,158 @@
+openapi: 3.1.0
+info:
+  title: Distinct operations
+  version: 1.0.0
+  description: >-
+    Operations that each have their own types, as many real documents do, for checking that the factories' types stay
+    within what the compiler can represent when every operation's types differ.
+paths:
+  /r0/items:
+    get:
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: q0
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of items.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items0:
+                    type: array
+                    items:
+                      type: string
+                  next:
+                    type: string
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name0]
+              properties:
+                name0:
+                  type: string
+      responses:
+        "201":
+          description: The created item.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created0:
+                    type: string
+  /r1/items:
+    get:
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: q1
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of items.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items1:
+                    type: array
+                    items:
+                      type: string
+                  next:
+                    type: string
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name1]
+              properties:
+                name1:
+                  type: string
+      responses:
+        "201":
+          description: The created item.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created1:
+                    type: string
+  /r2/items:
+    get:
+      parameters:
+        - in: query
+          name: cursor
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+        - in: query
+          name: q2
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of items.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items2:
+                    type: array
+                    items:
+                      type: string
+                  next:
+                    type: string
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name2]
+              properties:
+                name2:
+                  type: string
+      responses:
+        "201":
+          description: The created item.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created2:
+                    type: string
