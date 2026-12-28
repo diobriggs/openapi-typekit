@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, skipToken } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
-import { HttpResponse, http } from "msw/http";
+import { HttpResponse } from "msw/http";
 import { createClient, isResponseError, type OpenapiQueryClient } from "openapi-typekit-react-query";
 import { type ReactNode, StrictMode, Suspense } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, test } from "vitest";
@@ -213,41 +213,6 @@ describe("what openapi-react-query never tested", () => {
     });
     expect(result.current.live.error).toBeNull();
     expect(result.current.skipped).toMatchObject({ status: "pending", fetchStatus: "idle", data: undefined });
-  });
-
-  test("an init function places the page param, and an object init puts it in pageParamName's query param", async () => {
-    const searches = new Set<string>();
-    server.use(
-      http.get(`${baseUrl}/paginated-data`, ({ request }) => {
-        searches.add(new URL(request.url).search);
-        return HttpResponse.json({ items: [1] });
-      }),
-    );
-    const api = newApi();
-    const { result } = renderHook(
-      () => ({
-        byFunction: api.useInfiniteQuery(
-          "get",
-          "/paginated-data",
-          (page) => ({ params: { query: { limit: 1, page } } }),
-          {
-            initialPageParam: 3,
-            getNextPageParam: () => undefined,
-          },
-        ),
-        byName: api.useInfiniteQuery(
-          "get",
-          "/paginated-data",
-          { params: { query: { limit: 2 } } },
-          { pageParamName: "page", initialPageParam: 4, getNextPageParam: () => undefined },
-        ),
-      }),
-      { wrapper: wrapperFor(newQueryClient()) },
-    );
-    await waitFor(() => {
-      expect(result.current.byFunction.isSuccess && result.current.byName.isSuccess).toBe(true);
-    });
-    expect([...searches].sort()).toEqual(["?limit=1&page=3", "?limit=2&page=4"]);
   });
 
   test("a page without a body is null", async () => {

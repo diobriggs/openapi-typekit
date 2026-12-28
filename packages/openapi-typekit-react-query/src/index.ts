@@ -21,7 +21,6 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import type { Client, InitParam, ParseAs } from "openapi-typekit-fetch";
-import { type PageFunction, type PageParamOption, toPageFunction } from "./page-param.ts";
 import type { HttpMethod, MediaType } from "openapi-typekit-fetch/helpers";
 import {
   createClient as createQueryFactories,
@@ -34,6 +33,7 @@ import {
   type MutationParams,
   type MutationVariables,
   type OperationPaths,
+  type PageParamOption,
   type QueryData,
   type QueryError,
   type QueryFactories,
@@ -169,20 +169,6 @@ export type UseSuspenseQueryMethod<
   >
 ) => UseSuspenseQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
 
-/**
- * An infinite hook's `init`: the call's options, whose `params.query[pageParamName]` gets each page param, as
- * openapi-react-query takes it, or a function of the page param that returns them, as openapi-typekit-query takes it.
- */
-type InfiniteHookInit<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends OperationPaths<Paths, Method>,
-  TPageParam,
-  Parse extends ParseAs,
-> =
-  | InitBeforeOptions<QueryOptionsInit<Paths, Method, Path, Parse>>
-  | InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>;
-
 /** React Query's options for an infinite query of an operation, and the query param the page param goes in. */
 type InfiniteHookOptions<
   Paths extends DocumentPaths,
@@ -223,7 +209,7 @@ export interface UseInfiniteQueryMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteHookInit<Paths, Method, Path, TPageParam, Parse>,
+    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
     options: Omit<InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
       DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>,
     queryClient?: QueryClient,
@@ -237,7 +223,7 @@ export interface UseInfiniteQueryMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteHookInit<Paths, Method, Path, TPageParam, Parse>,
+    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
     options: InfiniteHookOptions<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>,
     queryClient?: QueryClient,
   ): UseInfiniteQueryResult<TData, QueryError<Paths, Method, Path, Media>>;
@@ -257,7 +243,7 @@ export type UseSuspenseInfiniteQueryMethod<
 >(
   method: Method,
   path: Path,
-  init: InfiniteHookInit<Paths, Method, Path, TPageParam, Parse>,
+  init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
   options: Omit<
     UseSuspenseInfiniteQueryOptions<
       QueryData<Paths, Method, Path, Parse, Media>,
@@ -351,7 +337,7 @@ interface RuntimeFactories {
   infiniteQueryOptions(
     method: string,
     path: string,
-    init: PageFunction,
+    init: object | ((pageParam: unknown) => object) | undefined,
     options: object,
   ): UseInfiniteQueryOptions & UseSuspenseInfiniteQueryOptions;
   mutationOptions(method: string, path: string, options?: object): UseMutationOptions<unknown, Error, unknown>;
@@ -376,14 +362,14 @@ interface RuntimeHooks {
   useInfiniteQuery(
     method: string,
     path: string,
-    init: object | undefined,
+    init: object | ((pageParam: unknown) => object) | undefined,
     options: object,
     queryClient?: QueryClient,
   ): UseInfiniteQueryResult;
   useSuspenseInfiniteQuery(
     method: string,
     path: string,
-    init: object | undefined,
+    init: object | ((pageParam: unknown) => object) | undefined,
     options: object,
     queryClient?: QueryClient,
   ): UseSuspenseInfiniteQueryResult;
@@ -411,17 +397,10 @@ export function createClient<
       useQuery(runtime.queryOptions(method, path, init, queryOptions), queryClient),
     useSuspenseQuery: (method, path, init, queryOptions, queryClient) =>
       useSuspenseQuery(runtime.queryOptions(method, path, init, queryOptions), queryClient),
-    useInfiniteQuery: (method, path, init, infiniteOptions, queryClient) => {
-      const paged = toPageFunction(init, infiniteOptions);
-      return useInfiniteQuery(runtime.infiniteQueryOptions(method, path, paged.init, paged.options), queryClient);
-    },
-    useSuspenseInfiniteQuery: (method, path, init, infiniteOptions, queryClient) => {
-      const paged = toPageFunction(init, infiniteOptions);
-      return useSuspenseInfiniteQuery(
-        runtime.infiniteQueryOptions(method, path, paged.init, paged.options),
-        queryClient,
-      );
-    },
+    useInfiniteQuery: (method, path, init, infiniteOptions, queryClient) =>
+      useInfiniteQuery(runtime.infiniteQueryOptions(method, path, init, infiniteOptions), queryClient),
+    useSuspenseInfiniteQuery: (method, path, init, infiniteOptions, queryClient) =>
+      useSuspenseInfiniteQuery(runtime.infiniteQueryOptions(method, path, init, infiniteOptions), queryClient),
     useMutation: (method, path, mutationOptions, queryClient) =>
       useMutation(runtime.mutationOptions(method, path, mutationOptions), queryClient),
   };
