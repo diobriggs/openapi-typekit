@@ -101,8 +101,12 @@ type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends rea
     : FirstPresent<T, Rest>
   : never;
 
-/** The response for the first error status a response map has: 5XX, then 4XX, then `default`. */
-export type FirstErrorStatus<T> = FirstPresent<T, ErrorStatusOrder>;
+/**
+ * The response for the first error status a response map has: 5XX, then 4XX, then `default`. A response map typed
+ * `any` gives `any`, as in openapi-typescript-helpers.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
+export type FirstErrorStatus<T> = IsAny<T> extends true ? any : FirstPresent<T, ErrorStatusOrder>;
 
 // OpenAPI objects
 

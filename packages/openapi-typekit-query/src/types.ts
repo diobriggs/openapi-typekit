@@ -48,13 +48,16 @@ type DocumentedStatus<Responses> = Extract<ExactStatus<keyof Responses>, NotOkSt
 
 /**
  * The body of an error response, as the fetch client reads it: its content, or `{}` with every property `undefined`
- * when the document gives it none.
+ * when the document gives it none. Content typed `any`, as a client of `any` paths has, is `any`, as the fetch client's
+ * error is.
  */
 type ErrorBody<Responses extends AnyOperation, Key extends keyof Responses, Media extends MediaType> =
   GetResponseContent<Responses, Media, Key> extends infer Content
-    ? [Content] extends [undefined]
-      ? Record<string, undefined>
-      : Readable<Exclude<Content, undefined>>
+    ? 0 extends 1 & Content
+      ? Content
+      : [Content] extends [undefined]
+        ? Record<string, undefined>
+        : Readable<Exclude<Content, undefined>>
     : never;
 
 /** A ResponseError for each status that isn't OK that an operation's responses list exactly, with that status's body. */

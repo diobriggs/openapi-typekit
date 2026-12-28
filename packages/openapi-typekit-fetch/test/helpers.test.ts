@@ -110,6 +110,7 @@ describe("the helper types", () => {
     type AnyResponses = any;
     expectTypeOf<SuccessResponse<AnyResponses>>().toBeAny();
     expectTypeOf<ErrorResponse<AnyResponses>>().toBeAny();
+    expectTypeOf<FirstErrorStatus<AnyResponses>>().toBeAny();
   });
 
   test("the JSON response helpers include +json media types", () => {

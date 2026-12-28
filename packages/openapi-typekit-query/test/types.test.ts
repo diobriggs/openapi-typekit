@@ -399,13 +399,15 @@ describe("infiniteQueryOptions", () => {
 });
 
 describe("a client of any paths", () => {
-  test("reads data as any, and its keys take any data, as openapi-react-query's do", () => {
+  test("reads data and error bodies as any, and its keys take any data, as openapi-react-query's do", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
     const anyApi = createClient(createFetchClient<any>({ baseUrl: "https://api.example.com" }));
     const options = anyApi.queryOptions("get", "/anything");
     expectTypeOf(queryClient.getQueryData(options.queryKey)).toBeAny();
     queryClient.setQueryData(anyApi.queryKey("get", "/anything"), { id: 1 });
     expect(queryClient.getQueryData(anyApi.queryKey("get", "/anything"))).toEqual({ id: 1 });
+    const error = new QueryObserver(queryClient, options).getCurrentResult().error;
+    if (isResponseError(error)) expectTypeOf(error.body).toBeAny();
   });
 });
 
