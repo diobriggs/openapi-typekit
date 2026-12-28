@@ -28,6 +28,7 @@ import type {
   OperationOf,
   PageParamName,
   QueryKey,
+  QueryParseAs,
   SkippedQueryKey,
   SuccessData,
 } from "./types.ts";
@@ -46,7 +47,7 @@ export type OperationPaths<Paths extends DocumentPaths, Method extends HttpMetho
   : never;
 
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type InitOf<Paths, Method, Path, Parse extends ParseAs> = CallInit<OperationOf<Paths, Path, Method>, Parse>;
+type InitOf<Paths, Method, Path, Parse extends QueryParseAs> = CallInit<OperationOf<Paths, Path, Method>, Parse>;
 
 /** What a query or mutation of an operation resolves to, `null` included when a success status has no content. */
 export type QueryData<
@@ -70,7 +71,7 @@ export type TaggedQueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
   Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
@@ -85,7 +86,7 @@ export type TaggedSkippedQueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = DataTag<
@@ -94,12 +95,12 @@ export type TaggedSkippedQueryKey<
   QueryError<Paths, Method, Path, Media>
 >;
 
-/** A query's key, which is the skipped query's key too when the query can be skipped. */
-type QueryKeyOf<
+/** The key a query's options hold: the skipped query's key too when the query can be skipped. */
+export type QueryOptionsKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   Skip extends SkipToken,
@@ -114,7 +115,7 @@ export type TaggedInfiniteQueryKey<
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
   TPageParam,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = DataTag<
@@ -157,7 +158,7 @@ type OptionsOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -166,7 +167,7 @@ type OptionsOf<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
   TData,
-  QueryKeyOf<Paths, Method, Path, Parse, Media, Prefix, Skip>
+  QueryOptionsKey<Paths, Method, Path, Parse, Media, Prefix, Skip>
 >;
 
 /** What `queryOptions` returns for a query of an operation, whose query function is `skipToken` too when `Skip` is. */
@@ -174,7 +175,7 @@ type ResultOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -183,7 +184,7 @@ type ResultOf<
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>,
   TData,
-  QueryKeyOf<Paths, Method, Path, Parse, Media, Prefix, Skip>,
+  QueryOptionsKey<Paths, Method, Path, Parse, Media, Prefix, Skip>,
   Skip
 >;
 
@@ -191,6 +192,12 @@ type ResultOf<
  * `queryOptions`: a TanStack query's options for an operation, its key and its query function. Its overloads keep two
  * things TanStack's adapters read: defined `initialData` makes the data defined, and an `init` that may be `skipToken`
  * (#1941) makes the query function `skipToken` too; otherwise the query function is a plain function.
+ *
+ * Its results, and `infiniteQueryOptions`', are `NoInfer`, as openapi-react-query's are: passed inline to a generic call,
+ * such as `useQuery(api.queryOptions(...))`, the method and path would otherwise be inferred from that call's parameter
+ * type before the arguments give them, over every operation of the document, which on a document of a few hundred paths
+ * goes past what the compiler can represent. The exported result types aren't, so a wrapper that takes a factory's
+ * result as a parameter infers the method and path from it; the factories' results are assignable to them.
  */
 export interface QueryOptionsMethod<
   Paths extends DocumentPaths,
@@ -200,7 +207,7 @@ export interface QueryOptionsMethod<
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
@@ -208,12 +215,14 @@ export interface QueryOptionsMethod<
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>,
     options: Omit<OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
       DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>,
-  ): Omit<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
-    DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>;
+  ): NoInfer<
+    Omit<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
+      DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
@@ -222,18 +231,18 @@ export interface QueryOptionsMethod<
       InitOf<Paths, Method, Path, Parse>,
       OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>
     >
-  ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>;
+  ): NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>>;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
     path: Path,
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>> | SkipToken,
     options?: OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>,
-  ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>;
+  ): NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>>;
 }
 
 /** The TanStack options `infiniteQueryOptions` takes: all but the key and query function, which it makes. */
@@ -269,11 +278,11 @@ export type InfiniteQueryInitFunction<
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
   TPageParam,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
 > = (pageParam: TPageParam) => InitOf<Paths, Method, Path, Parse>;
 
 /** An infinite query whose `init` is a function places its page param itself, so it takes no `pageParamName`. */
-interface NoPageParamName {
+export interface NoPageParamName {
   pageParamName?: never;
 }
 
@@ -282,7 +291,7 @@ type InfiniteOptionsOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -300,7 +309,7 @@ type InfiniteResultOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -326,7 +335,7 @@ export interface InfiniteQueryOptionsMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -335,25 +344,27 @@ export interface InfiniteQueryOptionsMethod<
     options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
       DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
       NoPageParamName,
-  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-    DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  ): NoInfer<
+    Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
     path: Path,
     init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
     options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> & NoPageParamName,
-  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
+  ): NoInfer<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>>;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -362,13 +373,15 @@ export interface InfiniteQueryOptionsMethod<
     options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
       DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
       PageParamOption<Paths, Method, Path>,
-  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-    DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  ): NoInfer<
+    Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -376,7 +389,7 @@ export interface InfiniteQueryOptionsMethod<
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>,
     options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
       PageParamOption<Paths, Method, Path>,
-  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
+  ): NoInfer<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>>;
 }
 
 /**
@@ -407,7 +420,7 @@ export interface QueryKeyMethod<
     method: Method,
     path: Path,
   ): OperationKey<Paths, Method, Path, Media, Prefix>;
-  <Method extends HttpMethod, Path extends OperationPaths<Paths, Method>, Parse extends ParseAs = "json">(
+  <Method extends HttpMethod, Path extends OperationPaths<Paths, Method>, Parse extends QueryParseAs = "json">(
     method: Method,
     path: Path,
     init: InitOf<Paths, Method, Path, Parse>,
@@ -559,7 +572,8 @@ export type MutationKeyMethod<Paths extends DocumentPaths, Prefix extends string
 
 /**
  * `request`: the request every query and mutation makes, for a custom `queryFn` (#2127), such as one that also keeps a
- * response header. Takes OpenAPI 3.2 custom methods too, as the document writes them (#2424).
+ * response header or does something once the request settles (#2424). Takes OpenAPI 3.2 custom methods too, as the
+ * document writes them.
  */
 export type RequestMethod<Paths extends DocumentPaths, Media extends MediaType> = <
   Method extends HttpMethod | CustomMethod<Paths>,
@@ -576,7 +590,7 @@ export type QueryOptionsInit<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
 > = InitOf<Paths, Method, Path, Parse>;
 
 /** What `queryOptions` returns for an operation, for wrappers that return it (#2178). */
@@ -584,7 +598,7 @@ export type QueryOptionsResult<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>;
@@ -595,7 +609,7 @@ export type InfiniteQueryOptionsResult<
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
   TPageParam,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = InfiniteResultOf<

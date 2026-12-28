@@ -20,7 +20,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 
 ## Empty responses
 
-- **An OK response without a body is `null`,** for queries, infinite queries and mutations (#2234, #2464). openapi-react-query gave `null` from `useQuery` and `useSuspenseQuery` only: an infinite query failed with TanStack's "data is undefined" error, a mutation gave `undefined`, and a `200` whose empty body declared a length failed on JSON parsing. Check for `null` where you checked for `undefined`.
+- **An OK response without a body is `null`,** for queries, infinite queries and mutations (#2234, #2464). openapi-react-query gave `null` from `useQuery` and `useSuspenseQuery` only: an infinite query's empty page came back as `undefined`, a mutation gave `undefined`, and a `200` whose empty body declared a length failed on JSON parsing. Check for `null` where you checked for `undefined`.
 - **`MethodResponse` includes `null`** for an operation one of whose success statuses has no content, as the data does.
 
 ## Keys
@@ -28,7 +28,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 - **Keys hold only what identifies the resource** (#2516): the path, query and querystring params, the body, and `parseAs` when it isn't JSON. `headers`, `signal`, `baseUrl` and other fetch options are no longer part of them, and neither are header and cookie params unless the client names them in `keyParams`. A key built by hand as `[method, path, { params }]` still matches. Name the header and cookie params that change the data: `createClient(fetchClient, { keyParams: { header: ["Accept-Language"] } })`.
 - **An empty init and no init share a key.** `$api.useQuery("get", "/pets")` and `$api.useQuery("get", "/pets", {})` were two cache entries; now they're one.
 - **A query skipped with `skipToken` has a key of its own,** `[method, path, { skipped: true }]`. openapi-react-query gave it the key of a call without options, so a skipped query and a live query of the same operation could share one entry.
-- **Infinite queries have keys of their own** (#2184), ending with `{ infinite: true }`, so a regular and an infinite query of one call no longer share an entry. A `[method, path]` prefix still invalidates both.
+- **Infinite queries have keys of their own** (#2184), `[method, path, identity, { infinite: true }]` with `{}` as the identity when the call has none, so a regular and an infinite query of one call no longer share an entry. A `[method, path]` prefix still invalidates both.
 - **Mutation keys hold the params given in `useMutation`'s options** (#2100): `["patch", "/pets/{petId}", { params: { path: { petId: 1 } } }]`. Filters such as `useIsMutating({ mutationKey: ["patch", "/pets/{petId}"] })` still match them all.
 
 ## Infinite queries
@@ -51,7 +51,8 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 
 - **`init` is checked as written** (#2642, #2864). openapi-react-query's `init` accepted any key, so a React Query option such as `enabled` passed as `init` by mistake, or a query param the document doesn't declare, compiled and was ignored or sent. Move React Query options to the next argument, and fix the params the types reject.
 - **`select` is inferred as React Query infers it.**
-- **Removed: `QueryOptionsFunction`.** A public code search found no project importing it. Name a call's types with openapi-typekit-query's `QueryOptionsInit`, `QueryOptionsResult`, `QueryData` and `QueryError` instead.
+- **The query hooks don't read their response as a stream.** openapi-react-query's `useQuery`, `useSuspenseQuery` and `useInfiniteQuery` took openapi-fetch's `parseAs: "stream"`, which put the stream in the cache, where only the first read gets its content. Read a stream with the fetch client, or with `useMutation`, which still takes it.
+- **Removed: `QueryOptionsFunction`.** A public code search found no project importing it. Name a call's types with `QueryOptionsInit`, `QueryOptionsResult`, `QueryData` and `QueryError`, which this package exports, instead.
 - **`UseQueryMethod`, `UseSuspenseQueryMethod`, `UseInfiniteQueryMethod` and `UseMutationMethod` take generated `paths`** (#2267), with a media type and key prefix that default; openapi-react-query's constraint rejected generated interfaces.
 
 ## Not included

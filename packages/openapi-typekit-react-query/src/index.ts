@@ -32,27 +32,39 @@ import {
   type MutationDefinition,
   type MutationParams,
   type MutationVariables,
+  type NoPageParamName,
   type OperationPaths,
   type PageParamOption,
   type QueryData,
   type QueryError,
   type QueryFactories,
   type QueryOptionsInit,
+  type QueryOptionsKey,
+  type QueryParseAs,
   type TaggedInfiniteQueryKey,
   type TaggedQueryKey,
-  type TaggedSkippedQueryKey,
 } from "openapi-typekit-query";
 
 export { isResponseError, ResponseError } from "openapi-typekit-query";
+// The types for wrappers, from here, since apps list this package and not openapi-typekit-query.
 export type {
+  InfiniteQueryInitFunction,
   InfiniteQueryKey,
+  InfiniteQueryOptionsResult,
   KeyOptions,
   MutationKey,
+  MutationOptionsResult,
   MutationVariables,
   QueryData,
   QueryError,
   QueryKey,
   QueryOptionsInit,
+  QueryOptionsResult,
+  QueryParseAs,
+  SkippedQueryKey,
+  TaggedInfiniteQueryKey,
+  TaggedQueryKey,
+  TaggedSkippedQueryKey,
 } from "openapi-typekit-query";
 
 /** A hook's `init`, TanStack options and query client: `init` is optional when the operation requires nothing. */
@@ -75,7 +87,7 @@ type QueryHookOptions<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -85,10 +97,7 @@ type QueryHookOptions<
     QueryData<Paths, Method, Path, Parse, Media>,
     QueryError<Paths, Method, Path, Media>,
     TData,
-    [Skip] extends [never]
-      ? TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
-      : | TaggedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
-        | TaggedSkippedQueryKey<Paths, Method, Path, Parse, Media, Prefix>
+    QueryOptionsKey<Paths, Method, Path, Parse, Media, Prefix, Skip>
   >,
   "queryKey" | "queryFn"
 >;
@@ -105,7 +114,7 @@ export interface UseQueryMethod<
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
@@ -118,7 +127,7 @@ export interface UseQueryMethod<
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
@@ -131,7 +140,7 @@ export interface UseQueryMethod<
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = QueryData<Paths, Method, Path, Parse, Media>,
   >(
     method: Method,
@@ -150,7 +159,7 @@ export type UseSuspenseQueryMethod<
 > = <
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   TData = QueryData<Paths, Method, Path, Parse, Media>,
 >(
   method: Method,
@@ -174,7 +183,7 @@ type InfiniteHookOptions<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -195,7 +204,7 @@ type SuspenseInfiniteHookOptions<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -211,11 +220,6 @@ type SuspenseInfiniteHookOptions<
   "queryKey" | "queryFn"
 >;
 
-/** An infinite query whose `init` is a function places its page param itself, so it takes no `pageParamName`. */
-interface NoPageParamName {
-  pageParamName?: never;
-}
-
 /**
  * `useInfiniteQuery`, typed from the operation. `initialPageParam` is required and used as given (#2715). An object
  * `init`, checked as written, gets each page param in the query param `pageParamName` names; a function of the page
@@ -230,7 +234,7 @@ export interface UseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -245,7 +249,7 @@ export interface UseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -258,7 +262,7 @@ export interface UseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -273,7 +277,7 @@ export interface UseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -295,7 +299,7 @@ export interface UseSuspenseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
@@ -309,7 +313,7 @@ export interface UseSuspenseInfiniteQueryMethod<
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
     TPageParam,
-    Parse extends ParseAs = "json",
+    Parse extends QueryParseAs = "json",
     TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   >(
     method: Method,
