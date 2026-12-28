@@ -11,14 +11,18 @@ import type { DocumentPaths } from "./types.ts";
 interface RuntimeFactories {
   queryOptions(method: string, path: string, init?: object | SkipToken, options?: object): object;
   queryKey(method: string, path: string, init?: object): readonly unknown[];
-  infiniteQueryOptions(method: string, path: string, init: InitFunction, options: object): object;
+  infiniteQueryOptions(method: string, path: string, init: object | InitFunction | undefined, options: object): object;
   mutationOptions(method: string, path: string, definition?: object): object;
   mutationKey(method: string, path: string, params?: object): readonly unknown[];
   request(method: string, path: string, init?: object): Promise<RequestResult<unknown>>;
 }
 
-/** An infinite query's `init`: a function of the page param that returns the call's options for that page. */
+/** An infinite query's `init` as a function of the page param. */
 type InitFunction = (pageParam: unknown) => object | undefined;
+
+function isInitFunction(init: object | InitFunction | undefined): init is InitFunction {
+  return typeof init === "function";
+}
 
 /**
  * Whether an `init` is `skipToken`. It's checked by type, not identity: an app can load the adapter's copy of
@@ -26,6 +30,13 @@ type InitFunction = (pageParam: unknown) => object | undefined;
  */
 function isSkipToken(init: object | SkipToken | undefined): init is SkipToken {
   return typeof init === "symbol";
+}
+
+/** An infinite query's call options for one page: the page param in `params.query[name]`. */
+function withPageParam(init: object | undefined, name: string, pageParam: unknown): Fields {
+  const call = fieldsOf(init);
+  const params = fieldsOf(call?.params);
+  return { ...call, params: { ...params, query: { ...fieldsOf(params?.query), [name]: pageParam } } };
 }
 
 /**
@@ -115,19 +126,23 @@ export function createClient<
     queryKey(method, path, init) {
       return buildQueryKey(options, method, path, init, "query");
     },
-    infiniteQueryOptions(method, path, init, infiniteOptions) {
-      // The types require a function; JavaScript, or openapi-react-query's object init, can still pass anything.
-      if (typeof init !== "function") {
-        throw new TypeError(
-          "infiniteQueryOptions' init is a function of the page param that returns the call's options",
-        );
-      }
+    infiniteQueryOptions(method, path, init, definition) {
+      const { pageParamName = "cursor", ...infiniteOptions } = definition as Fields;
+      const callFor = (pageParam: unknown): object | undefined =>
+        isInitFunction(init) ? init(pageParam) : withPageParam(init, String(pageParamName), pageParam);
       return {
         ...infiniteOptions,
-        // The key is the call for the first page, which identifies the query whichever pages are loaded.
-        queryKey: buildQueryKey(options, method, path, init(fieldsOf(infiniteOptions)?.initialPageParam), "infinite"),
+        // The key holds the call's identity without the page param, which varies from page to page; an init function's
+        // key is its call for the first page.
+        queryKey: buildQueryKey(
+          options,
+          method,
+          path,
+          isInitFunction(init) ? init(infiniteOptions.initialPageParam) : init,
+          "infinite",
+        ),
         queryFn: ({ pageParam, signal }: { pageParam: unknown; signal: AbortSignal }) =>
-          queryRequest(client, method, path, init(pageParam), signal),
+          queryRequest(client, method, path, callFor(pageParam), signal),
       };
     },
     mutationOptions(method, path, definition = {}) {

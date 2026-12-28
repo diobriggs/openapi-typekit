@@ -41,8 +41,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      // With exactOptionalPropertyTypes, an undefined cursor is left out rather than set to undefined.
-      (cursor) => ({ params: { query: { limit: 2, ...(cursor === undefined ? {} : { cursor }) } } }),
+      { params: { query: { limit: 2 } } },
       { initialPageParam: undefined as number | undefined, getNextPageParam: (lastPage) => lastPage.nextPage },
     );
     const data = await newQueryClient().infiniteQuery(options);
@@ -55,7 +54,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
+      { params: { query: { limit: 2 } } },
       { initialPageParam: 5, getNextPageParam: (lastPage) => lastPage.nextPage },
     );
     const observer = new InfiniteQueryObserver(newQueryClient(), options);
@@ -70,30 +69,17 @@ describe("infiniteQueryOptions", () => {
     expect(urls.map((url) => url.search)).toEqual(["?limit=2&cursor=5", "?limit=2&cursor=7"]);
   });
 
-  test("the function puts the page param wherever the call takes it, such as another query param", async () => {
+  test("puts the page param in the query param pageParamName names", async () => {
     const urls = paginate();
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      (page) => ({ params: { query: { limit: 1, page } } }),
-      { initialPageParam: 3, getNextPageParam: (lastPage) => lastPage.nextPage },
+      { params: { query: { limit: 1 } } },
+      { initialPageParam: 3, pageParamName: "page", getNextPageParam: (lastPage) => lastPage.nextPage },
     );
+    expect(options).not.toHaveProperty("pageParamName");
     await newQueryClient().infiniteQuery(options);
     expect(urls.map((url) => url.search)).toEqual(["?limit=1&page=3"]);
-  });
-
-  test("an init that isn't a function, as JavaScript allows, throws a TypeError that says what init is", () => {
-    const objectInit = { params: { query: { limit: 1 } } } as unknown as (cursor: number) => {
-      params: { query: { limit: number } };
-    };
-    expect(() =>
-      api.infiniteQueryOptions("get", "/paginated-data", objectInit, {
-        initialPageParam: 0,
-        getNextPageParam: () => undefined,
-      }),
-    ).toThrow(
-      new TypeError("infiniteQueryOptions' init is a function of the page param that returns the call's options"),
-    );
   });
 
   test("an init function places the page param anywhere, such as the body (#2352)", async () => {
@@ -131,7 +117,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 1, cursor } } }),
+      { params: { query: { limit: 1 } } },
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     const fetching = queryClient.infiniteQuery(options).catch((error: unknown) => error);
@@ -154,7 +140,7 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 1, cursor } }, signal: controller.signal }),
+      { params: { query: { limit: 1 } }, signal: controller.signal },
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     const fetching = newQueryClient()
@@ -170,24 +156,20 @@ describe("infiniteQueryOptions", () => {
     const options = api.infiniteQueryOptions(
       "get",
       "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 1, cursor } } }),
+      { params: { query: { limit: 1 } } },
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     expect((await newQueryClient().infiniteQuery(options)).pages).toEqual([null]);
   });
 
-  test("the key is the call for the first page, and never a regular query's key (#2184)", () => {
-    const firstPage = { params: { query: { limit: 2, cursor: 0 } } };
-    const infinite = api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 2, cursor } } }),
-      { initialPageParam: 0, getNextPageParam: () => undefined },
-    );
-    expect(infinite.queryKey).toEqual(["get", "/paginated-data", firstPage, { infinite: true }]);
-    expect(hashKey(infinite.queryKey)).not.toBe(
-      hashKey(api.queryOptions("get", "/paginated-data", firstPage).queryKey),
-    );
+  test("infinite and regular queries of one operation have different keys (#2184)", () => {
+    const init = { params: { query: { limit: 2 } } };
+    const infinite = api.infiniteQueryOptions("get", "/paginated-data", init, {
+      initialPageParam: 0,
+      getNextPageParam: () => undefined,
+    });
+    expect(infinite.queryKey).toEqual(["get", "/paginated-data", init, { infinite: true }]);
+    expect(hashKey(infinite.queryKey)).not.toBe(hashKey(api.queryOptions("get", "/paginated-data", init).queryKey));
   });
 
   test("puts the caller's options in, but never over the key and query function", () => {
@@ -195,16 +177,11 @@ describe("infiniteQueryOptions", () => {
       initialPageParam: number;
       getNextPageParam: () => undefined;
     };
-    const options = api.infiniteQueryOptions(
-      "get",
-      "/paginated-data",
-      (cursor) => ({ params: { query: { limit: 1, cursor } } }),
-      untyped,
-    );
+    const options = api.infiniteQueryOptions("get", "/paginated-data", { params: { query: { limit: 1 } } }, untyped);
     expect(options.queryKey).toEqual([
       "get",
       "/paginated-data",
-      { params: { query: { limit: 1, cursor: 0 } } },
+      { params: { query: { limit: 1 } } },
       { infinite: true },
     ]);
   });

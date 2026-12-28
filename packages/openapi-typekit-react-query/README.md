@@ -58,15 +58,18 @@ function Pet({ petId }: { petId: number }) {
 - **`useInfiniteQuery(method, path, init, options, queryClient?)`** and **`useSuspenseInfiniteQuery(…)`**:
 
   ```tsx
-  const pets = $api.useInfiniteQuery("get", "/pets", (cursor) => ({ params: { query: { limit: 20, cursor } } }), {
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-  });
+  const pets = $api.useInfiniteQuery(
+    "get",
+    "/pets",
+    { params: { query: { limit: 20 } } },
+    {
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  );
   ```
 
-  `init` is a function of the page param that returns the call's options for that page, as React Query's query function receives the page param, so the document's types check where the page param goes and its type. `initialPageParam` is used as given, so the first request has no cursor unless you give one. With `exactOptionalPropertyTypes`, leave an undefined cursor out: `...(cursor === undefined ? {} : { cursor })`.
-
-  openapi-react-query's form works too: the call's options as `init`, with the page param in the query param `pageParamName` names, `cursor` by default and one of the operation's query params. Give `pageParamName` when the operation has no `cursor` param, and use the function for a page param the document requires.
+  Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, or one the document requires, pass a function of it as `init`, which places it: `(page) => ({ body: { page } })`. It takes no `pageParamName`, it runs for the key and for each page, so keep it pure, and TypeScript doesn't check an object a callback returns for properties its type doesn't have: add `satisfies QueryOptionsInit<paths, "query", "/search">` to catch a misspelled one.
 
 - **`useMutation(method, path, options?, queryClient?)`**:
 

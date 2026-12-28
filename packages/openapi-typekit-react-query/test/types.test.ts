@@ -139,10 +139,12 @@ describe("the factories", () => {
       const suspense = useSuspenseQuery(api.queryOptions("get", "/string-array"));
       expectTypeOf(suspense.data).toEqualTypeOf<string[]>();
       const pages = useInfiniteQuery(
-        api.infiniteQueryOptions("get", "/paginated-data", (cursor) => ({ params: { query: { limit: 10, cursor } } }), {
-          initialPageParam: 0,
-          getNextPageParam: (lastPage) => lastPage.nextPage,
-        }),
+        api.infiniteQueryOptions(
+          "get",
+          "/paginated-data",
+          { params: { query: { limit: 10 } } },
+          { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
+        ),
       );
       expectTypeOf(pages.data).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
       const update = useMutation(
@@ -168,11 +170,24 @@ describe("the factories", () => {
         initialPageParam: 0,
         getNextPageParam,
       });
-      api.useSuspenseInfiniteQuery("get", "/paginated-data", init, {
-        // @ts-expect-error -- not a query param of the operation
-        pageParamName: "cursr",
+      const misspelled = { pageParamName: "cursr", initialPageParam: 0, getNextPageParam } as const;
+      // @ts-expect-error -- not a query param of the operation
+      api.useSuspenseInfiniteQuery("get", "/paginated-data", init, misspelled);
+    };
+    expectTypeOf(component).toBeFunction();
+  });
+
+  test("an init function places the page param itself, so the infinite hooks take no pageParamName with it", () => {
+    const component = (): void => {
+      const byCursor = (cursor: number) => ({ params: { query: { limit: 10, cursor } } });
+      const named = { initialPageParam: 0, getNextPageParam: () => undefined, pageParamName: "cursor" } as const;
+      // @ts-expect-error -- pageParamName with an init function, which would ignore it
+      api.useInfiniteQuery("get", "/paginated-data", byCursor, named);
+      // @ts-expect-error -- pageParamName with an init function, which would ignore it
+      api.useSuspenseInfiniteQuery("get", "/paginated-data", byCursor, named);
+      api.useInfiniteQuery("get", "/paginated-data", byCursor, {
         initialPageParam: 0,
-        getNextPageParam,
+        getNextPageParam: () => undefined,
       });
     };
     expectTypeOf(component).toBeFunction();
