@@ -23,6 +23,10 @@ interface paths {
   "/either": Get<{ "application/json": { text: string }; "text/plain": string }>;
   "/problem": Get<{ "application/problem+json": { title: string } }>;
   "/anything": Get<{ "*/*": unknown }>;
+  "/charset": Get<{ "application/json;charset=utf-8": { text: string } }>;
+  "/charset-spaced": Get<{ "application/json; charset=utf-8": { text: string } }>;
+  "/problem-charset": Get<{ "application/problem+json; charset=utf-8": { title: string } }>;
+  "/text-charset": Get<{ "text/plain; charset=utf-8": string }>;
 }
 
 const client = createClient<paths>({
@@ -47,5 +51,16 @@ describe("parseAs for responses that aren't JSON (#2633)", () => {
     await client.GET("/either");
     await client.GET("/problem");
     await client.GET("/anything");
+  });
+
+  test("reads a media type without its parameters, such as a charset", async () => {
+    const reply = await client.GET("/charset");
+    expectTypeOf(reply.data).toEqualTypeOf<{ text: string } | undefined>();
+    await client.GET("/charset", { parseAs: "json" });
+    await client.GET("/charset-spaced");
+    await client.GET("/problem-charset");
+    // @ts-expect-error -- text with a charset is still text
+    await client.GET("/text-charset");
+    await client.GET("/text-charset", { parseAs: "text" });
   });
 });
