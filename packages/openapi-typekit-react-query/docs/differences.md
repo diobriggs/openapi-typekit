@@ -25,7 +25,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 
 ## Keys
 
-- **Keys hold only what identifies the resource** (#2516): the path, query and querystring params and the body. `headers`, `signal`, `baseUrl` and other fetch options are no longer part of them, and neither are header and cookie params unless the client names them in `keyParams`. A key built by hand as `[method, path, { params }]` still matches. Name the header and cookie params that change the data: `createClient(fetchClient, { keyParams: { header: ["Accept-Language"] } })`.
+- **Keys hold only what identifies the resource** (#2516): the path, query and querystring params, the body, and `parseAs` when it isn't JSON. `headers`, `signal`, `baseUrl` and other fetch options are no longer part of them, and neither are header and cookie params unless the client names them in `keyParams`. A key built by hand as `[method, path, { params }]` still matches. Name the header and cookie params that change the data: `createClient(fetchClient, { keyParams: { header: ["Accept-Language"] } })`.
 - **An empty init and no init share a key.** `$api.useQuery("get", "/pets")` and `$api.useQuery("get", "/pets", {})` were two cache entries; now they're one.
 - **A query skipped with `skipToken` has a key of its own,** `[method, path, { skipped: true }]`. openapi-react-query gave it the key of a call without options, so a skipped query and a live query of the same operation could share one entry.
 - **Infinite queries have keys of their own** (#2184), ending with `{ infinite: true }`, so a regular and an infinite query of one call no longer share an entry. A `[method, path]` prefix still invalidates both.
@@ -34,7 +34,7 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 ## Infinite queries
 
 - **`initialPageParam` is used as given** (#2715, #2340). openapi-react-query replaced an `initialPageParam` of `undefined` with `0`, so such a first page sent `cursor=0`. Pass the first page's param, or `undefined` for none.
-- **`pageParamName` is one of the operation's query params** (#2864), and `init` leaves that param out. openapi-react-query took any string, so a misspelled name sent a param the document doesn't declare, and a required page param needed a placeholder in `init`. Remove such a placeholder. `pageParamName` is now required when the operation has no `cursor` param, where openapi-react-query sent an undeclared `cursor`, and the page param's type must fit the param.
+- **`pageParamName` is one of the operation's query params** (#2864). openapi-react-query took any string, so a misspelled name sent a param the document doesn't declare.
 - **`init` can be a function of the page param** (#2352), for a page param that isn't a query param: `(page) => ({ body: { page } })`.
 - **`useSuspenseInfiniteQuery` is new** (#2326).
 
