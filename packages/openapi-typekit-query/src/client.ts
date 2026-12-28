@@ -41,15 +41,30 @@ function withPageParam(init: object | undefined, name: string, pageParam: unknow
 
 /**
  * A mutation call's params, with the definition's params over them, location by location: the two objects of a
- * location merge, and a location's value that isn't an object, such as a text querystring, is the definition's.
+ * location merge, and a location's value that isn't an object, such as a text querystring, is the definition's. A
+ * location the definition gives as `undefined` is left as the call gives it.
  */
 function mergeParams(called: unknown, given: Fields): Fields {
   const merged: Record<string, unknown> = { ...fieldsOf(called) };
   for (const [location, value] of Object.entries(given)) {
+    if (value === undefined) continue;
     const current = merged[location];
     merged[location] = isPlainObject(current) && isPlainObject(value) ? { ...current, ...value } : value;
   }
   return merged;
+}
+
+/**
+ * Whether a value is an abort signal, by its shape, so a signal from another realm, such as an iframe's, or from a
+ * polyfill counts too, as `instanceof` wouldn't let it.
+ */
+function isAbortSignal(value: unknown): value is AbortSignal {
+  const fields = fieldsOf(value);
+  return (
+    typeof fields?.aborted === "boolean" &&
+    typeof fields.addEventListener === "function" &&
+    typeof fields.removeEventListener === "function"
+  );
 }
 
 /**
@@ -65,7 +80,7 @@ async function queryRequest(
   signal: AbortSignal,
 ): Promise<unknown> {
   const own = fieldsOf(call)?.signal;
-  if (!(own instanceof AbortSignal)) return (await request(client, method, path, { ...call, signal })).data;
+  if (!isAbortSignal(own)) return (await request(client, method, path, { ...call, signal })).data;
   const controller = new AbortController();
   const abort = (): void => {
     controller.abort(signal.aborted ? signal.reason : own.reason);

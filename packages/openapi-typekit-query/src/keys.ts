@@ -84,7 +84,8 @@ export type QueryKind = "query" | "infinite" | "skipped";
 
 /**
  * The key of a query: `[method, path]`, followed by what identifies the resource when the call has any (its path,
- * query and querystring params, the header and cookie params the client lists, and its body). An infinite query's key
+ * query and querystring params, the header and cookie params the client lists, its body, and its `parseAs` when it isn't
+ * JSON). An infinite query's key
  * ends with `{ infinite: true }`, and a skipped query's is `[method, path, { skipped: true }]`. Transport options such
  * as `headers`, `signal` and `baseUrl` are never part of a key.
  */
@@ -100,9 +101,12 @@ export function buildQueryKey(
   const params = paramsIdentity(options, fields?.params);
   const body = fields?.body;
   if (!isKeyable(body)) throw new TypeError(bodyMessage);
+  // The response's parseAs changes the data a cache entry holds, so it identifies the query unless it's the default.
+  const parseAs = fields?.parseAs;
   const identity = {
     ...(params === undefined ? {} : { params }),
     ...(body === undefined ? {} : { body }),
+    ...(parseAs === undefined || parseAs === "json" ? {} : { parseAs }),
   };
   return [
     ...prefix(options),

@@ -22,13 +22,13 @@ describe("query keys", () => {
     expect(buildQueryKey({}, "query", "/search", search, "query")).toEqual(["query", "/search", search]);
   });
 
-  test("leaves out fetch-option headers, signal, baseUrl, parseAs and the other transport options (#2516)", () => {
+  test("leaves out fetch-option headers, signal, baseUrl and the other transport options (#2516)", () => {
     const transport = {
       ...postInit,
       headers: { cookie: "session=secret" },
       signal: new AbortController().signal,
       baseUrl: "https://other.example.com",
-      parseAs: "text",
+      parseAs: "json",
       cache: "no-store",
       credentials: "include",
       fetch: globalThis.fetch,
@@ -138,6 +138,21 @@ describe("query bodies", () => {
     expect(() => buildQueryKey({}, "query", "/search", { body }, "query")).toThrow(new TypeError(message));
   });
 
+  test("parseAs is part of the key when it isn't json, since it changes the data", () => {
+    expect(buildQueryKey({}, "get", "/string-array", { parseAs: "text" }, "query")).toEqual([
+      "get",
+      "/string-array",
+      { parseAs: "text" },
+    ]);
+    expect(buildQueryKey({}, "get", "/string-array", { parseAs: "json" }, "query")).toEqual(["get", "/string-array"]);
+    const init = { params: { path: { post_id: "1" } }, parseAs: "blob" };
+    expect(buildQueryKey({}, "get", "/blogposts/{post_id}", init, "query")).toEqual([
+      "get",
+      "/blogposts/{post_id}",
+      init,
+    ]);
+  });
+
   test("a cyclic body throws the same TypeError, while a value used twice is keyed", () => {
     const cyclic: Record<string, unknown> = { name: "loop" };
     cyclic.self = cyclic;
@@ -194,7 +209,7 @@ describe("key types", () => {
   });
 
   test("a prefix comes first", () => {
-    expectTypeOf<QueryKey<paths, "get", "/string-array", undefined, "blog">>().toEqualTypeOf<
+    expectTypeOf<QueryKey<paths, "get", "/string-array", undefined, "json", "blog">>().toEqualTypeOf<
       readonly ["blog", "get", "/string-array"]
     >();
   });

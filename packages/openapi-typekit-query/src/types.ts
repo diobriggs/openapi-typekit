@@ -156,19 +156,41 @@ export interface KeyIdentity<Operation> {
 }
 
 /**
- * The identity part of an operation's keys: none for an operation without params or a body, one for an operation that
- * requires a path, query or querystring param or a body, and an optional one otherwise, since a call can leave out
- * every optional param.
+ * The `parseAs` a key holds: none for JSON, the default, and otherwise the `parseAs`, since it changes the data a key's
+ * cache entry holds. A union with `"json"`, as a variable typed `ParseAs` gives, may or may not be there.
  */
-type IdentityPart<Operation, Init> = [Init] extends [undefined]
+type ParsePart<Parse extends ParseAs> = [Exclude<Parse, "json">] extends [never]
+  ? unknown
+  : "json" extends Parse
+    ? { readonly parseAs?: Exclude<Parse, "json"> }
+    : { readonly parseAs: Exclude<Parse, "json"> };
+
+/** Whether every call to an operation has an identity: it requires a path, query or querystring param or a body. */
+type RequiresValues<Operation> = [Extract<RequiredKeysOf<ParametersOf<Operation>>, ValueLocation>] extends [never]
+  ? "requestBody" extends RequiredKeysOf<Operation>
+    ? true
+    : false
+  : true;
+
+/** Whether a call to an operation can have an identity: params, a body, or a `parseAs` other than JSON. */
+type HasIdentity<Operation, Parse extends ParseAs> = [Exclude<Parse, "json">] extends [never]
+  ? true extends HasLocation<ParametersOf<Operation>, ValueLocation | ListedLocation> | HasBody<Operation>
+    ? true
+    : false
+  : true;
+
+/**
+ * The identity part of an operation's keys: none for a call that can't have one, one for a call that always has one (it
+ * requires a path, query or querystring param or a body, or reads the response as other than JSON), and an optional one
+ * otherwise, since a call can leave out every optional param.
+ */
+type IdentityPart<Operation, Init, Parse extends ParseAs> = [Init] extends [undefined]
   ? []
-  : true extends HasLocation<ParametersOf<Operation>, ValueLocation | ListedLocation> | HasBody<Operation>
-    ? [Extract<RequiredKeysOf<ParametersOf<Operation>>, ValueLocation>] extends [never]
-      ? "requestBody" extends RequiredKeysOf<Operation>
-        ? [identity: KeyIdentity<Operation>]
-        : [identity?: KeyIdentity<Operation>]
-      : [identity: KeyIdentity<Operation>]
-    : [];
+  : ("json" extends Parse ? RequiresValues<Operation> : true) extends true
+    ? [identity: KeyIdentity<Operation> & ParsePart<Parse>]
+    : HasIdentity<Operation, Parse> extends true
+      ? [identity?: KeyIdentity<Operation> & ParsePart<Parse>]
+      : [];
 
 /** The operation of a path and method. */
 export type OperationOf<Paths, Path, Method> = OperationFor<Paths[Path & keyof Paths], Method>;
@@ -184,17 +206,18 @@ type PrefixPart<Prefix extends string | undefined> = string extends Prefix
     : [];
 
 /**
- * The key of a query of an operation: `[method, path]`, followed by what identifies the resource when the operation
- * has params or a body. `Init` is `undefined` for the key of a call without options, and `Prefix` the client's
- * `keyPrefix`, which comes first.
+ * The key of a query of an operation: `[method, path]`, followed by what identifies the resource when the call has
+ * any: its params, its body, and its `parseAs` when it isn't JSON. `Init` is `undefined` for the key of a call without
+ * options, `Parse` the call's `parseAs`, and `Prefix` the client's `keyPrefix`, which comes first.
  */
 export type QueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends PathsWithMethod<Paths, Method>,
   Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
+  Parse extends ParseAs = "json",
   Prefix extends string | undefined = undefined,
-> = readonly [...PrefixPart<Prefix>, Method, Path, ...IdentityPart<OperationOf<Paths, Path, Method>, Init>];
+> = readonly [...PrefixPart<Prefix>, Method, Path, ...IdentityPart<OperationOf<Paths, Path, Method>, Init, Parse>];
 
 /** An optional identity as the two tuples it can be, since a required marker can't follow an optional element. */
 type ExpandOptional<Part extends readonly unknown[]> = Part extends readonly []
@@ -218,12 +241,15 @@ export type InfiniteQueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends PathsWithMethod<Paths, Method>,
+  Parse extends ParseAs = "json",
   Prefix extends string | undefined = undefined,
 > = readonly [
   ...PrefixPart<Prefix>,
   Method,
   Path,
-  ...ExpandOptional<IdentityPart<OperationOf<Paths, Path, Method>, KeyIdentity<OperationOf<Paths, Path, Method>>>>,
+  ...ExpandOptional<
+    IdentityPart<OperationOf<Paths, Path, Method>, KeyIdentity<OperationOf<Paths, Path, Method>>, Parse>
+  >,
   InfiniteMarker,
 ];
 
@@ -240,6 +266,9 @@ export type SkippedQueryKey<
   Prefix extends string | undefined = undefined,
 > = readonly [...PrefixPart<Prefix>, Method, Path, SkippedMarker];
 
+/** An operation's query params, which an infinite query's page param can go in. */
+type QueryParams<Operation> = NonNullable<ParametersOf<Operation>["query" & keyof ParametersOf<Operation>]>;
+
 /**
  * The query params an infinite query's page param can go in when its `init` is an object: the operation's query params,
  * by name.
@@ -250,10 +279,43 @@ export type PageParamName<
   Path extends PathsWithMethod<Paths, Method>,
 > =
   HasLocation<ParametersOf<OperationOf<Paths, Path, Method>>, "query"> extends true
-    ? keyof NonNullable<
-        ParametersOf<OperationOf<Paths, Path, Method>>["query" & keyof ParametersOf<OperationOf<Paths, Path, Method>>]
-      > &
-        string
+    ? keyof QueryParams<OperationOf<Paths, Path, Method>> & string
+    : never;
+
+/** The query param an infinite query's page param goes in when `pageParamName` isn't given: `cursor`, if it's declared. */
+export type DefaultPageParamName<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+> = "cursor" extends PageParamName<Paths, Method, Path> ? "cursor" : never;
+
+/** The type of the query param an infinite query's page param goes in. */
+export type PageParamValue<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Name extends string,
+> = QueryParams<OperationOf<Paths, Path, Method>>[Name & keyof QueryParams<OperationOf<Paths, Path, Method>>];
+
+/** A location's params, optional when none of them is required, as the fetch client reads an operation's. */
+type QueryPart<Query> = [RequiredKeysOf<Query>] extends [never] ? { query?: Query } : { query: Query };
+
+/**
+ * An operation without the query param an infinite query's page param goes in, which the query puts in each page's call
+ * itself. The fetch client's own rules then decide what the rest of the call requires.
+ */
+export type WithoutPageParam<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Name extends string,
+> =
+  OperationOf<Paths, Path, Method> extends infer Operation
+    ? Operation extends { parameters: infer Parameters }
+      ? Omit<Operation, "parameters"> & {
+          parameters: Omit<Parameters, "query"> & QueryPart<Omit<QueryParams<Operation>, Name>>;
+        }
+      : Operation
     : never;
 
 /** The params part of a mutation's key: none for an operation without params, and an optional one otherwise. */

@@ -5,6 +5,7 @@ export type {
   InfiniteQueryOptionsInit,
   InfiniteQueryOptionsMethod,
   InfiniteQueryFactoryOptions,
+  InfiniteQueryInitFunction,
   InfiniteQueryOptionsObject,
   InfiniteQueryOptionsResult,
   InitBeforeOptions,
@@ -16,7 +17,7 @@ export type {
   MutationParams,
   MutationVariables,
   OperationPaths,
-  PageParamOption,
+  PageParamOptions,
   QueryData,
   QueryError,
   QueryFactories,
@@ -34,11 +35,13 @@ export type {
 export type { KeyOptions } from "./keys.ts";
 export type { RequestResult } from "./request.ts";
 export type {
+  DefaultPageParamName,
   DocumentPaths,
   InfiniteMarker,
   InfiniteQueryKey,
   KeyIdentity,
   MutationKey,
+  PageParamName,
   QueryKey,
   SkippedMarker,
   SkippedQueryKey,

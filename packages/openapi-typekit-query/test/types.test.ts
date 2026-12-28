@@ -1,4 +1,5 @@
 import {
+  hashKey,
   type InfiniteData,
   InfiniteQueryObserver,
   MutationObserver,
@@ -102,6 +103,13 @@ describe("queryOptions", () => {
     expectTypeOf(queryClient.getQueryData(queryKey)).toEqualTypeOf<
       QueryData<paths, "get", "/blogposts/{post_id}"> | undefined
     >();
+  });
+
+  test("a key holds parseAs when it isn't json, so differently parsed data never shares an entry", () => {
+    const text = api.queryOptions("get", "/string-array", { parseAs: "text" });
+    expectTypeOf(text.queryKey[2].parseAs).toEqualTypeOf<"text">();
+    expectTypeOf(queryClient.getQueryData(text.queryKey)).toEqualTypeOf<string | undefined>();
+    expect(hashKey(text.queryKey)).not.toBe(hashKey(api.queryOptions("get", "/string-array").queryKey));
   });
 
   test("a key without options is tagged with data only when a call without options has that key", () => {
@@ -241,10 +249,10 @@ describe("infiniteQueryOptions", () => {
       "/paginated-data",
       { params: { query: { limit: 2 } } },
       {
-        initialPageParam: "start",
+        initialPageParam: 0,
         getNextPageParam: (lastPage, _pages, lastPageParam) => {
           expectTypeOf(lastPage).toEqualTypeOf<Page>();
-          expectTypeOf(lastPageParam).toEqualTypeOf<string>();
+          expectTypeOf(lastPageParam).toEqualTypeOf<number>();
           return undefined;
         },
       },
@@ -300,6 +308,48 @@ describe("infiniteQueryOptions", () => {
       initialPageParam: 0,
       getNextPageParam,
     });
+  });
+
+  test("the page param is left out of init, so there's no placeholder to write", () => {
+    const getNextPageParam = () => undefined;
+    api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      // @ts-expect-error -- cursor is the page param, which the query supplies
+      { params: { query: { limit: 2, cursor: 0 } } },
+      { initialPageParam: 0, getNextPageParam },
+    );
+    api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 2, cursor: 5 } } },
+      { pageParamName: "page", initialPageParam: 1, getNextPageParam },
+    );
+    // limit was the only required param, so with limit as the page param, init is optional.
+    api.infiniteQueryOptions("get", "/paginated-data", undefined, {
+      pageParamName: "limit",
+      initialPageParam: 10,
+      getNextPageParam,
+    });
+  });
+
+  test("pageParamName is required when the operation has no cursor param, and the page param must fit its param", () => {
+    const getNextPageParam = () => undefined;
+    // @ts-expect-error -- /blogposts has no cursor param, so the page param's name is required
+    api.infiniteQueryOptions("get", "/blogposts", undefined, { initialPageParam: 0, getNextPageParam });
+    api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 2 } } },
+      // @ts-expect-error -- cursor is a number
+      { initialPageParam: "start", getNextPageParam },
+    );
+    const byCursor = (cursor: number) => ({ params: { query: { limit: 2, cursor } } });
+    const named = { initialPageParam: 0, getNextPageParam, pageParamName: "cursor" } as const;
+    // @ts-expect-error -- an init function places the page param itself, so it takes no pageParamName
+    api.infiniteQueryOptions("get", "/paginated-data", byCursor, named);
+    // @ts-expect-error -- /string-array has no query params, so its page param can't go in one
+    api.infiniteQueryOptions("get", "/string-array", {}, { initialPageParam: 5, getNextPageParam });
   });
 
   test("TanStack's required page options are required (#2458)", () => {
