@@ -54,7 +54,7 @@ function Pet({ petId }: { petId: number }) {
 }
 ```
 
-- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. Pass `skipToken`, imported from `@tanstack/react-query`, as `init` to skip a query, such as `petId ? { params: { path: { petId } } } : skipToken`; a skipped query has a key of its own, so it never shares a live query's cache entry. A `signal` in `init` aborts the request, as unmounting the last component that uses the query does, and every later request of that query, so it suits a signal that ends a session rather than a timeout per request.
+- **`useQuery(method, path, init?, options?, queryClient?)`** and **`useSuspenseQuery(…)`**. `init` is the fetch client's call options (`params`, `body`, `headers`, `parseAs`), checked as written. `options` are React Query's, such as `enabled`, `staleTime` and `select`. `useQuery` takes `skipToken`, imported from `@tanstack/react-query`, as `init` to skip a query (`useSuspenseQuery` doesn't, as React Query's doesn't), such as `petId ? { params: { path: { petId } } } : skipToken`; a skipped query has a key of its own, so it never shares a live query's cache entry. A `signal` in `init` aborts the request, as unmounting the last component that uses the query does, and every later request of that query, so it suits a signal that ends a session rather than a timeout per request.
 - **`useInfiniteQuery(method, path, init, options, queryClient?)`** and **`useSuspenseInfiniteQuery(…)`**:
 
   ```tsx
@@ -160,6 +160,11 @@ The server's call can pass request headers, such as the visitor's cookie, and th
 ## React Compiler
 
 The hooks follow the Rules of React, so components that use them can be compiled by React Compiler; the test suite runs once more with its components compiled.
+
+## Troubleshooting
+
+- **Two copies of `@tanstack/query-core`**, which make TypeScript reject the options with `Property '#private' … refers to a different member`: see [openapi-typekit-query's troubleshooting](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query#troubleshooting). Install React Query, not query-core.
+- **Yarn Plug'n'Play**: add `@tanstack/query-core` at the exact version React Query uses (`yarn why @tanstack/query-core`), so openapi-typekit-query, which this package builds on, sees React Query's copy.
 
 ## Switching from openapi-react-query
 

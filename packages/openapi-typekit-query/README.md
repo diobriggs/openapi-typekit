@@ -97,7 +97,7 @@ Each page param goes in the query param `pageParamName` names, `cursor` by defau
 
 ## Keys and invalidation
 
-A query's key is `[method, path]`, followed by what identifies the resource when the call has any: `[method, path, { params, body, parseAs }]`. It holds the path, query and querystring params, the body, and `parseAs` when it isn't `"json"`, since it changes the data. It never holds `headers`, `signal`, `baseUrl` or other transport options, so a server render that passes a cookie and the browser that doesn't get the same key. An infinite query's key ends with `{ infinite: true }`, so it never shares an entry with a regular query of the same call, and a query skipped with `skipToken` has the key `[method, path, { skipped: true }]`, so it never shares an entry with a live query. A mutation's key is `[method, path]`, with the params it was defined with.
+A query's key is `[method, path]`, followed by what identifies the resource when the call has any: `[method, path, { params, body, parseAs }]`. It holds the path, query and querystring params, the body, and `parseAs` when it isn't `"json"`, since it changes the data. It never holds `headers`, `signal`, `baseUrl` or other transport options, so a server render that passes a cookie and the browser that doesn't get the same key. An infinite query's key is `[method, path, identity, { infinite: true }]`, with `{}` as the identity when the call has none, so it never shares an entry with a regular query of the same call, and a query skipped with `skipToken` has the key `[method, path, { skipped: true }]`, so it never shares an entry with a live query. A mutation's key is `[method, path]`, with the params it was defined with.
 
 `api.queryKey(method, path)` is the prefix that matches every query of an operation, regular and infinite, for invalidation and cache access:
 
@@ -110,6 +110,8 @@ A query body that TanStack can't hash, such as a `FormData` or a `Blob`, throws:
 
 Two clients for different servers can share one `QueryClient` without sharing entries: give each a `keyPrefix`, which starts every key it makes. `createClient(fetchClient, { keyPrefix: "billing" })`.
 
+When the options are a variable, write them `as const satisfies KeyOptions` rather than annotating them `: KeyOptions`, so the prefix stays known. Options annotated `: KeyOptions` type the prefix as a `string` that may or may not be there, even without a `keyPrefix`, so keys are typed both ways, and Vue's `useInfiniteQuery` takes only a key of one shape.
+
 ### Credentials in keys
 
 Header and cookie params are left out of keys, including ones the document declares. Documents often declare credentials as header params (`Authorization`, `X-API-Key`), and keys are written into server-rendered HTML when queries are dehydrated, so this keeps credentials out of keys and HTML whatever they're called. It also keeps keys from changing on every token refresh.
@@ -121,6 +123,8 @@ createClient(fetchClient, { keyParams: { header: ["Accept-Language", "X-Tenant-I
 ```
 
 If you leave out a header that changes the data, its variants share one cache entry. Make a new `QueryClient` for each server request, as TanStack's server-rendering guide does, so one never holds another user's data.
+
+Query params are always part of a key, since they identify the resource. A credential the document declares as a query param, such as `api_key`, belongs in a middleware that adds it to each request, not in `params.query`, or it reaches keys and server-rendered HTML.
 
 ## Errors
 
@@ -189,6 +193,8 @@ export function petQuery(init: QueryOptionsInit<paths, "get", "/pets/{petId}">) 
 `QueryData` and `QueryError` name what a query or mutation of an operation resolves to and throws, and `QueryKey`, `InfiniteQueryKey`, `SkippedQueryKey` and `MutationKey` are the keys' exact types, with `TaggedQueryKey`, `TaggedInfiniteQueryKey` and `TaggedSkippedQueryKey` tagged with their data and error types. The other exported types, such as `QueryFactoryOptions` and `PageParamOption`, are the parts the factories are built from, for libraries built on them, as openapi-typekit-react-query is.
 
 ## Troubleshooting
+
+**With Yarn Plug'n'Play, the types come out broken**, with `Cannot find module '@tanstack/query-core'` or data typed `{}`. Plug'n'Play lets a package see only the packages it lists, and this package reaches query-core through your adapter. Add `@tanstack/query-core` at the exact version your adapter uses, which `yarn why @tanstack/query-core` shows, so both see the one copy.
 
 **`Property '#private' in type 'Query' refers to a different member that cannot be accessed from within type 'Query'`**, or the same error naming another TanStack class, means the app has two copies of `@tanstack/query-core`, usually from installing it next to an adapter that pins another release. `npm ls @tanstack/query-core` shows the copies. Uninstall the one you added, so the adapter's copy is the only one, and run `npm dedupe`.
 

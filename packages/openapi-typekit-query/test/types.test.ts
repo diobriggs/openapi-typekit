@@ -10,15 +10,22 @@ import {
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import {
   createClient,
+  type InfiniteMarker,
   type InfiniteQueryKey,
   type InfiniteQueryOptionsResult,
   isResponseError,
   type KeyOptions,
   type MutationOptionsResult,
   type MutationVariables,
+  type OperationPaths,
   type QueryData,
+  type QueryKey,
   type QueryOptionsInit,
+  type QueryOptionsKey,
   type QueryOptionsResult,
+  type TaggedInfiniteQueryKey,
+  type TaggedQueryKey,
+  type TaggedSkippedQueryKey,
 } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
@@ -133,6 +140,28 @@ describe("queryOptions", () => {
     expectTypeOf(billing.queryKey("get", "/string-array")[0]).toEqualTypeOf<"billing">();
   });
 
+  test("a query doesn't read its response as a stream, which can be read only once and so can't sit in a cache", () => {
+    const pages = { params: { query: { limit: 2 } }, parseAs: "stream" } as const;
+    const page = { initialPageParam: 0, getNextPageParam: () => undefined };
+    // @ts-expect-error -- a stream in the cache could be read only once
+    api.queryOptions("get", "/string-array", { parseAs: "stream" });
+    // @ts-expect-error -- a stream in the cache could be read only once
+    api.infiniteQueryOptions("get", "/paginated-data", pages, page);
+    expectTypeOf(api.mutationOptions("put", "/blogposts", { parseAs: "stream" })).not.toBeNever();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<QueryKey<paths, "get", "/string-array", undefined, "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedQueryKey<paths, "get", "/string-array", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedSkippedQueryKey<paths, "get", "/string-array", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<QueryOptionsKey<paths, "get", "/string-array", "stream", "application/json", undefined, never>>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedInfiniteQueryKey<paths, "get", "/paginated-data", number, "stream">>();
+  });
+
   test("rejects what the operation doesn't declare", () => {
     // @ts-expect-error -- TanStack options aren't call options (#2642)
     api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } }, enabled: false });
@@ -188,6 +217,24 @@ describe("queryOptions", () => {
     const mutation = api.mutationOptions("put", "/blogposts", { parseAs: "text" });
     expectTypeOf(mutation).toExtend<TextMutation>();
     expectTypeOf<TextMutation>().toExtend<typeof mutation>();
+  });
+
+  test("a wrapper that takes a factory's result infers the method and path from it (#2178)", () => {
+    const pathOf = <Path extends OperationPaths<paths, "get">>(options: QueryOptionsResult<paths, "get", Path>): Path =>
+      options.queryKey[1];
+    const pagesPathOf = <Path extends OperationPaths<paths, "get">, Page>(
+      options: InfiniteQueryOptionsResult<paths, "get", Path, Page>,
+    ): Path => options.queryKey[1];
+    const items = api.queryOptions("get", "/string-array");
+    const pages = api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 2 } } },
+      { initialPageParam: 0, getNextPageParam: () => undefined },
+    );
+    expectTypeOf(pathOf(items)).toEqualTypeOf<"/string-array">();
+    expectTypeOf(pagesPathOf(pages)).toEqualTypeOf<"/paginated-data">();
+    expect([pathOf(items), pagesPathOf(pages)]).toEqual(["/string-array", "/paginated-data"]);
   });
 });
 
@@ -343,15 +390,11 @@ describe("infiniteQueryOptions", () => {
     api.infiniteQueryOptions("get", "/paginated-data", {}, { initialPageParam: 0, getNextPageParam: () => 1 });
   });
 
-  test("infinite keys are exact tuples ending with the marker", () => {
-    expectTypeOf<
-      Equivalent<
-        InfiniteQueryKey<paths, "get", "/string-array">,
-        readonly ["get", "/string-array", { readonly infinite: true }]
-      >
-    >().toEqualTypeOf<true>();
+  test("infinite keys are one tuple each: the identity, then the marker", () => {
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/string-array">["length"]>().toEqualTypeOf<4>();
     expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data">["length"]>().toEqualTypeOf<4>();
-    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<3 | 4>();
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">["length"]>().toEqualTypeOf<4>();
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/blogposts">[3]>().toEqualTypeOf<InfiniteMarker>();
   });
 });
 
