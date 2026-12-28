@@ -1,8 +1,12 @@
-import type { FetchResponse, ParseAs } from "openapi-typekit-fetch";
+import type { FetchResponse, OperationFor, ParseAs } from "openapi-typekit-fetch";
 import type {
   GetResponseContent,
+  HttpMethod,
   MediaType,
+  OperationRequestBodyContent,
+  PathsWithMethod,
   Readable,
+  RequiredKeysOf,
   ResponseObjectMap,
   SuccessResponse,
 } from "openapi-typekit-fetch/helpers";
@@ -101,3 +105,100 @@ type FetchData<Operation extends AnyOperation, Parse extends ParseAs, Media exte
 export type SuccessData<Operation extends AnyOperation, Parse extends ParseAs, Media extends MediaType> =
   | Exclude<FetchData<Operation, Parse, Media>, undefined>
   | (undefined extends SuccessResponse<ResponseObjectMap<Operation>, Media> ? null : never);
+
+/** An operation's parameters, or none. */
+type ParametersOf<Operation> = Operation extends { parameters: infer Parameters } ? Parameters : object;
+
+/** The param locations whose values identify the resource, and so are in keys. */
+type ValueLocation = "path" | "query" | "querystring";
+
+/** The param locations in keys only for the names a client lists in `keyParams`. */
+type ListedLocation = "header" | "cookie";
+
+/** Whether an operation has params at a location: generated types write a location it hasn't as `?: never`. */
+type HasLocation<Parameters, Location> = Location extends keyof Parameters
+  ? [NonNullable<Parameters[Location]>] extends [never]
+    ? false
+    : true
+  : false;
+
+/** Whether an operation has a request body. */
+type HasBody<Operation> = Operation extends { requestBody?: infer Body }
+  ? [NonNullable<Body>] extends [never]
+    ? false
+    : true
+  : false;
+
+/** A location's params as a call passes them: an OpenAPI 3.2 `querystring` as its value, without its media type. */
+type KeyParamValue<Parameters, Location extends keyof Parameters> = Location extends "querystring"
+  ? NonNullable<Parameters[Location]>[keyof NonNullable<Parameters[Location]>]
+  : NonNullable<Parameters[Location]>;
+
+/** The params of an operation a key holds. Header and cookie params are only the ones a client lists. */
+type KeyParams<Operation> = {
+  readonly [
+    Location in ValueLocation | ListedLocation as HasLocation<ParametersOf<Operation>, Location> extends true
+      ? Location
+      : never
+  ]?: Location extends ListedLocation
+    ? Partial<KeyParamValue<ParametersOf<Operation>, Location & keyof ParametersOf<Operation>>>
+    : KeyParamValue<ParametersOf<Operation>, Location & keyof ParametersOf<Operation>>;
+};
+
+/** What identifies the resource a call to an operation reads, in its key: its params, and its body. */
+export interface KeyIdentity<Operation> {
+  readonly params?: KeyParams<Operation>;
+  readonly body?: OperationRequestBodyContent<Operation>;
+}
+
+/**
+ * The identity part of an operation's keys: none for an operation without params or a body, one for an operation that
+ * requires a path, query or querystring param or a body, and an optional one otherwise, since a call can leave out
+ * every optional param.
+ */
+type IdentityPart<Operation, Init> = [Init] extends [undefined]
+  ? []
+  : true extends HasLocation<ParametersOf<Operation>, ValueLocation | ListedLocation> | HasBody<Operation>
+    ? [Extract<RequiredKeysOf<ParametersOf<Operation>>, ValueLocation>] extends [never]
+      ? "requestBody" extends RequiredKeysOf<Operation>
+        ? [identity: KeyIdentity<Operation>]
+        : [identity?: KeyIdentity<Operation>]
+      : [identity: KeyIdentity<Operation>]
+    : [];
+
+/** The operation of a path and method. */
+export type OperationOf<Paths, Path, Method> = OperationFor<Paths[Path & keyof Paths], Method>;
+
+/** The first part of every key a client with a `keyPrefix` makes. */
+type PrefixPart<Prefix extends string | undefined> = Prefix extends string ? [Prefix] : [];
+
+/**
+ * The key of a query of an operation: `[method, path]`, followed by what identifies the resource when the operation
+ * has params or a body. `Init` is `undefined` for the key of a call without options, and `Prefix` the client's
+ * `keyPrefix`, which comes first.
+ */
+export type QueryKey<
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- generated `paths` interfaces have no index signature, so only {} accepts them (#2267)
+  Paths extends {},
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
+  Prefix extends string | undefined = undefined,
+> = readonly [...PrefixPart<Prefix>, Method, Path, ...IdentityPart<OperationOf<Paths, Path, Method>, Init>];
+
+/** The params part of a mutation's key: none for an operation without params, and an optional one otherwise. */
+type MutationParamsPart<Operation> =
+  true extends HasLocation<ParametersOf<Operation>, ValueLocation | ListedLocation>
+    ? [identity?: { readonly params: KeyParams<Operation> }]
+    : [];
+
+/**
+ * The key of a mutation of an operation: `[method, path]`, followed by the params given when the mutation was defined.
+ */
+export type MutationKey<
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- generated `paths` interfaces have no index signature, so only {} accepts them (#2267)
+  Paths extends {},
+  Method extends HttpMethod,
+  Path extends PathsWithMethod<Paths, Method>,
+  Prefix extends string | undefined = undefined,
+> = readonly [...PrefixPart<Prefix>, Method, Path, ...MutationParamsPart<OperationOf<Paths, Path, Method>>];
