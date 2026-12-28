@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/vue-query";
 import { ref } from "vue";
 import { isResponseError } from "openapi-typekit-query";
 import { expectTypeOf } from "vitest";
-import { api, newPost, type Page, pageInit, type Post, postInit } from "./api.ts";
+import { api, newPost, type Page, pageInit, type PatchedPost, type Post, postInit } from "./api.ts";
 
 export function component(): void {
   const query = useQuery(api.queryOptions("get", "/blogposts/{post_id}", postInit));
@@ -32,4 +32,9 @@ export function component(): void {
   const mutation = useMutation(api.mutationOptions("put", "/blogposts"));
   mutation.mutate(newPost);
   expectTypeOf(mutation.data.value).toEqualTypeOf<{ status: string } | undefined>();
+  // Passed inline with params, where inferring from useMutation's key type was "too complex to represent".
+  const update = useMutation(
+    api.mutationOptions("patch", "/blogposts/{post_id}", { params: { path: { post_id: "1" } } }),
+  );
+  expectTypeOf(update.data.value).toEqualTypeOf<PatchedPost | undefined>();
 }
