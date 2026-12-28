@@ -12,6 +12,10 @@ import type {
 } from "openapi-typekit-fetch/helpers";
 import type { ResponseError } from "./response-error.ts";
 
+/** A document's `paths`. Generated `paths` interfaces have no index signature, so only {} accepts them (#2267). */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type, @typescript-eslint/consistent-type-definitions -- the one type every generated `paths` interface fits; an empty interface would not be the same type
+export type DocumentPaths = {};
+
 /** An operation as the fetch client's types read it: a map of its parts, which `unknown` can't index. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- generated operation interfaces fit an index signature only when its values are `any`
 export type AnyOperation = Record<string | number, any>;
@@ -82,7 +86,7 @@ type FallbackError<Responses extends AnyOperation, Statuses extends number, Body
  * statuses of each range it doesn't (with the range's or the `default` body, else `unknown`), and `Error`, for a
  * network error, an abort or an error a middleware throws.
  */
-export type OperationError<Operation extends AnyOperation, Media extends MediaType> =
+export type OperationError<Operation, Media extends MediaType> =
   ResponseObjectMap<Operation> extends infer Responses extends AnyOperation
     ? | DocumentedErrors<Responses, Media>
       | FallbackError<Responses, 0, Record<string, undefined>>
@@ -93,8 +97,8 @@ export type OperationError<Operation extends AnyOperation, Media extends MediaTy
     : never;
 
 /** The fetch client's `data` for a successful call. */
-type FetchData<Operation extends AnyOperation, Parse extends ParseAs, Media extends MediaType> = Extract<
-  FetchResponse<Operation, { parseAs: Parse }, Media>,
+type FetchData<Operation, Parse extends ParseAs, Media extends MediaType> = Extract<
+  FetchResponse<Extract<Operation, AnyOperation>, { parseAs: Parse }, Media>,
   { error?: never }
 >["data"];
 
@@ -102,9 +106,9 @@ type FetchData<Operation extends AnyOperation, Parse extends ParseAs, Media exte
  * What a query or mutation of an operation resolves to: the fetch client's `data`, and `null` when one of the
  * operation's success statuses has no content, since query data can't be `undefined`.
  */
-export type SuccessData<Operation extends AnyOperation, Parse extends ParseAs, Media extends MediaType> =
+export type SuccessData<Operation, Parse extends ParseAs, Media extends MediaType> =
   | Exclude<FetchData<Operation, Parse, Media>, undefined>
-  | (undefined extends SuccessResponse<ResponseObjectMap<Operation>, Media> ? null : never);
+  | (undefined extends SuccessResponse<Extract<ResponseObjectMap<Operation>, AnyOperation>, Media> ? null : never);
 
 /** An operation's parameters, or none. */
 type ParametersOf<Operation> = Operation extends { parameters: infer Parameters } ? Parameters : object;
@@ -178,8 +182,7 @@ type PrefixPart<Prefix extends string | undefined> = Prefix extends string ? [Pr
  * `keyPrefix`, which comes first.
  */
 export type QueryKey<
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- generated `paths` interfaces have no index signature, so only {} accepts them (#2267)
-  Paths extends {},
+  Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends PathsWithMethod<Paths, Method>,
   Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
@@ -196,8 +199,7 @@ type MutationParamsPart<Operation> =
  * The key of a mutation of an operation: `[method, path]`, followed by the params given when the mutation was defined.
  */
 export type MutationKey<
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- generated `paths` interfaces have no index signature, so only {} accepts them (#2267)
-  Paths extends {},
+  Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends PathsWithMethod<Paths, Method>,
   Prefix extends string | undefined = undefined,
