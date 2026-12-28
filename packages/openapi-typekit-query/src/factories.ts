@@ -26,10 +26,13 @@ import type {
   MutationKey,
   OperationError,
   OperationOf,
+  DefaultPageParamName,
   PageParamName,
+  PageParamValue,
   QueryKey,
   SkippedQueryKey,
   SuccessData,
+  WithoutPageParam,
 } from "./types.ts";
 
 /*
@@ -75,7 +78,7 @@ export type TaggedQueryKey<
   Prefix extends string | undefined = undefined,
   Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
 > = DataTag<
-  QueryKey<Paths, Method, Path, Init, Prefix>,
+  QueryKey<Paths, Method, Path, Init, Parse, Prefix>,
   QueryData<Paths, Method, Path, Parse, Media>,
   QueryError<Paths, Method, Path, Media>
 >;
@@ -118,7 +121,7 @@ export type TaggedInfiniteQueryKey<
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = DataTag<
-  InfiniteQueryKey<Paths, Method, Path, Prefix>,
+  InfiniteQueryKey<Paths, Method, Path, Parse, Prefix>,
   InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
   QueryError<Paths, Method, Path, Media>
 >;
@@ -242,16 +245,6 @@ export type InfiniteQueryFactoryOptions<Data, Error, TData, Key extends readonly
   "queryKey" | "queryFn"
 >;
 
-/** Where an infinite query's page param goes when its `init` is an object. */
-export interface PageParamOption<
-  Paths extends DocumentPaths,
-  Method extends HttpMethod,
-  Path extends OperationPaths<Paths, Method>,
-> {
-  /** One of the operation's query params. Default: `cursor`. */
-  pageParamName?: PageParamName<Paths, Method, Path>;
-}
-
 /** What `infiniteQueryOptions` returns: the caller's options, with the key and query function it makes. */
 export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly unknown[], TPageParam> = Omit<
   InfiniteQueryObserverOptions<Data, Error, TData, Key, TPageParam>,
@@ -259,18 +252,61 @@ export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly 
 > & { queryFn: QueryFunction<Data, Key, TPageParam> };
 
 /**
- * An infinite query's `init`: the call's options, whose `params.query[pageParamName]` gets each page param, or a
- * function of the page param that returns them, for a page param anywhere else, such as the body (#2352).
+ * An infinite query's `init` as an object: the call's options without the page param, which the query puts in
+ * `params.query[pageParamName]` for each page, so there's no placeholder to write (#2715). The call's options are made
+ * per operation: while the method and path are still being inferred, as when the options are passed inline to a
+ * generic call, the operation is a union, and making them for the union at once multiplies its members past what the
+ * compiler can represent.
  */
 export type InfiniteQueryOptionsInit<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  TPageParam,
+  Name extends PageParamName<Paths, Method, Path> = DefaultPageParamName<Paths, Method, Path>,
   Parse extends ParseAs = "json",
 > =
-  | InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>
-  | ((pageParam: TPageParam) => InitOf<Paths, Method, Path, Parse>);
+  WithoutPageParam<Paths, Method, Path, Name> extends infer Operation
+    ? Operation extends unknown
+      ? CallInit<Operation, Parse>
+      : never
+    : never;
+
+/** An infinite query's `init` as a function of the page param, for a page param anywhere else, such as the body (#2352). */
+export type InfiniteQueryInitFunction<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  TPageParam,
+  Parse extends ParseAs = "json",
+> = (pageParam: TPageParam) => InitOf<Paths, Method, Path, Parse>;
+
+/**
+ * Where an infinite query's page param goes when its `init` is an object: `pageParamName`, one of the operation's query
+ * params, `cursor` by default and required when the operation declares none. The page param's type must fit that param.
+ */
+export type PageParamOptions<
+  Paths extends DocumentPaths,
+  Method extends HttpMethod,
+  Path extends OperationPaths<Paths, Method>,
+  Name extends PageParamName<Paths, Method, Path>,
+  TPageParam,
+> = ([DefaultPageParamName<Paths, Method, Path>] extends [never]
+  ? {
+      /** The query param the page param goes in: one of the operation's, which declares no `cursor`. */
+      pageParamName: Name;
+    }
+  : {
+      /** The query param the page param goes in: one of the operation's. Default: `cursor`. */
+      pageParamName?: Name;
+    }) &
+  ([TPageParam] extends [PageParamValue<Paths, Method, Path, Name>]
+    ? unknown
+    : { initialPageParam: PageParamValue<Paths, Method, Path, Name> });
+
+/** An infinite query whose `init` is a function places its page param itself, so it takes no `pageParamName`. */
+interface NoPageParamName {
+  pageParamName?: never;
+}
 
 /** The TanStack options of an infinite query of an operation. */
 type InfiniteOptionsOf<
@@ -288,8 +324,7 @@ type InfiniteOptionsOf<
   TData,
   TaggedInfiniteQueryKey<Paths, Method, Path, TPageParam, Parse, Media, Prefix>,
   TPageParam
-> &
-  PageParamOption<Paths, Method, Path>;
+>;
 
 /** What `infiniteQueryOptions` returns for an infinite query of an operation. */
 type InfiniteResultOf<
@@ -327,9 +362,10 @@ export interface InfiniteQueryOptionsMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
+    init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
     options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>,
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
+      NoPageParamName,
   ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
     DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
   <
@@ -341,8 +377,38 @@ export interface InfiniteQueryOptionsMethod<
   >(
     method: Method,
     path: Path,
-    init: InfiniteQueryOptionsInit<Paths, Method, Path, TPageParam, Parse>,
-    options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>,
+    init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
+    options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> & NoPageParamName,
+  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+    Name extends PageParamName<Paths, Method, Path> = DefaultPageParamName<Paths, Method, Path>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<InfiniteQueryOptionsInit<Paths, Method, Path, Name, Parse>>,
+    options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
+      PageParamOptions<Paths, Method, Path, Name, TPageParam>,
+  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+    DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  <
+    Method extends HttpMethod,
+    Path extends OperationPaths<Paths, Method>,
+    TPageParam,
+    Parse extends ParseAs = "json",
+    TData = InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+    Name extends PageParamName<Paths, Method, Path> = DefaultPageParamName<Paths, Method, Path>,
+  >(
+    method: Method,
+    path: Path,
+    init: InitBeforeOptions<InfiniteQueryOptionsInit<Paths, Method, Path, Name, Parse>>,
+    options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
+      PageParamOptions<Paths, Method, Path, Name, TPageParam>,
   ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
 }
 
@@ -358,7 +424,7 @@ type OperationKey<
   Prefix extends string | undefined,
 > =
   InitParam<InitOf<Paths, Method, Path, "json">> extends [InitOf<Paths, Method, Path, "json">]
-    ? QueryKey<Paths, Method, Path, undefined, Prefix>
+    ? QueryKey<Paths, Method, Path, undefined, "json", Prefix>
     : TaggedQueryKey<Paths, Method, Path, "json", Media, Prefix, undefined>;
 
 /**

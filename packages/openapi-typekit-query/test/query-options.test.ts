@@ -74,6 +74,38 @@ describe("queryOptions", () => {
     await expect.poll(() => aborted).toBe(true);
   });
 
+  test("honors a call's signal that isn't this realm's AbortSignal, such as a polyfill's", async () => {
+    let aborted = false;
+    server.use(
+      http.get(`${baseUrl}/string-array`, async ({ request }) => {
+        await new Promise((resolve) => {
+          request.signal.addEventListener("abort", resolve);
+        });
+        aborted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    // A signal shaped like AbortSignal that isn't an instance of this realm's, as a polyfill or an iframe gives.
+    class ForeignSignal extends EventTarget {
+      aborted = false;
+      reason: unknown = undefined;
+      abort(): void {
+        this.aborted = true;
+        this.reason = new DOMException("Aborted", "AbortError");
+        this.dispatchEvent(new Event("abort"));
+      }
+    }
+    const foreign = new ForeignSignal();
+    const options = api.queryOptions("get", "/string-array", { signal: foreign as unknown as AbortSignal });
+    const fetching = newQueryClient()
+      .query(options)
+      .catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    foreign.abort();
+    expect(await fetching).toMatchObject({ name: "AbortError" });
+    await expect.poll(() => aborted).toBe(true);
+  });
+
   test("still cancels with the query's signal when the call has its own, and lets go of the call's signal", async () => {
     let aborted = false;
     server.use(
@@ -130,8 +162,9 @@ describe("queryOptions", () => {
     for (const stop of unsubscribe) stop();
   });
 
-  test("a skipToken from another copy of query-core skips the query too", () => {
-    // An app can load the adapter's copy of query-core beside another; each copy's skipToken is its own symbol.
+  test("the caller's skipToken is the query function, whichever copy of query-core it comes from", () => {
+    // query-core skips a query whose queryFn is its own skipToken, so the caller's token, from their adapter, must be
+    // the one the options hold, even when this package resolves another copy of query-core.
     const otherSkipToken = Symbol("skipToken");
     const options = api.queryOptions("get", "/blogposts/{post_id}", otherSkipToken as unknown as typeof skipToken);
     expect(options.queryFn).toBe(otherSkipToken);

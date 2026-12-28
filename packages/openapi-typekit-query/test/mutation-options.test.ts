@@ -1,4 +1,4 @@
-import { MutationObserver, QueryClient } from "@tanstack/query-core";
+import { MutationObserver, type MutationObserverOptions, QueryClient } from "@tanstack/query-core";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import { createClient, isResponseError } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test } from "vitest";
@@ -99,6 +99,25 @@ test("a param that isn't an object, such as a text querystring, is sent as the d
   expect(options.mutationKey).toEqual(["post", "/raw", { params: { querystring: "a=1&b=2" } }]);
   await new MutationObserver(queryClient, options).mutate({ querystringSerializer: (querystring) => querystring });
   expect(urls).toEqual([`${baseUrl}/raw?a=1&b=2`]);
+});
+
+test("a definition location that's undefined leaves the call's params at that location", async () => {
+  const urls: string[] = [];
+  const recording = createClient(
+    createFetchClient<paths>({
+      baseUrl,
+      fetch: (request) => {
+        urls.push(request.url);
+        return Promise.resolve(Response.json({ status: "ok" }));
+      },
+    }),
+  );
+  // A location given conditionally, as JavaScript and TypeScript without exactOptionalPropertyTypes allow.
+  const definition = { params: { path: undefined } } as unknown as { params: { path: { post_id: string } } };
+  const options = recording.mutationOptions("patch", "/blogposts/{post_id}", definition);
+  const loose = options as unknown as MutationObserverOptions<unknown, Error, object>;
+  await new MutationObserver(queryClient, loose).mutate({ params: { path: { post_id: "2" } }, body: { title: "New" } });
+  expect(urls).toEqual([`${baseUrl}/blogposts/2`]);
 });
 
 describe("mutationKey", () => {
