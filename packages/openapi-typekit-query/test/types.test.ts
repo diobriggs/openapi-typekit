@@ -243,6 +243,19 @@ describe("infiniteQueryOptions", () => {
     expectTypeOf(queryClient.getQueryData(options.queryKey)).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
   });
 
+  test("passed inline to a generic call, the options' types don't grow too complex to represent", () => {
+    const observer = new InfiniteQueryObserver(
+      queryClient,
+      api.infiniteQueryOptions(
+        "get",
+        "/paginated-data",
+        { params: { query: { limit: 2 } } },
+        { initialPageParam: 0, getNextPageParam: (lastPage) => lastPage.nextPage },
+      ),
+    );
+    expectTypeOf(observer.getCurrentResult().data).toEqualTypeOf<InfiniteData<Page, number> | undefined>();
+  });
+
   test("page params are typed from initialPageParam", () => {
     api.infiniteQueryOptions(
       "get",

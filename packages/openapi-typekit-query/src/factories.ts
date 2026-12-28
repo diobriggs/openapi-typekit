@@ -253,7 +253,10 @@ export type InfiniteQueryOptionsObject<Data, Error, TData, Key extends readonly 
 
 /**
  * An infinite query's `init` as an object: the call's options without the page param, which the query puts in
- * `params.query[pageParamName]` for each page, so there's no placeholder to write (#2715).
+ * `params.query[pageParamName]` for each page, so there's no placeholder to write (#2715). The call's options are made
+ * per operation: while the method and path are still being inferred, as when the options are passed inline to a
+ * generic call, the operation is a union, and making them for the union at once multiplies its members past what the
+ * compiler can represent.
  */
 export type InfiniteQueryOptionsInit<
   Paths extends DocumentPaths,
@@ -261,7 +264,12 @@ export type InfiniteQueryOptionsInit<
   Path extends OperationPaths<Paths, Method>,
   Name extends PageParamName<Paths, Method, Path> = DefaultPageParamName<Paths, Method, Path>,
   Parse extends ParseAs = "json",
-> = CallInit<WithoutPageParam<Paths, Method, Path, Name>, Parse>;
+> =
+  WithoutPageParam<Paths, Method, Path, Name> extends infer Operation
+    ? Operation extends unknown
+      ? CallInit<Operation, Parse>
+      : never
+    : never;
 
 /** An infinite query's `init` as a function of the page param, for a page param anywhere else, such as the body (#2352). */
 export type InfiniteQueryInitFunction<
