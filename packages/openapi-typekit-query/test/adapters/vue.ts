@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/vue-query";
 import { ref } from "vue";
 import { isResponseError } from "openapi-typekit-query";
 import { expectTypeOf } from "vitest";
-import { api, distinct, newPost, type Page, pageInit, type PatchedPost, type Post, postInit } from "./api.ts";
+import { api, distinct, newPost, type Page, pageInit, type PatchedPost, type Post, postInit, prefixed } from "./api.ts";
 
 export function component(): void {
   const query = useQuery(api.queryOptions("get", "/blogposts/{post_id}", postInit));
@@ -39,6 +39,16 @@ export function component(): void {
     ),
   );
   expectTypeOf(feed.data.value?.pages[0]?.items0).toEqualTypeOf<string[] | undefined>();
+
+  // A client whose options are a variable: Vue's options types need the infinite key's one shape, which a prefix that
+  // may or may not be there doesn't have, so the README says to write `as const satisfies KeyOptions`.
+  const prefixedPages = useInfiniteQuery(
+    prefixed.infiniteQueryOptions("get", "/paginated-data", pageInit, {
+      initialPageParam: 0,
+      getNextPageParam: (lastPage) => lastPage.nextPage,
+    }),
+  );
+  expectTypeOf(prefixedPages.data.value?.pages).toEqualTypeOf<Page[] | undefined>();
 
   const mutation = useMutation(api.mutationOptions("put", "/blogposts"));
   mutation.mutate(newPost);

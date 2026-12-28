@@ -17,9 +17,15 @@ import {
   type KeyOptions,
   type MutationOptionsResult,
   type MutationVariables,
+  type OperationPaths,
   type QueryData,
+  type QueryKey,
   type QueryOptionsInit,
+  type QueryOptionsKey,
   type QueryOptionsResult,
+  type TaggedInfiniteQueryKey,
+  type TaggedQueryKey,
+  type TaggedSkippedQueryKey,
 } from "openapi-typekit-query";
 import { describe, expect, expectTypeOf, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
@@ -142,6 +148,18 @@ describe("queryOptions", () => {
     // @ts-expect-error -- a stream in the cache could be read only once
     api.infiniteQueryOptions("get", "/paginated-data", pages, page);
     expectTypeOf(api.mutationOptions("put", "/blogposts", { parseAs: "stream" })).not.toBeNever();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<QueryKey<paths, "get", "/string-array", undefined, "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedQueryKey<paths, "get", "/string-array", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedSkippedQueryKey<paths, "get", "/string-array", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<QueryOptionsKey<paths, "get", "/string-array", "stream", "application/json", undefined, never>>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<InfiniteQueryKey<paths, "get", "/paginated-data", "stream">>();
+    // @ts-expect-error -- no query reads its response as a stream, so no query's key does
+    expectTypeOf<TaggedInfiniteQueryKey<paths, "get", "/paginated-data", number, "stream">>();
   });
 
   test("rejects what the operation doesn't declare", () => {
@@ -199,6 +217,24 @@ describe("queryOptions", () => {
     const mutation = api.mutationOptions("put", "/blogposts", { parseAs: "text" });
     expectTypeOf(mutation).toExtend<TextMutation>();
     expectTypeOf<TextMutation>().toExtend<typeof mutation>();
+  });
+
+  test("a wrapper that takes a factory's result infers the method and path from it (#2178)", () => {
+    const pathOf = <Path extends OperationPaths<paths, "get">>(options: QueryOptionsResult<paths, "get", Path>): Path =>
+      options.queryKey[1];
+    const pagesPathOf = <Path extends OperationPaths<paths, "get">, Page>(
+      options: InfiniteQueryOptionsResult<paths, "get", Path, Page>,
+    ): Path => options.queryKey[1];
+    const items = api.queryOptions("get", "/string-array");
+    const pages = api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 2 } } },
+      { initialPageParam: 0, getNextPageParam: () => undefined },
+    );
+    expectTypeOf(pathOf(items)).toEqualTypeOf<"/string-array">();
+    expectTypeOf(pagesPathOf(pages)).toEqualTypeOf<"/paginated-data">();
+    expect([pathOf(items), pagesPathOf(pages)]).toEqual(["/string-array", "/paginated-data"]);
   });
 });
 

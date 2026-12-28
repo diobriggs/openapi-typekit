@@ -28,7 +28,6 @@ export type {
   QueryOptionsMethod,
   QueryOptionsObject,
   QueryOptionsResult,
-  QueryParseAs,
   RequestMethod,
   TaggedInfiniteQueryKey,
   TaggedQueryKey,
@@ -43,6 +42,7 @@ export type {
   KeyIdentity,
   MutationKey,
   QueryKey,
+  QueryParseAs,
   SkippedMarker,
   SkippedQueryKey,
 } from "./types.ts";

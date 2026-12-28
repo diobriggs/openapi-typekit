@@ -47,6 +47,7 @@ Named exports only, as in openapi-typekit-fetch. openapi-react-query can't take 
 - **Wrappers can name the factories' arguments and results** ([#2178](https://github.com/openapi-ts/openapi-typescript/issues/2178), [#2267](https://github.com/openapi-ts/openapi-typescript/issues/2267)): `Parameters<typeof api.queryOptions>` no longer has `path: never`, and `QueryOptionsInit`, `QueryOptionsResult`, `InfiniteQueryOptionsResult`, `MutationVariables` and `MutationOptionsResult` accept generated `paths` interfaces.
 - **`pageParamName` is one of the operation's query params** ([#2864](https://github.com/openapi-ts/openapi-typescript/issues/2864)). openapi-react-query took any string, so a misspelled name sent a param the document doesn't declare. For a page param the document requires, pass an `init` function, which places it, rather than a placeholder in `init`.
 - **Defined `initialData` keeps the data defined** in the adapters that type it so, as TanStack's own `queryOptions` does.
+- **Queries don't read their response as a stream.** openapi-react-query's `init` took the fetch client's `parseAs: "stream"`, which put the stream in the cache, where only the first read gets its content. Read a stream with the fetch client, or in a mutation, which still takes it.
 
 ## Fixed
 

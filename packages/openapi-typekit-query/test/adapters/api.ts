@@ -1,5 +1,5 @@
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
-import { createClient, type QueryData } from "openapi-typekit-query";
+import { createClient, type KeyOptions, type QueryData } from "openapi-typekit-query";
 import type { components, paths } from "../schemas/api.ts";
 import type { paths as distinctPaths } from "../schemas/distinct.ts";
 
@@ -12,6 +12,11 @@ export const api = createClient(createFetchClient<paths>({ baseUrl: "https://api
 
 /** A client for a document whose operations each have their own types, every param of its list operations optional. */
 export const distinct = createClient(createFetchClient<distinctPaths>({ baseUrl: "https://api.example.com" }));
+
+const keyOptions = { keyPrefix: "billing", keyParams: { header: ["Accept-Language"] } } as const satisfies KeyOptions;
+
+/** A client given options written `as const satisfies KeyOptions`, as the README says, so its prefix stays known. */
+export const prefixed = createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }), keyOptions);
 
 export type Post = components["schemas"]["Post"];
 

@@ -28,6 +28,7 @@ import type {
   OperationOf,
   PageParamName,
   QueryKey,
+  QueryParseAs,
   SkippedQueryKey,
   SuccessData,
 } from "./types.ts";
@@ -45,14 +46,8 @@ export type OperationPaths<Paths extends DocumentPaths, Method extends HttpMetho
   ? PathsWithMethod<Paths, Method>
   : never;
 
-/**
- * How a query reads its response: every `parseAs` but `"stream"`. A query's data sits in a cache that components read
- * again, and a stream can be read only once. Mutations and `request` take a stream.
- */
-export type QueryParseAs = Exclude<ParseAs, "stream">;
-
 /** The options of a call to an operation, with the `parseAs` it reads the response as. */
-type InitOf<Paths, Method, Path, Parse extends ParseAs> = CallInit<OperationOf<Paths, Path, Method>, Parse>;
+type InitOf<Paths, Method, Path, Parse extends QueryParseAs> = CallInit<OperationOf<Paths, Path, Method>, Parse>;
 
 /** What a query or mutation of an operation resolves to, `null` included when a success status has no content. */
 export type QueryData<
@@ -76,7 +71,7 @@ export type TaggedQueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
   Init = KeyIdentity<OperationOf<Paths, Path, Method>>,
@@ -91,7 +86,7 @@ export type TaggedSkippedQueryKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = DataTag<
@@ -105,7 +100,7 @@ export type QueryOptionsKey<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   Skip extends SkipToken,
@@ -120,7 +115,7 @@ export type TaggedInfiniteQueryKey<
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
   TPageParam,
-  Parse extends ParseAs = "json",
+  Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
 > = DataTag<
@@ -163,7 +158,7 @@ type OptionsOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -180,7 +175,7 @@ type ResultOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -201,7 +196,8 @@ type ResultOf<
  * Its results, and `infiniteQueryOptions`', are `NoInfer`, as openapi-react-query's are: passed inline to a generic call,
  * such as `useQuery(api.queryOptions(...))`, the method and path would otherwise be inferred from that call's parameter
  * type before the arguments give them, over every operation of the document, which on a document of a few hundred paths
- * goes past what the compiler can represent. The exported result types are `NoInfer` too, so they stay identical.
+ * goes past what the compiler can represent. The exported result types aren't, so a wrapper that takes a factory's
+ * result as a parameter infers the method and path from it; the factories' results are assignable to them.
  */
 export interface QueryOptionsMethod<
   Paths extends DocumentPaths,
@@ -295,7 +291,7 @@ type InfiniteOptionsOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -313,7 +309,7 @@ type InfiniteResultOf<
   Paths extends DocumentPaths,
   Method extends HttpMethod,
   Path extends OperationPaths<Paths, Method>,
-  Parse extends ParseAs,
+  Parse extends QueryParseAs,
   Media extends MediaType,
   Prefix extends string | undefined,
   TData,
@@ -605,7 +601,7 @@ export type QueryOptionsResult<
   Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-> = NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>>;
+> = ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>;
 
 /** What `infiniteQueryOptions` returns for an operation, for wrappers that return it (#2178). */
 export type InfiniteQueryOptionsResult<
@@ -616,17 +612,15 @@ export type InfiniteQueryOptionsResult<
   Parse extends QueryParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-> = NoInfer<
-  InfiniteResultOf<
-    Paths,
-    Method,
-    Path,
-    Parse,
-    Media,
-    Prefix,
-    InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
-    TPageParam
-  >
+> = InfiniteResultOf<
+  Paths,
+  Method,
+  Path,
+  Parse,
+  Media,
+  Prefix,
+  InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+  TPageParam
 >;
 
 /** What `mutationOptions` returns for an operation defined without params, for wrappers that return it (#2178). */

@@ -114,7 +114,11 @@ function checkLargeDocument(): boolean {
   try {
     writeFileSync(path.join(directory, "large.yaml"), largeDocument(200));
     const generator = path.join(packageRoot, "..", "openapi-typekit", "src", "cli.ts");
-    execFileSync(process.execPath, [generator, "large.yaml", "-o", "large.d.ts"], { cwd: directory, stdio: "ignore" });
+    // Its error output goes into the error execFileSync throws, so a failing generator says why.
+    execFileSync(process.execPath, [generator, "large.yaml", "-o", "large.d.ts"], {
+      cwd: directory,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
     writeFileSync(path.join(directory, "probe.ts"), LARGE_PROBE);
     const config = path.join(directory, "tsconfig.json");
     writeFileSync(

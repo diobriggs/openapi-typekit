@@ -51,7 +51,8 @@ Named exports only. openapi-react-query can't take an openapi-typekit-fetch clie
 
 - **`init` is checked as written** (#2642, #2864). openapi-react-query's `init` accepted any key, so a React Query option such as `enabled` passed as `init` by mistake, or a query param the document doesn't declare, compiled and was ignored or sent. Move React Query options to the next argument, and fix the params the types reject.
 - **`select` is inferred as React Query infers it.**
-- **Removed: `QueryOptionsFunction`.** A public code search found no project importing it. Name a call's types with openapi-typekit-query's `QueryOptionsInit`, `QueryOptionsResult`, `QueryData` and `QueryError` instead.
+- **The query hooks don't read their response as a stream.** openapi-react-query's `useQuery`, `useSuspenseQuery` and `useInfiniteQuery` took openapi-fetch's `parseAs: "stream"`, which put the stream in the cache, where only the first read gets its content. Read a stream with the fetch client, or with `useMutation`, which still takes it.
+- **Removed: `QueryOptionsFunction`.** A public code search found no project importing it. Name a call's types with `QueryOptionsInit`, `QueryOptionsResult`, `QueryData` and `QueryError`, which this package exports, instead.
 - **`UseQueryMethod`, `UseSuspenseQueryMethod`, `UseInfiniteQueryMethod` and `UseMutationMethod` take generated `paths`** (#2267), with a media type and key prefix that default; openapi-react-query's constraint rejected generated interfaces.
 
 ## Not included
