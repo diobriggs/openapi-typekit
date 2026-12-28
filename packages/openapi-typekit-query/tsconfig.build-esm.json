@@ -1,0 +1,16 @@
+{
+  // The shipped code is held to ES2022, as the fetch client's is. The fetch client is resolved as users install it,
+  // through its package exports, so build it first.
+  "extends": "./tsconfig.src.json",
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist/esm",
+    "declaration": true,
+    "types": [],
+    "paths": {}
+  },
+  "include": ["src"]
+}
