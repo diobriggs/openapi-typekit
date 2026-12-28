@@ -191,6 +191,11 @@ type ResultOf<
  * `queryOptions`: a TanStack query's options for an operation, its key and its query function. Its overloads keep two
  * things TanStack's adapters read: defined `initialData` makes the data defined, and an `init` that may be `skipToken`
  * (#1941) makes the query function `skipToken` too; otherwise the query function is a plain function.
+ *
+ * Its results, and `infiniteQueryOptions`', are `NoInfer`, as openapi-react-query's are: passed inline to a generic call,
+ * such as `useQuery(api.queryOptions(...))`, the method and path would otherwise be inferred from that call's parameter
+ * type before the arguments give them, over every operation of the document, which on a document of a few hundred paths
+ * goes past what the compiler can represent. The exported result types are `NoInfer` too, so they stay identical.
  */
 export interface QueryOptionsMethod<
   Paths extends DocumentPaths,
@@ -208,8 +213,10 @@ export interface QueryOptionsMethod<
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>,
     options: Omit<OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
       DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>,
-  ): Omit<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
-    DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>;
+  ): NoInfer<
+    Omit<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>, "initialData"> &
+      DefinedInitialData<QueryData<Paths, Method, Path, Parse, Media>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
@@ -222,7 +229,7 @@ export interface QueryOptionsMethod<
       InitOf<Paths, Method, Path, Parse>,
       OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>
     >
-  ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>;
+  ): NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, never>>;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
@@ -233,7 +240,7 @@ export interface QueryOptionsMethod<
     path: Path,
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>> | SkipToken,
     options?: OptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>,
-  ): ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>;
+  ): NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, SkipToken>>;
 }
 
 /** The TanStack options `infiniteQueryOptions` takes: all but the key and query function, which it makes. */
@@ -335,8 +342,10 @@ export interface InfiniteQueryOptionsMethod<
     options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
       DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
       NoPageParamName,
-  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-    DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  ): NoInfer<
+    Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
@@ -348,7 +357,7 @@ export interface InfiniteQueryOptionsMethod<
     path: Path,
     init: InfiniteQueryInitFunction<Paths, Method, Path, TPageParam, Parse>,
     options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> & NoPageParamName,
-  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
+  ): NoInfer<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>>;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
@@ -362,8 +371,10 @@ export interface InfiniteQueryOptionsMethod<
     options: Omit<InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
       DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>> &
       PageParamOption<Paths, Method, Path>,
-  ): Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
-    DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>;
+  ): NoInfer<
+    Omit<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>, "initialData"> &
+      DefinedInitialData<InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>>
+  >;
   <
     Method extends HttpMethod,
     Path extends OperationPaths<Paths, Method>,
@@ -376,7 +387,7 @@ export interface InfiniteQueryOptionsMethod<
     init: InitBeforeOptions<InitOf<Paths, Method, Path, Parse>>,
     options: InfiniteOptionsOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam> &
       PageParamOption<Paths, Method, Path>,
-  ): InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>;
+  ): NoInfer<InfiniteResultOf<Paths, Method, Path, Parse, Media, Prefix, TData, TPageParam>>;
 }
 
 /**
@@ -587,7 +598,7 @@ export type QueryOptionsResult<
   Parse extends ParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-> = ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>;
+> = NoInfer<ResultOf<Paths, Method, Path, Parse, Media, Prefix, QueryData<Paths, Method, Path, Parse, Media>, never>>;
 
 /** What `infiniteQueryOptions` returns for an operation, for wrappers that return it (#2178). */
 export type InfiniteQueryOptionsResult<
@@ -598,15 +609,17 @@ export type InfiniteQueryOptionsResult<
   Parse extends ParseAs = "json",
   Media extends MediaType = MediaType,
   Prefix extends string | undefined = undefined,
-> = InfiniteResultOf<
-  Paths,
-  Method,
-  Path,
-  Parse,
-  Media,
-  Prefix,
-  InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
-  TPageParam
+> = NoInfer<
+  InfiniteResultOf<
+    Paths,
+    Method,
+    Path,
+    Parse,
+    Media,
+    Prefix,
+    InfiniteData<QueryData<Paths, Method, Path, Parse, Media>, TPageParam>,
+    TPageParam
+  >
 >;
 
 /** What `mutationOptions` returns for an operation defined without params, for wrappers that return it (#2178). */
