@@ -105,6 +105,14 @@ describe("the helper types", () => {
     expectTypeOf<GetResponseContent<Operation["responses"], MediaType, 404>>().toEqualTypeOf<{ message: string }>();
   });
 
+  test("a response map typed any has content typed any, as in openapi-typescript-helpers", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` is what's tested
+    type AnyResponses = any;
+    expectTypeOf<SuccessResponse<AnyResponses>>().toBeAny();
+    expectTypeOf<ErrorResponse<AnyResponses>>().toBeAny();
+    expectTypeOf<FirstErrorStatus<AnyResponses>>().toBeAny();
+  });
+
   test("the JSON response helpers include +json media types", () => {
     interface ProblemOperation {
       responses: {

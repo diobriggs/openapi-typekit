@@ -398,6 +398,24 @@ describe("infiniteQueryOptions", () => {
   });
 });
 
+describe("a client of any paths", () => {
+  test("reads data and error bodies as any, and its keys take any data, as openapi-react-query's do", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a client of `any` paths is what's tested
+    const anyApi = createClient(createFetchClient<any>({ baseUrl: "https://api.example.com" }));
+    const options = anyApi.queryOptions("get", "/anything");
+    expectTypeOf(queryClient.getQueryData(options.queryKey)).toBeAny();
+    queryClient.setQueryData(anyApi.queryKey("get", "/anything"), { id: 1 });
+    expect(queryClient.getQueryData(anyApi.queryKey("get", "/anything"))).toEqual({ id: 1 });
+    const error = new QueryObserver(queryClient, options).getCurrentResult().error;
+    if (isResponseError(error) && error.status === 302) expectTypeOf(error.body).toBeAny();
+    if (isResponseError(error) && error.status === 404) expectTypeOf(error.body).toBeAny();
+    if (isResponseError(error) && error.status === 500) expectTypeOf(error.body).toBeAny();
+    // An opaque response's body can't be read, whatever the document says.
+    if (isResponseError(error) && error.status === 0)
+      expectTypeOf(error.body).toEqualTypeOf<Record<string, undefined>>();
+  });
+});
+
 describe("a document whose operations each have their own types", () => {
   test("an infinite query's object init, passed inline to a generic call, stays within what the compiler represents", () => {
     const observer = new InfiniteQueryObserver(

@@ -101,8 +101,12 @@ type FirstPresent<T, Statuses extends readonly unknown[]> = Statuses extends rea
     : FirstPresent<T, Rest>
   : never;
 
-/** The response for the first error status a response map has: 5XX, then 4XX, then `default`. */
-export type FirstErrorStatus<T> = FirstPresent<T, ErrorStatusOrder>;
+/**
+ * The response for the first error status a response map has: 5XX, then 4XX, then `default`. A response map typed
+ * `any` gives `any`, as in openapi-typescript-helpers.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
+export type FirstErrorStatus<T> = IsAny<T> extends true ? any : FirstPresent<T, ErrorStatusOrder>;
 
 // OpenAPI objects
 
@@ -143,12 +147,16 @@ export type OperationRequestBodyContent<T> =
     ? FilterKeys<NonNullable<OperationRequestBodyMediaContent<T>>, MediaType> | undefined
     : FilterKeys<OperationRequestBodyMediaContent<T>, MediaType>;
 
-/** The content of every success response in a response map: each status whose first digit is 2. */
+/**
+ * The content of every success response in a response map: each status whose first digit is 2. A response map typed
+ * `any` has content typed `any`, as in openapi-typescript-helpers: it has no statuses to read.
+ */
 export type SuccessResponse<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
   T extends Record<string | number, any>,
   Media extends MediaType = MediaType,
-> = GetResponseContent<T, Media, SuccessStatusKey<T>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
+> = IsAny<T> extends true ? any : GetResponseContent<T, Media, SuccessStatusKey<T>>;
 
 /** The content of the given responses in a response map, for the given media types. */
 export type GetResponseContent<
@@ -169,12 +177,16 @@ export type GetResponseContent<
     }[ResponseCode]
   : never;
 
-/** The content of every error response in a response map: each status whose first digit is 4 or 5, and `default`. */
+/**
+ * The content of every error response in a response map: each status whose first digit is 4 or 5, and `default`. A
+ * response map typed `any` has content typed `any`, as in openapi-typescript-helpers: it has no statuses to read.
+ */
 export type ErrorResponse<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- responses are read as T[K]["content"], which unknown can't index
   T extends Record<string | number, any>,
   Media extends MediaType = MediaType,
-> = GetResponseContent<T, Media, ErrorStatusKey<T>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a response map typed `any` reads as `any`, as openapi-typescript-helpers' did
+> = IsAny<T> extends true ? any : GetResponseContent<T, Media, ErrorStatusKey<T>>;
 
 /** The JSON content of an operation's 2XX responses. */
 export type SuccessResponseJSON<
