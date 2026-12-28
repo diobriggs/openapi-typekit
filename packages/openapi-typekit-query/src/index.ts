@@ -2,7 +2,7 @@ export { createClient } from "./client.ts";
 export { isResponseError, ResponseError } from "./response-error.ts";
 export type {
   DefinedInitialData,
-  InfiniteQueryOptionsInit,
+  InfiniteQueryInitFunction,
   InfiniteQueryOptionsMethod,
   InfiniteQueryFactoryOptions,
   InfiniteQueryOptionsObject,
@@ -16,6 +16,7 @@ export type {
   MutationParams,
   MutationVariables,
   OperationPaths,
+  PageParamOption,
   QueryData,
   QueryError,
   QueryFactories,
