@@ -325,6 +325,14 @@ describe("infiniteQueryOptions", () => {
     });
   });
 
+  test("an init function places the page param itself, so it takes no pageParamName", () => {
+    const byCursor = (cursor: number) => ({ params: { query: { limit: 2, cursor } } });
+    const named = { initialPageParam: 0, getNextPageParam: () => 1, pageParamName: "cursor" } as const;
+    // @ts-expect-error -- pageParamName with an init function, which would ignore it
+    api.infiniteQueryOptions("get", "/paginated-data", byCursor, named);
+    api.infiniteQueryOptions("get", "/paginated-data", byCursor, { initialPageParam: 0, getNextPageParam: () => 1 });
+  });
+
   test("TanStack's required page options are required (#2458)", () => {
     const init = { params: { query: { limit: 2 } } };
     // @ts-expect-error -- getNextPageParam is required

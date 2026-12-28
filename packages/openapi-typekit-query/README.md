@@ -93,7 +93,7 @@ const pets = useInfiniteQuery(
 );
 ```
 
-Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is required, as TanStack requires, and is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, such as the body, or one the document requires, pass a function of it instead, which places it: `(page) => ({ body: { page, filter } })`.
+Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is required, as TanStack requires, and is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, such as the body, or one the document requires, pass a function of it instead, which places it: `(page) => ({ body: { page, filter } })`. It takes no `pageParamName`, and it runs for the key and for each page, so keep it pure. TypeScript doesn't check an object a callback returns for properties its type doesn't have, so add `satisfies QueryOptionsInit<paths, "query", "/search">` to the returned object to catch a misspelled one.
 
 ## Keys and invalidation
 
@@ -176,7 +176,7 @@ QUERY operations are queries, with the body in the key: `api.queryOptions("query
 
 ## Types for wrappers
 
-`QueryOptionsInit`, `QueryOptionsResult`, `InfiniteQueryOptionsInit`, `InfiniteQueryOptionsResult`, `MutationVariables` and `MutationOptionsResult` name an operation's init, variables and results, for functions that wrap the factories. Each takes the paths, the method and the path, then, where it has them, the page param's type, `parseAs`, the media type and the key prefix:
+`QueryOptionsInit`, `QueryOptionsResult`, `InfiniteQueryInitFunction`, `InfiniteQueryOptionsResult`, `MutationVariables` and `MutationOptionsResult` name an operation's init, variables and results, for functions that wrap the factories. Each takes the paths, the method and the path, then, where it has them, the page param's type, `parseAs`, the media type and the key prefix:
 
 ```ts
 import type { QueryOptionsInit } from "openapi-typekit-query";
