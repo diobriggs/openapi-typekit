@@ -28,12 +28,14 @@ export class ResponseError<Status extends number = number, Body = unknown> exten
   readonly status: Status;
   /** The response's status text, which is empty for HTTP/2 and HTTP/3 responses. */
   readonly statusText: string;
+  // The headers, the response and the body can hold credentials and personal data, so they aren't enumerable: logging
+  // the error, or turning it into JSON, leaves them out, as its message does.
   /** The response's headers. */
-  readonly headers: Headers;
+  declare readonly headers: Headers;
   /** The response, whose body has been read into `body`. */
-  readonly response: Response;
+  declare readonly response: Response;
   /** The response's body: JSON parsed, otherwise text, and `{}` when it has none. */
-  readonly body: Body;
+  declare readonly body: Body;
 
   constructor(method: string, path: string, response: Response, body: Body) {
     const name = standardMethods.has(method.toLowerCase()) ? method.toUpperCase() : method;
@@ -41,10 +43,12 @@ export class ResponseError<Status extends number = number, Body = unknown> exten
     super(`${name} ${path} failed: ${String(response.status)}${statusText}`);
     this.status = response.status as Status;
     this.statusText = response.statusText;
-    this.headers = response.headers;
-    this.response = response;
-    this.body = body;
-    Object.defineProperty(this, brand, { value: true });
+    Object.defineProperties(this, {
+      headers: { value: response.headers },
+      response: { value: response },
+      body: { value: body },
+      [brand]: { value: true },
+    });
   }
 
   /** `error instanceof ResponseError` holds for a ResponseError from any copy of this package. */

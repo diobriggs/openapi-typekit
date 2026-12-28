@@ -1,8 +1,8 @@
-import { CancelledError, QueryClient, skipToken } from "@tanstack/query-core";
+import { CancelledError, hashKey, QueryClient, QueryObserver, skipToken } from "@tanstack/query-core";
 import { HttpResponse, http } from "msw/http";
 import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import { createClient, isResponseError } from "openapi-typekit-query";
-import { describe, expect, expectTypeOf, test } from "vitest";
+import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
 import { baseUrl, respond, server } from "./server.ts";
@@ -52,6 +52,51 @@ describe("queryOptions", () => {
     await expect.poll(() => aborted).toBe(true);
   });
 
+  test("honors the call's own signal as well as the query's", async () => {
+    let aborted = false;
+    server.use(
+      http.get(`${baseUrl}/string-array`, async ({ request }) => {
+        await new Promise((resolve) => {
+          request.signal.addEventListener("abort", resolve);
+        });
+        aborted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    const controller = new AbortController();
+    const options = api.queryOptions("get", "/string-array", { signal: controller.signal });
+    const fetching = newQueryClient()
+      .query(options)
+      .catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    controller.abort();
+    expect(await fetching).toMatchObject({ name: "AbortError" });
+    await expect.poll(() => aborted).toBe(true);
+  });
+
+  test("still cancels with the query's signal when the call has its own, and lets go of the call's signal", async () => {
+    let aborted = false;
+    server.use(
+      http.get(`${baseUrl}/string-array`, async ({ request }) => {
+        await new Promise((resolve) => {
+          request.signal.addEventListener("abort", resolve);
+        });
+        aborted = true;
+        return HttpResponse.json([]);
+      }),
+    );
+    const own = new AbortController().signal;
+    const removed = vi.spyOn(own, "removeEventListener");
+    const queryClient = newQueryClient();
+    const options = api.queryOptions("get", "/string-array", { signal: own });
+    const fetching = queryClient.query(options).catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await queryClient.cancelQueries({ queryKey: options.queryKey });
+    expect(await fetching).toBeInstanceOf(CancelledError);
+    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(() => removed.mock.calls.length).toBeGreaterThan(0);
+  });
+
   test("throws a ResponseError the query keeps as its error", async () => {
     respond({ method: "get", path: "/blogposts/2", status: 404, body: { code: 404, message: "No post 2" } });
     const queryClient = newQueryClient();
@@ -67,7 +112,30 @@ describe("queryOptions", () => {
   test("skipToken disables the query (#1941)", () => {
     const options = api.queryOptions("get", "/blogposts/{post_id}", skipToken);
     expect(options.queryFn).toBe(skipToken);
-    expect(options.queryKey).toEqual(["get", "/blogposts/{post_id}"]);
+    expect(options.queryKey).toEqual(["get", "/blogposts/{post_id}", { skipped: true }]);
+  });
+
+  test("a skipped query has a key of its own, so it never takes over a live query's entry", async () => {
+    respond({ method: "get", path: "/blogposts", body: [post] });
+    const queryClient = newQueryClient();
+    const live = new QueryObserver(queryClient, api.queryOptions("get", "/blogposts"));
+    const skipped = new QueryObserver(queryClient, api.queryOptions("get", "/blogposts", skipToken));
+    expect(hashKey(skipped.options.queryKey)).not.toBe(hashKey(live.options.queryKey));
+    const unsubscribe = [live.subscribe(() => undefined), skipped.subscribe(() => undefined)];
+    await expect.poll(() => live.getCurrentResult().status).toBe("success");
+    expect(skipped.getCurrentResult().data).toBeUndefined();
+    await queryClient.invalidateQueries({ queryKey: api.queryKey("get", "/blogposts") });
+    await expect.poll(() => live.getCurrentResult().isFetching).toBe(false);
+    expect(live.getCurrentResult()).toMatchObject({ status: "success", data: [post] });
+    for (const stop of unsubscribe) stop();
+  });
+
+  test("a skipToken from another copy of query-core skips the query too", () => {
+    // An app can load the adapter's copy of query-core beside another; each copy's skipToken is its own symbol.
+    const otherSkipToken = Symbol("skipToken");
+    const options = api.queryOptions("get", "/blogposts/{post_id}", otherSkipToken as unknown as typeof skipToken);
+    expect(options.queryFn).toBe(otherSkipToken);
+    expect(options.queryKey).toEqual(["get", "/blogposts/{post_id}", { skipped: true }]);
   });
 
   test("puts the caller's options in, but never over the key and query function", () => {

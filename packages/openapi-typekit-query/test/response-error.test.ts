@@ -1,5 +1,6 @@
 import type { MediaType } from "openapi-typekit-fetch/helpers";
 import { isResponseError, ResponseError } from "openapi-typekit-query";
+import { inspect } from "node:util";
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import type { OperationError, SuccessData } from "../src/types.ts";
 
@@ -23,6 +24,19 @@ describe("ResponseError", () => {
     expect(new ResponseError("delete", "/blogposts/{post_id}", response(500), {}).message).toBe(
       "DELETE /blogposts/{post_id} failed: 500",
     );
+  });
+
+  test("keeps the body, headers and response out of logs and JSON, which print enumerable properties", () => {
+    const failed = new Response("{}", { status: 401, headers: { "Set-Cookie": "session=secret-cookie" } });
+    const error = new ResponseError("get", "/self", failed, { email: "jane@example.com" });
+    expect(error.body).toEqual({ email: "jane@example.com" });
+    expect(error.headers.get("Set-Cookie")).toBe("session=secret-cookie");
+    expect(Object.keys(error)).not.toContain("body");
+    for (const logged of [inspect(error), JSON.stringify(error)]) {
+      expect(logged).not.toContain("jane@example.com");
+      expect(logged).not.toContain("secret-cookie");
+    }
+    expect(JSON.parse(JSON.stringify(error))).toMatchObject({ status: 401 });
   });
 
   test("keeps a custom method's name as the document writes it", () => {

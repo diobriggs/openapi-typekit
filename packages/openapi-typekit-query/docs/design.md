@@ -28,7 +28,7 @@ openapi-react-query 0.5.4 is the TanStack Query layer for openapi-fetch, and ope
 ## Constraints
 
 - **License.** openapi-react-query is MIT, "Copyright (c) 2023 Martin Paucot", noted in `THIRD-PARTY-NOTICES.md`.
-- **Peers:** `@tanstack/query-core` `^5.80.0` and `openapi-typekit-fetch` `^1.1.0`. The fetch client's 1.1.0 exports its call-option types (`CallInit`, `ParseAsOption`, `InitParam`, `OperationFor`, `CustomMethod`, `PathsWithRequestMethod`), so there's no copy to drift.
+- **Peers:** `@tanstack/query-core` `^5.80.0`, optional, and `openapi-typekit-fetch` `^1.1.0`. query-core is used only for its types: `skipToken` is recognized by type, so any copy's token works. It's an optional peer because every adapter pins its own query-core, and npm installs a required peer that no other package lists at the top level, where it can differ from the adapter's copy; two copies make TypeScript reject the options. The fetch client's 1.1.0 exports its call-option types (`CallInit`, `ParseAsOption`, `InitParam`, `OperationFor`, `CustomMethod`, `PathsWithRequestMethod`), so there's no copy to drift.
 - **Module formats.** ES modules and CommonJS, each with types, built by running `tsc` twice. No `engines` field.
 
 ## Approaches considered
@@ -78,7 +78,7 @@ The factories put their key and function after the caller's options, so an untyp
 
 - **Unit tests** for the request function, errors, keys and each factory, on msw 3 and query-core.
 - **Comparison tests** against openapi-react-query 0.5.4 on openapi-fetch 0.17.0 (`test/differential`): requests must match, and keys and outcomes too, except for the listed intended differences.
-- **Adapter type tests** (`test/adapters`) for Vue, Svelte, Solid and Angular: the options go in without casts, typed. The Angular adapter pins its query-core exactly, so npm can give it a copy of its own, whose classes TypeScript can't match with another copy's. An app has one copy, so its test resolves query-core to the adapter's copy. The peer floor must stay at or below the Angular adapter's pinned query-core, or Angular apps get two copies.
+- **Adapter type tests** (`test/adapters`) for Vue, Svelte, Solid and Angular: the options go in without casts, typed. The Angular adapter pins its query-core exactly, so in this repository, whose other adapters bring a newer query-core, it gets a copy of its own, whose classes TypeScript can't match with another copy's. An app with one adapter has one copy, so the Angular test resolves query-core to the adapter's copy. The peer floor must stay at or below every adapter's query-core, or npm warns about the peer.
 - **The type matrix** (`npm run types`) checks the public types (`test/types.test.ts`) against the built packages on TypeScript 5.4.5, 5.9.3, 6.0.3 and 7.1.2, under bundler, node16 and node10 resolution, and, with `--tanstack`, against any query-core release. 5.80.0 is the oldest that passes, and 5.79.2 fails on infinite-query types. Releases 5.91.0 to 5.95.1 ship declarations that import TanStack's build tools, which fails any project with `skipLibCheck` off, whatever library it uses.
 - **Package checks:** `attw --pack`, a size ceiling, and a smoke test that installs the packed tarballs and checks the runtime exports, `instanceof` across both builds, and the types under each resolution.
 

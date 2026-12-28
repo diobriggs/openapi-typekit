@@ -1,13 +1,11 @@
-import { type SkipToken, skipToken } from "@tanstack/query-core";
+import type { SkipToken } from "@tanstack/query-core";
 import type { Client } from "openapi-typekit-fetch";
 import type { MediaType } from "openapi-typekit-fetch/helpers";
 import type { QueryFactories } from "./factories.ts";
+import { type Fields, fieldsOf, isPlainObject } from "./fields.ts";
 import { buildMutationKey, buildQueryKey, type KeyOptions } from "./keys.ts";
 import { request, type RequestResult, type RuntimeClient } from "./request.ts";
 import type { DocumentPaths } from "./types.ts";
-
-/** The call options and mutation definitions the factories read at runtime. */
-type Fields = Readonly<Record<string, unknown>>;
 
 /** The factories as they run, before the document's types are put on top. */
 interface RuntimeFactories {
@@ -26,21 +24,61 @@ function isInitFunction(init: object | InitFunction | undefined): init is InitFu
   return typeof init === "function";
 }
 
-/** An infinite query's call options for one page: the page param in `params.query[name]`. */
-function withPageParam(init: object | undefined, name: string, pageParam: unknown): Fields {
-  const call = init as Fields | undefined;
-  const params = call?.params as Fields | undefined;
-  return { ...call, params: { ...params, query: { ...(params?.query as Fields | undefined), [name]: pageParam } } };
+/**
+ * Whether an `init` is `skipToken`. It's checked by type, not identity: an app can load the adapter's copy of
+ * query-core beside another, and each copy's `skipToken` is a symbol of its own.
+ */
+function isSkipToken(init: object | SkipToken | undefined): init is SkipToken {
+  return typeof init === "symbol";
 }
 
-/** A mutation call's params, with the definition's params merged over them, location by location. */
-function mergeParams(called: unknown, given: Fields | undefined): Fields | undefined {
-  if (given === undefined) return called as Fields | undefined;
-  const merged: Record<string, unknown> = { ...(called as Fields | undefined) };
+/** An infinite query's call options for one page: the page param in `params.query[name]`. */
+function withPageParam(init: object | undefined, name: string, pageParam: unknown): Fields {
+  const call = fieldsOf(init);
+  const params = fieldsOf(call?.params);
+  return { ...call, params: { ...params, query: { ...fieldsOf(params?.query), [name]: pageParam } } };
+}
+
+/**
+ * A mutation call's params, with the definition's params over them, location by location: the two objects of a
+ * location merge, and a location's value that isn't an object, such as a text querystring, is the definition's.
+ */
+function mergeParams(called: unknown, given: Fields): Fields {
+  const merged: Record<string, unknown> = { ...fieldsOf(called) };
   for (const [location, value] of Object.entries(given)) {
-    merged[location] = { ...(merged[location] as Fields | undefined), ...(value as Fields | undefined) };
+    const current = merged[location];
+    merged[location] = isPlainObject(current) && isPlainObject(value) ? { ...current, ...value } : value;
   }
   return merged;
+}
+
+/**
+ * A query's request, with both signals: the query's, so cancelling the query or unmounting its last observer aborts
+ * the request, and the call's own, when it gives one. The call's signal is let go once the request settles, so a
+ * long-lived signal doesn't keep every request it was given.
+ */
+async function queryRequest(
+  client: RuntimeClient,
+  method: string,
+  path: string,
+  call: object | undefined,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const own = fieldsOf(call)?.signal;
+  if (!(own instanceof AbortSignal)) return (await request(client, method, path, { ...call, signal })).data;
+  const controller = new AbortController();
+  const abort = (): void => {
+    controller.abort(signal.aborted ? signal.reason : own.reason);
+  };
+  if (signal.aborted || own.aborted) abort();
+  signal.addEventListener("abort", abort);
+  own.addEventListener("abort", abort);
+  try {
+    return (await request(client, method, path, { ...call, signal: controller.signal })).data;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    own.removeEventListener("abort", abort);
+  }
 }
 
 /**
@@ -60,20 +98,18 @@ export function createClient<
   const client = fetchClient as unknown as RuntimeClient;
   const factories: RuntimeFactories = {
     queryOptions(method, path, init, queryOptions) {
-      const call = init === skipToken ? undefined : init;
+      if (isSkipToken(init)) {
+        // The caller's own skipToken, which their copy of query-core recognizes.
+        return { ...queryOptions, queryKey: buildQueryKey(options, method, path, undefined, "skipped"), queryFn: init };
+      }
       return {
         ...queryOptions,
-        queryKey: buildQueryKey(options, method, path, call, false),
-        // The query's signal, so cancelling the query or unmounting its last observer aborts the request.
-        queryFn:
-          init === skipToken
-            ? skipToken
-            : async ({ signal }: { signal: AbortSignal }) =>
-                (await request(client, method, path, { ...call, signal })).data,
+        queryKey: buildQueryKey(options, method, path, init, "query"),
+        queryFn: ({ signal }: { signal: AbortSignal }) => queryRequest(client, method, path, init, signal),
       };
     },
     queryKey(method, path, init) {
-      return buildQueryKey(options, method, path, init, false);
+      return buildQueryKey(options, method, path, init, "query");
     },
     infiniteQueryOptions(method, path, init, definition) {
       const { pageParamName = "cursor", ...infiniteOptions } = definition as Fields;
@@ -88,20 +124,20 @@ export function createClient<
           method,
           path,
           isInitFunction(init) ? init(infiniteOptions.initialPageParam) : init,
-          true,
+          "infinite",
         ),
-        queryFn: async ({ pageParam, signal }: { pageParam: unknown; signal: AbortSignal }) =>
-          (await request(client, method, path, { ...callFor(pageParam), signal })).data,
+        queryFn: ({ pageParam, signal }: { pageParam: unknown; signal: AbortSignal }) =>
+          queryRequest(client, method, path, callFor(pageParam), signal),
       };
     },
     mutationOptions(method, path, definition = {}) {
       const { params, parseAs, ...mutationOptions } = definition as Fields;
-      const given = params as Fields | undefined;
+      const given = fieldsOf(params);
       return {
         ...mutationOptions,
         mutationKey: buildMutationKey(options, method, path, given),
         mutationFn: async (variables: unknown) => {
-          const call = variables as Fields | undefined;
+          const call = fieldsOf(variables);
           const init = {
             ...call,
             ...(parseAs === undefined ? {} : { parseAs }),

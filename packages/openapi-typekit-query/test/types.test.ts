@@ -10,9 +10,12 @@ import { createClient as createFetchClient } from "openapi-typekit-fetch";
 import {
   createClient,
   type InfiniteQueryKey,
+  type InfiniteQueryOptionsResult,
   isResponseError,
+  type KeyOptions,
   type MutationOptionsResult,
   type MutationVariables,
+  type QueryData,
   type QueryOptionsInit,
   type QueryOptionsResult,
 } from "openapi-typekit-query";
@@ -90,6 +93,36 @@ describe("queryOptions", () => {
     >();
   });
 
+  test("an init that may be undefined or skipToken is accepted, and a skippable query's key may be the skipped one", () => {
+    const optional = api.queryOptions("get", "/string-array", Math.random() > 0.5 ? undefined : skipToken);
+    expectTypeOf(optional.queryFn).toExtend<typeof skipToken | ((...args: never[]) => unknown)>();
+    const maybe = Math.random() > 0.5 ? { params: { path: { post_id: "1" } } } : skipToken;
+    const { queryKey } = api.queryOptions("get", "/blogposts/{post_id}", maybe);
+    expectTypeOf<{ readonly skipped: true }>().toExtend<(typeof queryKey)[2]>();
+    expectTypeOf(queryClient.getQueryData(queryKey)).toEqualTypeOf<
+      QueryData<paths, "get", "/blogposts/{post_id}"> | undefined
+    >();
+  });
+
+  test("a key without options is tagged with data only when a call without options has that key", () => {
+    expectTypeOf(queryClient.getQueryData(api.queryKey("get", "/blogposts/{post_id}"))).toEqualTypeOf<unknown>();
+    expectTypeOf(queryClient.getQueryData(api.queryKey("get", "/string-array"))).toEqualTypeOf<string[] | undefined>();
+  });
+
+  test("a client given options typed KeyOptions may or may not have a prefix, and its keys say so", () => {
+    function makeApi(options?: KeyOptions) {
+      return createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }), options);
+    }
+    const key = makeApi().queryKey("get", "/string-array");
+    if (key.length === 2) expectTypeOf(key[0]).toEqualTypeOf<"get">();
+    const mutationKey = makeApi().mutationKey("put", "/blogposts");
+    if (mutationKey.length === 2) expectTypeOf(mutationKey[1]).toEqualTypeOf<"/blogposts">();
+    const billing = createClient(createFetchClient<paths>({ baseUrl: "https://api.example.com" }), {
+      keyPrefix: "billing",
+    });
+    expectTypeOf(billing.queryKey("get", "/string-array")[0]).toEqualTypeOf<"billing">();
+  });
+
   test("rejects what the operation doesn't declare", () => {
     // @ts-expect-error -- TanStack options aren't call options (#2642)
     api.queryOptions("get", "/blogposts/{post_id}", { params: { path: { post_id: "1" } }, enabled: false });
@@ -125,6 +158,26 @@ describe("queryOptions", () => {
       MutationOptionsResult<paths, "put", "/blogposts">
     >();
     expectTypeOf<MutationVariables<paths, "put", "/blogposts">>().toHaveProperty("body");
+  });
+
+  test("operation-level types take paths, method, path, then parseAs, media type and prefix", () => {
+    type TextQuery = QueryOptionsResult<paths, "get", "/string-array", "text">;
+    const text = api.queryOptions("get", "/string-array", { parseAs: "text" });
+    expectTypeOf(text).toExtend<TextQuery>();
+    expectTypeOf<TextQuery>().toExtend<typeof text>();
+    type Pages = InfiniteQueryOptionsResult<paths, "get", "/paginated-data", number>;
+    const pages = api.infiniteQueryOptions(
+      "get",
+      "/paginated-data",
+      { params: { query: { limit: 2 } } },
+      { initialPageParam: 0, getNextPageParam: () => undefined },
+    );
+    expectTypeOf(pages).toExtend<Pages>();
+    expectTypeOf<Pages>().toExtend<typeof pages>();
+    type TextMutation = MutationOptionsResult<paths, "put", "/blogposts", "text">;
+    const mutation = api.mutationOptions("put", "/blogposts", { parseAs: "text" });
+    expectTypeOf(mutation).toExtend<TextMutation>();
+    expectTypeOf<TextMutation>().toExtend<typeof mutation>();
   });
 });
 
@@ -231,6 +284,22 @@ describe("infiniteQueryOptions", () => {
       { initialPageParam: 0, getNextPageParam: () => undefined, initialData: { pages: [], pageParams: [] } },
     );
     expectTypeOf(options.initialData).toEqualTypeOf<InfiniteData<Page, number> | (() => InfiniteData<Page, number>)>();
+  });
+
+  test("pageParamName is one of the operation's query params (#2864)", () => {
+    const init = { params: { query: { limit: 2 } } };
+    const getNextPageParam = () => undefined;
+    api.infiniteQueryOptions("get", "/paginated-data", init, {
+      pageParamName: "cursor",
+      initialPageParam: 0,
+      getNextPageParam,
+    });
+    api.infiniteQueryOptions("get", "/paginated-data", init, {
+      // @ts-expect-error -- not a query param of the operation
+      pageParamName: "cursr",
+      initialPageParam: 0,
+      getNextPageParam,
+    });
   });
 
   test("TanStack's required page options are required (#2458)", () => {
