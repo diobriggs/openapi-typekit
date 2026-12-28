@@ -44,7 +44,8 @@ export function respond({ method, path, status = 200, statusText, body, headers 
 /**
  * Holds GET requests for a path until they're aborted, and gives the first request when it arrives and whether one was
  * aborted. A test aborts once the request has arrived, rather than after a guessed delay, which a slow machine can
- * outrun: then the request is aborted before it's sent, and the server never sees it.
+ * outrun: then the request is aborted before it's sent, and the server never sees it. Race `arrived` with the call, so a
+ * call that fails before it's sent fails the test at once rather than timing it out.
  */
 export function holdUntilAborted(path: string): { arrived: Promise<Request>; aborted: () => boolean } {
   const { promise: arrived, resolve: arrive } = Promise.withResolvers<Request>();
@@ -53,7 +54,8 @@ export function holdUntilAborted(path: string): { arrived: Promise<Request>; abo
     http.get(new URL(path, baseUrl).href, async ({ request }) => {
       arrive(request);
       await new Promise((resolve) => {
-        request.signal.addEventListener("abort", resolve);
+        if (request.signal.aborted) resolve(undefined);
+        else request.signal.addEventListener("abort", resolve, { once: true });
       });
       aborted = true;
       return new HttpResponse(null);

@@ -37,7 +37,7 @@ describe("queryOptions", () => {
     const queryClient = newQueryClient();
     const options = api.queryOptions("get", "/string-array");
     const fetching = queryClient.query(options).catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
     await expect.poll(held.aborted).toBe(true);
@@ -50,7 +50,7 @@ describe("queryOptions", () => {
     const fetching = newQueryClient()
       .query(options)
       .catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     controller.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
     await expect.poll(held.aborted).toBe(true);
@@ -73,7 +73,7 @@ describe("queryOptions", () => {
     const fetching = newQueryClient()
       .query(options)
       .catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     foreign.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
     await expect.poll(held.aborted).toBe(true);
@@ -86,7 +86,7 @@ describe("queryOptions", () => {
     const queryClient = newQueryClient();
     const options = api.queryOptions("get", "/string-array", { signal: own });
     const fetching = queryClient.query(options).catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
     await expect.poll(held.aborted).toBe(true);

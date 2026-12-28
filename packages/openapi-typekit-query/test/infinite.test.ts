@@ -112,7 +112,7 @@ describe("infiniteQueryOptions", () => {
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     const fetching = queryClient.infiniteQuery(options).catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
     await expect.poll(held.aborted).toBe(true);
@@ -130,7 +130,7 @@ describe("infiniteQueryOptions", () => {
     const fetching = newQueryClient()
       .infiniteQuery(options)
       .catch((error: unknown) => error);
-    await held.arrived;
+    await Promise.race([held.arrived, fetching]);
     controller.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
     await expect.poll(held.aborted).toBe(true);
