@@ -445,8 +445,14 @@ export type MaybeOptionalInit<Params, Location extends keyof Params> =
  */
 export type InitParam<Init> = RequiredKeysOf<Init> extends never ? [init?: Init] : [init: Init];
 
-/** The options of a call to an operation, with the `parseAs` it reads the response as. */
-export type CallInit<Operation, Parse extends ParseAs> = FetchOptions<Operation> & ParseAsOption<Operation, Parse>;
+/**
+ * The options of a call to an operation, with the `parseAs` it reads the response as. They're computed one operation at
+ * a time: TypeScript types options written inline from the options of every operation the path could name, and per
+ * operation that's one options type each, rather than one for every combination of the options' parts.
+ */
+export type CallInit<Operation, Parse extends ParseAs> = Operation extends unknown
+  ? FetchOptions<Operation> & ParseAsOption<Operation, Parse>
+  : never;
 
 /** The media types of an operation's success responses. */
 type SuccessMediaType<Operation> =
