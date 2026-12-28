@@ -2,7 +2,7 @@
 
 Typed [React Query](https://tanstack.com/query/latest/docs/framework/react/overview) hooks for [openapi-typekit-fetch](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-fetch): a drop-in, maintained successor to [openapi-react-query](https://github.com/openapi-ts/openapi-typescript/tree/main/packages/openapi-react-query) 0.5.4.
 
-openapi-react-query is part of openapi-typescript, which went into maintenance mode in December 2025. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
+openapi-react-query, part of openapi-typescript, has been in maintenance mode since December 2025, and the rest of openapi-typescript since November 2026. This package keeps its hooks, with the same names and argument order, so switching is mostly a change of imports. It's built on [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), which fixes [openapi-react-query's open bugs](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md#fixed). openapi-react-query's own test suite runs against it on React 18 and 19, and with React Compiler. It is not affiliated with openapi-typescript.
 
 ## Install
 
