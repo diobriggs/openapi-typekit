@@ -5,7 +5,7 @@ import { createClient } from "openapi-typekit-query";
 import { describe, expect, test } from "vitest";
 import type { paths } from "./schemas/api.ts";
 import type { paths as paths32 } from "./schemas/openapi32.ts";
-import { baseUrl, respond, server } from "./server.ts";
+import { baseUrl, holdUntilAborted, respond, server } from "./server.ts";
 
 const api = createClient(createFetchClient<paths>({ baseUrl }));
 const api32 = createClient(createFetchClient<paths32>({ baseUrl }));
@@ -103,16 +103,7 @@ describe("infiniteQueryOptions", () => {
   });
 
   test("cancelling the query aborts the page's request", async () => {
-    let aborted = false;
-    server.use(
-      http.get(`${baseUrl}/paginated-data`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        aborted = true;
-        return HttpResponse.json({});
-      }),
-    );
+    const held = holdUntilAborted("/paginated-data");
     const queryClient = newQueryClient();
     const options = api.infiniteQueryOptions(
       "get",
@@ -121,21 +112,14 @@ describe("infiniteQueryOptions", () => {
       { initialPageParam: 0, getNextPageParam: () => undefined },
     );
     const fetching = queryClient.infiniteQuery(options).catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.race([held.arrived, fetching]);
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     expect(await fetching).toBeInstanceOf(CancelledError);
-    await expect.poll(() => aborted).toBe(true);
+    await expect.poll(held.aborted).toBe(true);
   });
 
   test("honors the call's own signal as well as the query's", async () => {
-    server.use(
-      http.get(`${baseUrl}/paginated-data`, async ({ request }) => {
-        await new Promise((resolve) => {
-          request.signal.addEventListener("abort", resolve);
-        });
-        return HttpResponse.json({});
-      }),
-    );
+    const held = holdUntilAborted("/paginated-data");
     const controller = new AbortController();
     const options = api.infiniteQueryOptions(
       "get",
@@ -146,9 +130,10 @@ describe("infiniteQueryOptions", () => {
     const fetching = newQueryClient()
       .infiniteQuery(options)
       .catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.race([held.arrived, fetching]);
     controller.abort();
     expect(await fetching).toMatchObject({ name: "AbortError" });
+    await expect.poll(held.aborted).toBe(true);
   });
 
   test("a page without a body is null (#2234)", async () => {
