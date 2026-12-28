@@ -21,6 +21,6 @@ export interface Page {
 
 export const postInit = { params: { path: { post_id: "1" } } };
 
-export const pageInit = (cursor: number) => ({ params: { query: { limit: 10, cursor } } });
+export const pageInit = { params: { query: { limit: 10 } } };
 
 export const newPost = { body: { title: "Hello", body: "World", publish_date: 1 } };

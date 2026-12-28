@@ -81,18 +81,23 @@ The variables are the call options. Params given when the mutation is defined ar
 
 ```ts
 const pets = useInfiniteQuery(
-  api.infiniteQueryOptions("get", "/pets", (cursor) => ({ params: { query: { limit: 20, cursor } } }), {
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-  }),
+  api.infiniteQueryOptions(
+    "get",
+    "/pets",
+    { params: { query: { limit: 20 } } },
+    {
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+    },
+  ),
 );
 ```
 
-`init` is a function of the page param that returns the call's options for that page, as TanStack's query function receives the page param. It places the page param wherever the operation takes it, a query param or the body, so the document's types check its name and type. `initialPageParam` is required, as TanStack requires, and is used as given, so the first request has no cursor unless you give one; its type types the page param. With `exactOptionalPropertyTypes`, leave an undefined cursor out rather than setting it to `undefined`: `(cursor) => ({ params: { query: { limit: 20, ...(cursor === undefined ? {} : { cursor }) } } })`.
+Each page param goes in the query param `pageParamName` names, `cursor` by default; it must be one of the operation's query params. `initialPageParam` is required, as TanStack requires, and is used as given, so the first request has no cursor unless you give one. Give `pageParamName` when the operation has no `cursor` param. For a page param anywhere else, such as the body, or one the document requires, pass a function of it instead, which places it: `(page) => ({ body: { page, filter } })`.
 
 ## Keys and invalidation
 
-A query's key is `[method, path]`, followed by what identifies the resource when the call has any: `[method, path, { params, body, parseAs }]`. It holds the path, query and querystring params, the body, and `parseAs` when it isn't `"json"`, since it changes the data. It never holds `headers`, `signal`, `baseUrl` or other transport options, so a server render that passes a cookie and the browser that doesn't get the same key. An infinite query's key is the call for its first page, followed by `{ infinite: true }`, so it never shares an entry with a regular query of the same call, and a query skipped with `skipToken` has the key `[method, path, { skipped: true }]`, so it never shares an entry with a live query. A mutation's key is `[method, path]`, with the params it was defined with.
+A query's key is `[method, path]`, followed by what identifies the resource when the call has any: `[method, path, { params, body, parseAs }]`. It holds the path, query and querystring params, the body, and `parseAs` when it isn't `"json"`, since it changes the data. It never holds `headers`, `signal`, `baseUrl` or other transport options, so a server render that passes a cookie and the browser that doesn't get the same key. An infinite query's key ends with `{ infinite: true }`, so it never shares an entry with a regular query of the same call, and a query skipped with `skipToken` has the key `[method, path, { skipped: true }]`, so it never shares an entry with a live query. A mutation's key is `[method, path]`, with the params it was defined with.
 
 `api.queryKey(method, path)` is the prefix that matches every query of an operation, regular and infinite, for invalidation and cache access:
 
@@ -181,7 +186,7 @@ export function petQuery(init: QueryOptionsInit<paths, "get", "/pets/{petId}">) 
 }
 ```
 
-`QueryData` and `QueryError` name what a query or mutation of an operation resolves to and throws, and `QueryKey`, `InfiniteQueryKey`, `SkippedQueryKey` and `MutationKey` are the keys' exact types, with `TaggedQueryKey`, `TaggedInfiniteQueryKey` and `TaggedSkippedQueryKey` tagged with their data and error types. The other exported types, such as `QueryFactoryOptions` and `QueryOptionsObject`, are the parts the factories are built from, for libraries built on them, as openapi-typekit-react-query is.
+`QueryData` and `QueryError` name what a query or mutation of an operation resolves to and throws, and `QueryKey`, `InfiniteQueryKey`, `SkippedQueryKey` and `MutationKey` are the keys' exact types, with `TaggedQueryKey`, `TaggedInfiniteQueryKey` and `TaggedSkippedQueryKey` tagged with their data and error types. The other exported types, such as `QueryFactoryOptions` and `PageParamOption`, are the parts the factories are built from, for libraries built on them, as openapi-typekit-react-query is.
 
 ## Troubleshooting
 
@@ -189,7 +194,7 @@ export function petQuery(init: QueryOptionsInit<paths, "get", "/pets/{petId}">) 
 
 ## Switching from openapi-react-query
 
-[openapi-typekit-react-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-react-query) keeps openapi-react-query's hooks. To move to this package's option style instead, replace `$api.useQuery(method, path, init, options)` with `useQuery(api.queryOptions(method, path, init, options))`, and the same for the other hooks; an infinite query's `init` becomes a function of the page param, which replaces `pageParamName`. [Switching from openapi-react-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md) lists every difference, each with the change to make, and the openapi-react-query bugs this fixes.
+[openapi-typekit-react-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-react-query) keeps openapi-react-query's hooks. To move to this package's option style instead, replace `$api.useQuery(method, path, init, options)` with `useQuery(api.queryOptions(method, path, init, options))`, and the same for the other hooks. [Switching from openapi-react-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query/docs/differences.md) lists every difference, each with the change to make, and the openapi-react-query bugs this fixes.
 
 ## Security
 
