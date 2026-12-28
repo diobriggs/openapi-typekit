@@ -1,0 +1,20 @@
+{
+  // The Angular adapter pins its query-core exactly, so npm can give it a copy of its own, whose classes TypeScript
+  // can't match with another copy's. An app has one copy, which the adapter's dependency gives it; so does this check:
+  // query-core resolves to the Angular adapter's copy when it has one, and to the shared copy otherwise.
+  "extends": "../../tsconfig.src.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.angular.tsbuildinfo",
+    "paths": {
+      "openapi-typekit-query": ["../../src/index.ts"],
+      "openapi-typekit-fetch": ["../../../openapi-typekit-fetch/src/index.ts"],
+      "openapi-typekit-fetch/helpers": ["../../../openapi-typekit-fetch/src/helpers/index.ts"],
+      "@tanstack/query-core": [
+        "../../../../node_modules/@tanstack/angular-query-experimental/node_modules/@tanstack/query-core/build/modern/index.d.ts",
+        "../../../../node_modules/@tanstack/query-core/build/modern/index.d.ts"
+      ]
+    }
+  },
+  "include": ["angular.ts"],
+  "exclude": []
+}

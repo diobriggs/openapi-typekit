@@ -12,5 +12,5 @@
     }
   },
   "include": ["src", "scripts", "test", "vitest.config.ts"],
-  "exclude": ["test/types"]
+  "exclude": ["test/types", "test/adapters/angular.ts"]
 }

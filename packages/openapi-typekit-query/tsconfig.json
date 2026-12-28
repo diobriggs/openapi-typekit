@@ -3,6 +3,9 @@
   "references": [
     {
       "path": "./tsconfig.src.json"
+    },
+    {
+      "path": "./test/adapters/tsconfig.angular.json"
     }
   ]
 }
