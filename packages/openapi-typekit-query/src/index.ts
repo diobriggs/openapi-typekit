@@ -15,6 +15,7 @@ export type {
   MutationOptionsResult,
   MutationParams,
   MutationVariables,
+  NoPageParamName,
   OperationPaths,
   PageParamOption,
   QueryData,
@@ -23,6 +24,7 @@ export type {
   QueryFactoryOptions,
   QueryKeyMethod,
   QueryOptionsInit,
+  QueryOptionsKey,
   QueryOptionsMethod,
   QueryOptionsObject,
   QueryOptionsResult,
@@ -40,6 +42,7 @@ export type {
   KeyIdentity,
   MutationKey,
   QueryKey,
+  QueryParseAs,
   SkippedMarker,
   SkippedQueryKey,
 } from "./types.ts";

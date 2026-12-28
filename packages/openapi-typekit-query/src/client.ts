@@ -3,7 +3,7 @@ import type { Client } from "openapi-typekit-fetch";
 import type { MediaType } from "openapi-typekit-fetch/helpers";
 import type { QueryFactories } from "./factories.ts";
 import { type Fields, fieldsOf, isPlainObject } from "./fields.ts";
-import { buildMutationKey, buildQueryKey, type KeyOptions } from "./keys.ts";
+import { buildMutationKey, buildQueryKey, type KeyOptions, keyConfig } from "./keys.ts";
 import { request, type RequestResult, type RuntimeClient } from "./request.ts";
 import type { DocumentPaths } from "./types.ts";
 
@@ -98,7 +98,7 @@ async function queryRequest(
 
 /**
  * The TanStack Query options, keys and requests for an openapi-typekit-fetch client: `queryOptions`, `queryKey`,
- * `mutationOptions`, `mutationKey` and `request`. Their results work with every TanStack Query adapter.
+ * `infiniteQueryOptions`, `mutationOptions`, `mutationKey` and `request`. Their results work with every TanStack Query adapter.
  */
 export function createClient<
   Paths extends DocumentPaths,
@@ -111,20 +111,22 @@ export function createClient<
   // The client as the request function calls it. A typed client fits RuntimeClient for any one document, but checking
   // that for every document at once is more than the compiler can represent.
   const client = fetchClient as unknown as RuntimeClient;
+  // The key options, read once for every key the client makes.
+  const keys = keyConfig(options);
   const factories: RuntimeFactories = {
     queryOptions(method, path, init, queryOptions) {
       if (isSkipToken(init)) {
         // The caller's own skipToken, which their copy of query-core recognizes.
-        return { ...queryOptions, queryKey: buildQueryKey(options, method, path, undefined, "skipped"), queryFn: init };
+        return { ...queryOptions, queryKey: buildQueryKey(keys, method, path, undefined, "skipped"), queryFn: init };
       }
       return {
         ...queryOptions,
-        queryKey: buildQueryKey(options, method, path, init, "query"),
+        queryKey: buildQueryKey(keys, method, path, init, "query"),
         queryFn: ({ signal }: { signal: AbortSignal }) => queryRequest(client, method, path, init, signal),
       };
     },
     queryKey(method, path, init) {
-      return buildQueryKey(options, method, path, init, "query");
+      return buildQueryKey(keys, method, path, init, "query");
     },
     infiniteQueryOptions(method, path, init, definition) {
       const { pageParamName = "cursor", ...infiniteOptions } = definition as Fields;
@@ -135,7 +137,7 @@ export function createClient<
         // The key holds the call's identity without the page param, which varies from page to page; an init function's
         // key is its call for the first page.
         queryKey: buildQueryKey(
-          options,
+          keys,
           method,
           path,
           isInitFunction(init) ? init(infiniteOptions.initialPageParam) : init,
@@ -150,7 +152,7 @@ export function createClient<
       const given = fieldsOf(params);
       return {
         ...mutationOptions,
-        mutationKey: buildMutationKey(options, method, path, given),
+        mutationKey: buildMutationKey(keys, method, path, given),
         mutationFn: async (variables: unknown) => {
           const call = fieldsOf(variables);
           const init = {
@@ -163,7 +165,7 @@ export function createClient<
       };
     },
     mutationKey(method, path, params) {
-      return buildMutationKey(options, method, path, params);
+      return buildMutationKey(keys, method, path, params);
     },
     request(method, path, init) {
       return request(client, method, path, init);

@@ -4,3 +4,6 @@ coverage/
 dist/
 test-results/
 playwright-report/
+
+# The type matrix's generated large document, removed after each run.
+packages/openapi-typekit-query/test/types/.large-*/

@@ -56,7 +56,7 @@ The factories put their key and function after the caller's options, so an untyp
 ### Keys
 
 - **Query key:** `[method, path]`, or `[method, path, { params, body, parseAs }]` with the path, query and querystring params, the listed header and cookie params, the body, and `parseAs` when it isn't JSON, since it changes the data. Params that are all `undefined`, and empty param objects, are left out. Transport options never are part of it (#2516).
-- **Infinite key:** the query key followed by `{ infinite: true }` (#2184). An optional identity is typed as two exact tuples, since a required marker can't follow an optional element.
+- **Infinite key:** `[method, path, identity, { infinite: true }]` (#2184), with `{}` as the identity when the call has none, so the key is one tuple. A key typed as two tuples, with and without the identity, didn't carry through adapters that read the key's type, such as Vue's.
 - **Mutation key:** `[method, path]`, with `{ params }` given at definition.
 - **Bodies TanStack's JSON hashing can't keep apart** (FormData, Blob, streams, URLSearchParams, Map, BigInt) throw. JSON values, arrays and plain objects of them, and values with `toJSON`, such as dates, are keyed.
 - **Credentials:** header and cookie params are left out of keys unless a client lists them, decided with the author on 2026-12-27.
