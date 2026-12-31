@@ -73,7 +73,7 @@
     "@tanstack/vue-query": "5.108.9",
     "@types/react": "19.3.4",
     "esbuild": "0.28.2",
-    "msw": "3.0.12",
+    "msw": "3.0.13",
     "openapi-fetch": "0.17.0",
     "openapi-react-query": "0.5.4",
     "react": "19.3.1",
