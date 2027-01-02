@@ -1,5 +1,5 @@
 import path from "node:path";
-import { generatorOutput, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { attachedOutputFlag, generatorOutput, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { describeChange, keptRangeMessage, planDependencies, type DependencyChange } from "./dependency-rules.ts";
 import {
   applyJsonChanges,
@@ -15,7 +15,7 @@ import {
   type JsonValue,
 } from "./json-edit.ts";
 import { rewriteOverrides } from "./manifest-overrides.ts";
-import { mentions } from "./mentions.ts";
+import { listOf, mentions } from "./mentions.ts";
 import type { Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
 import { DEPENDENCY_SECTIONS, type Workspace } from "./project.ts";
 import { lineAt, physicalLines, type TextRange } from "./text-edits.ts";
@@ -60,7 +60,6 @@ interface Rewrite {
 
 /** The sections that install a package for development, each kept over the ones after it when two list one package. */
 const INSTALLING_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
-const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /**
  * Rewrites a workspace's `package.json`. The dependency sections and scripts follow the upstream packages the
@@ -134,8 +133,11 @@ function rewriteDependencies(rewrite: Rewrite): void {
         continue;
       }
       replaceString(rewrite.changes, member.key, change.to);
-      if (change.range === undefined) report(rewrite, member, keptRangeMessage(change, section));
-      else if (member.value.kind === "string") replaceString(rewrite.changes, member.value, change.range);
+      if (change.range === undefined) {
+        report(rewrite, member, keptRangeMessage(change, section));
+      } else if (member.value.kind === "string") {
+        replaceString(rewrite.changes, member.value, change.range);
+      }
     }
   }
   rewritePeerMeta(rewrite, plans.get("peerDependencies")?.changes ?? new Map());
@@ -150,10 +152,12 @@ function settleAcrossSections(rewrite: Rewrite, plans: ReadonlyMap<DependencySec
   const earlier: (readonly [DependencySection, ReadonlySet<string>])[] = [];
   for (const section of INSTALLING_SECTIONS) {
     const plan = plans.get(section);
-    for (const [name, change] of plan?.changes ?? []) {
-      const listedIn = change.kind === "replace" ? earlier.find(([, names]) => names.has(change.to))?.[0] : undefined;
-      if (change.kind === "replace" && listedIn !== undefined) {
-        plan?.changes.set(name, { kind: "remove", from: change.from, to: change.to, listedIn });
+    if (plan !== undefined) {
+      for (const [name, change] of plan.changes) {
+        if (change.kind !== "replace") continue;
+        const listedIn = earlier.find(([, names]) => names.has(change.to))?.[0];
+        if (listedIn !== undefined)
+          plan.changes.set(name, { kind: "remove", from: change.from, to: change.to, listedIn });
       }
     }
     earlier.push([section, namesAfter(rewrite, section, plan)]);
@@ -210,6 +214,15 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
   const { workspace, migrating } = rewrite;
   const script = `${JSON.stringify(member.key.value)} script`;
   for (const args of result.generatorArgs) {
+    const attached = attachedOutputFlag(args);
+    if (attached !== undefined) {
+      report(
+        rewrite,
+        member,
+        `The ${script} names its output as ${attached}, which openapi-typekit refuses. Change it to -o ${attached.slice(2)}, then regenerate the types from the script yourself.`,
+      );
+      continue;
+    }
     rewrite.generatorRuns.push({
       cwd: workspace.dir,
       args,
@@ -223,7 +236,7 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
     report(
       rewrite,
       member,
-      `The ${script} names ${LIST.format(names)} in a way the tool can't rewrite. Change it by hand${then}.`,
+      `The ${script} names ${listOf(names)} in a way the tool can't rewrite. Change it by hand${then}.`,
     );
   } else if (result.manualGeneratorCalls > 0) {
     report(

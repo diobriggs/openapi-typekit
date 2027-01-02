@@ -1,4 +1,4 @@
-import { mentions } from "./mentions.ts";
+import { listOf, mentions } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { shellTokens, type ShellToken } from "./shell-words.ts";
 import { applyEdits, BYTE_ORDER_MARK, lineAt, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
@@ -46,7 +46,6 @@ const MENTION_FILES = [
 ];
 /** A lockfile only records what is installed, and a changelog is history that shouldn't be rewritten. */
 const UNREPORTED_FILES = [/^pnpm-lock\.yaml$/, /^CHANGELOG/i];
-const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /** The command lines in a Makefile, shell script or GitHub workflow; none for any other file. */
 export function commandLines(file: string, text: string): readonly CommandLocation[] {
@@ -104,7 +103,7 @@ export function otherMentions(file: string, text: string, migrating: ReadonlySet
   return [...named].map(([line, names]) => ({
     file,
     line,
-    message: `This line names ${LIST.format(names)}. Change it by hand.`,
+    message: `This line names ${listOf(names)}. Change it by hand.`,
   }));
 }
 

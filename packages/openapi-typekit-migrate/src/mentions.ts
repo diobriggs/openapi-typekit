@@ -7,6 +7,8 @@ export interface Mention extends TextRange {
   readonly name: UpstreamName;
 }
 
+const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
+
 /** The start of `${NAME-word}` or `${NAME:-word}`, whose default after `-` would otherwise read as part of a longer name. */
 const PARAMETER_DEFAULT = String.raw`\$\{[A-Za-z_]\w*:?-`;
 
@@ -58,4 +60,9 @@ function namesIn(text: string, offset: number, pattern: RegExp, names: readonly 
     const start = offset + match.index;
     return name === undefined ? [] : [{ name, start, end: start + name.length }];
   });
+}
+
+/** Names written the way a sentence lists them: `a`, `a and b`, `a, b, and c`. */
+export function listOf(names: Iterable<string>): string {
+  return LIST.format(names);
 }

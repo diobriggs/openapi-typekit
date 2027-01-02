@@ -249,6 +249,18 @@ describe("rewriteManifest", () => {
       3,
       'The key "overrides" is written more than once here, so the tool left overrides as it is. Keep one and run this again.',
     ],
+    [
+      "a peer rule list written twice",
+      '{"pnpm":{"peerDependencyRules":{"ignoreMissing":["a"],"ignoreMissing":["openapi-typescript"]}}}',
+      1,
+      'The key "ignoreMissing" is written more than once here, so the tool left pnpm.peerDependencyRules.ignoreMissing as it is. Keep one and run this again.',
+    ],
+    [
+      "a pnpm section written twice, above a peer rule list",
+      '{"pnpm":{"peerDependencyRules":{"allowAny":["a"]}},"pnpm":{"peerDependencyRules":{"allowAny":["openapi-typescript"]}}}',
+      1,
+      'The key "pnpm" is written more than once here, so the tool left pnpm.peerDependencyRules.allowAny as it is. Keep one and run this again.',
+    ],
   ])("leaves an object alone when the rewrite would touch %s", (_, before, line, message) => {
     const result = rewriteManifest(workspaceOf(before), ALL, scope(ALL));
 
@@ -425,6 +437,25 @@ describe("rewriteManifest", () => {
       'Rewrote the "generate:admin" script for the openapi-typekit packages.',
       'Rewrote the "generate:remote" script for the openapi-typekit packages.',
       'Rewrote the "generate:stdout" script for the openapi-typekit packages.',
+    ]);
+  });
+
+  test("renames a generator call that attaches its output to -o, and leaves it to the person", () => {
+    const result = rewriteManifest(
+      workspaceOf(json({ scripts: { generate: "openapi-typescript a.yaml -o./src/api.d.ts" } })),
+      ALL,
+      scope(ALL),
+    );
+
+    expect(result.after).toBe(json({ scripts: { generate: "openapi-typekit a.yaml -o./src/api.d.ts" } }));
+    expect(result.generatorRuns).toEqual([]);
+    expect(result.findings).toEqual([
+      {
+        file: "package.json",
+        line: 3,
+        message:
+          'The "generate" script names its output as -o./src/api.d.ts, which openapi-typekit refuses. Change it to -o ./src/api.d.ts, then regenerate the types from the script yourself.',
+      },
     ]);
   });
 

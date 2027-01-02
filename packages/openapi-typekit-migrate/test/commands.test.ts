@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { generatorOutput, rewriteCommandLine } from "../src/commands.ts";
+import { attachedOutputFlag, generatorOutput, rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
 
@@ -282,7 +282,8 @@ describe("generatorOutput", () => {
     [["a.yaml", "--output", "out.ts"], "out.ts"],
     [["a.yaml", "--output=out.ts"], "out.ts"],
     [["a.yaml", "-o=out.ts"], "out.ts"],
-    [["a.yaml", "-o./out.ts"], "./out.ts"],
+    [["a.yaml", "-o./out.ts"], undefined],
+    [["a.yaml", "-oout.ts"], undefined],
     [["-o", "first.ts", "a.yaml", "-o", "second.ts"], "first.ts"],
     [["a.yaml"], undefined],
     [["a.yaml", "-o"], undefined],
@@ -291,5 +292,19 @@ describe("generatorOutput", () => {
     [["a.yaml", "--alphabetize", "--output-format", "x"], undefined],
   ])("%j", (args, expected) => {
     expect(generatorOutput(args)).toBe(expected);
+  });
+});
+
+describe("attachedOutputFlag", () => {
+  it.each<[readonly string[], string | undefined]>([
+    [["a.yaml", "-oout.ts"], "-oout.ts"],
+    [["a.yaml", "-o./out.ts"], "-o./out.ts"],
+    [["-o", "a.ts", "b.yaml", "-ob.ts"], "-ob.ts"],
+    [["a.yaml", "-o", "out.ts"], undefined],
+    [["a.yaml", "-o=out.ts"], undefined],
+    [["a.yaml", "--output=out.ts"], undefined],
+    [["a.yaml", "--output", "out.ts"], undefined],
+  ])("%j", (args, expected) => {
+    expect(attachedOutputFlag(args)).toBe(expected);
   });
 });

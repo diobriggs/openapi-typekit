@@ -68,8 +68,10 @@ const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
 const REMOVED_FLAG = "--default-non-nullable";
 const RESERVED_WORDS = new Set(["!", "{", "if", "then", "else", "elif", "do", "while", "until"]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-/** `-o` alone, or the output flag with its value attached: `--output=out.ts`, `-o=out.ts`, `-oout.ts`. */
-const OUTPUT_FLAG = /^(?:--output=|-o=?)(.*)$/;
+/** The output flag with its value after `=`: `--output=out.ts` or `-o=out.ts`. */
+const OUTPUT_EQUALS = /^(?:--output|-o)=(.*)$/;
+/** `-o` with its value attached and no `=`, as in `-oout.ts`. */
+const OUTPUT_ATTACHED = /^-o[^=]/;
 
 /**
  * What the words after each runner are, keyed by the runner and its subcommand, or the runner alone. `yarn run` and
@@ -144,20 +146,28 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
 }
 
 /**
- * The output file a generator call's arguments name, read the way the generator reads them (with yargs-parser):
- * `-o out.ts`, `--output out.ts`, `--output=out.ts`, `-o=out.ts` or `-oout.ts`. A flag after `-o` is no value. The
- * first one counts, since a call that names two fails in the generator.
+ * The output file a generator call's arguments name, in the forms openapi-typekit reads: `-o out.ts`, `-o=out.ts`,
+ * `--output out.ts` and `--output=out.ts`. A flag after `-o` or `--output` is no value. The first one counts, since
+ * openapi-typekit refuses a call that names two.
  */
 export function generatorOutput(args: readonly string[]): string | undefined {
-  const at = args.findIndex((arg) => arg === "--output" || OUTPUT_FLAG.test(arg));
+  const at = args.findIndex((arg) => arg === "-o" || arg === "--output" || OUTPUT_EQUALS.test(arg));
   const flag = args[at];
   if (flag === undefined) return undefined;
   if (flag === "-o" || flag === "--output") {
     const next = args[at + 1];
     return next === undefined || next === "" || next.startsWith("-") ? undefined : next;
   }
-  const attached = OUTPUT_FLAG.exec(flag)?.[1];
-  return attached === "" ? undefined : attached;
+  const value = OUTPUT_EQUALS.exec(flag)?.[1];
+  return value === "" ? undefined : value;
+}
+
+/**
+ * The `-o` a generator call writes with its value attached and no `=` (`-oout.ts`). openapi-typekit refuses it, so the
+ * tool doesn't run such a call; the person writes `-o out.ts` instead.
+ */
+export function attachedOutputFlag(args: readonly string[]): string | undefined {
+  return args.find((arg) => OUTPUT_ATTACHED.test(arg));
 }
 
 /** The index of the command's first word after reserved words (`if`, `then`, `!`) and `NAME=value` assignments. */
