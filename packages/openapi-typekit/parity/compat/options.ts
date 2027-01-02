@@ -1,0 +1,107 @@
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { DEFAULT_TIMEOUT_SECONDS, defaultJobs, parseJobs, parseTimeoutSeconds, UsageError } from "../options.ts";
+import { type OptionSet, OPTION_SETS } from "./option-sets.ts";
+import { parseShard, type Shard } from "./shards.ts";
+
+export const USAGE = `Usage: npm run compat -- [options]
+
+Runs openapi-typescript 7.13.0 and a candidate CLI on the real-world OpenAPI
+documents pinned in parity/compat/manifest.json, with each option set, and
+reports how each case ended. Documents are downloaded into .cache/ and checked
+against the manifest; the report, JSON results and the outputs of every case
+that isn't the same go to .cache/compat/run/. Exits with 1 when the candidate
+differs unexpectedly or fails where the reference succeeds; a shard always exits
+with 0, and npm run compat:merge decides for the whole run.
+
+Options:
+  --candidate <path>    CLI script to compare with the reference (default: src/cli.ts)
+  --option-set <name>   Run only this option set (repeatable; names as in the report)
+  --filter <text>       Run only the documents whose id contains this text (repeatable)
+  --subset              Run only the pull-request subset (parity/compat/subset.json)
+  --shard <i>/<n>       Run only shard i of n, balanced by parity/compat/weights.json
+  --jobs <n>            Cases to run at once (default: up to 4)
+  --timeout <seconds>   Time limit for each CLI run and type check (default: ${String(DEFAULT_TIMEOUT_SECONDS)})
+  --download-only       Download and check the documents, then stop
+  --write-doc           Also write docs/compatibility.md (a full, unsharded run only)
+  --help                Show this message`;
+
+export interface CompatOptions {
+  /** Absolute path of the candidate CLI script. */
+  readonly candidate: string;
+  readonly optionSets: readonly OptionSet[];
+  readonly filters: readonly string[];
+  readonly subset: boolean;
+  readonly shard: Shard | undefined;
+  readonly jobs: number;
+  readonly timeoutMs: number;
+  readonly downloadOnly: boolean;
+  readonly writeDoc: boolean;
+}
+
+export type ParsedCommand = { readonly help: true } | { readonly help: false; readonly options: CompatOptions };
+
+export function parseCommand(argv: readonly string[], cwd: string, defaultCandidate: string): ParsedCommand {
+  const values = parseFlags(argv);
+  if (values.help === true) return { help: true };
+
+  const optionSets = selectOptionSets(values["option-set"] ?? []);
+  const filters = values.filter ?? [];
+  const subset = values.subset === true;
+  const shard = values.shard === undefined ? undefined : parseShard(values.shard);
+  if (values.shard !== undefined && shard === undefined) {
+    throw new UsageError("--shard takes <index>/<count>, such as 3/16, with an index from 1 to the count.");
+  }
+  const writeDoc = values["write-doc"] === true;
+  const partial = filters.length > 0 || subset || shard !== undefined || optionSets.length < OPTION_SETS.length;
+  if (writeDoc && partial) {
+    throw new UsageError(
+      "--write-doc needs a full, unsharded run, without --filter, --subset, --shard or --option-set.",
+    );
+  }
+  return {
+    help: false,
+    options: {
+      candidate: values.candidate === undefined ? defaultCandidate : path.resolve(cwd, values.candidate),
+      optionSets,
+      filters,
+      subset,
+      shard,
+      jobs: parseJobs(values.jobs) ?? defaultJobs(),
+      timeoutMs: (parseTimeoutSeconds(values.timeout) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000,
+      downloadOnly: values["download-only"] === true,
+      writeDoc,
+    },
+  };
+}
+
+/** The option sets named, in the order the run always takes them, or all of them when none is named. */
+function selectOptionSets(names: readonly string[]): readonly OptionSet[] {
+  const unknown = names.filter((name) => !OPTION_SETS.some((optionSet) => optionSet.name === name));
+  if (unknown.length > 0) throw new UsageError(`Unknown option set: ${unknown.join(", ")}.`);
+  return names.length === 0 ? OPTION_SETS : OPTION_SETS.filter(({ name }) => names.includes(name));
+}
+
+function parseFlags(argv: readonly string[]) {
+  try {
+    return parseArgs({
+      args: [...argv],
+      strict: true,
+      allowPositionals: false,
+      options: {
+        candidate: { type: "string" },
+        "option-set": { type: "string", multiple: true },
+        filter: { type: "string", multiple: true },
+        subset: { type: "boolean" },
+        shard: { type: "string" },
+        jobs: { type: "string" },
+        timeout: { type: "string" },
+        "download-only": { type: "boolean" },
+        "write-doc": { type: "boolean" },
+        help: { type: "boolean" },
+      },
+    }).values;
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+}

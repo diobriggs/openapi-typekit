@@ -24,8 +24,12 @@ openapi-typekit is a drop-in successor to openapi-typescript 7.13.0, so one rule
 ```sh
 npm run reference:install -w openapi-typekit   # openapi-typescript 7.13.0, the output to match, installed on its own
 npm run parity -w openapi-typekit              # compare with openapi-typescript 7.13.0 on its own examples and fixtures
+npm run compat -w openapi-typekit              # ... and on 1,820 real-world documents with every option (about an hour)
+npm run compat -w openapi-typekit -- --subset --option-set default   # the pull-request subset, as CI runs it
 npm run smoke -w openapi-typekit               # pack the package, install it in an empty project, and use it
 ```
+
+The real-world documents are pinned in `packages/openapi-typekit/parity/compat/manifest.json` and never committed. A difference a review accepts goes in `parity/compat/known-differences.ts` with its reason. To refresh the corpus, run `npm run compat:manifest`, then a full `npm run compat`, then `npm run compat:weights` and `npm run compat:subset`, which rebalance the nightly shards and choose the pull-request subset again from that run.
 
 The tests run openapi-typescript 7.13.0 (`packages/openapi-typekit/test/generate/reference.ts`) and require identical output, so install the reference before `npm run validate`.
 
