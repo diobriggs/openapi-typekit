@@ -1,5 +1,7 @@
+import { mentions } from "./mentions.ts";
 import type { UpstreamName } from "./model.ts";
-import { REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
+import { FIRST_MIGRATED_GENERATOR, REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
+import { isBelow, minVersionOfRange } from "./semver.ts";
 import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
 import { VERSIONS } from "./versions.generated.ts";
@@ -23,14 +25,9 @@ export interface CommandLineResult {
   readonly generatorArgs: readonly (readonly string[])[];
   /**
    * The generator calls found that the tool won't run, so the person regenerates their output: each call with shell
-   * features, and every call on a line that isn't `readable`.
+   * features, and on a line that isn't `readable`, each place it names openapi-typescript.
    */
   readonly manualGeneratorCalls: number;
-}
-
-/** A place where text names a migrating package. */
-export interface Mention extends TextRange {
-  readonly name: UpstreamName;
 }
 
 /** The edits, the words the rules read (so a name in them isn't a stray mention), and the generator calls found. */
@@ -68,7 +65,10 @@ const REMOVED_FLAG = "--default-non-nullable";
 const RESERVED_WORDS = new Set(["!", "{", "if", "then", "else", "elif", "do", "while", "until"]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 
-/** What the words after each runner are, keyed by the runner and its subcommand, or the runner alone. */
+/**
+ * What the words after each runner are, keyed by the runner and its subcommand, or the runner alone. `yarn run` and
+ * `bun run` aren't here: they run a package's program when no script has the name, so what they run is ambiguous.
+ */
 const RUNNERS = new Map<string, Role>([
   ["npx", "exec"],
   ["npm exec", "exec"],
@@ -84,11 +84,9 @@ const RUNNERS = new Map<string, Role>([
   ["yarn", "program"],
   ["yarn dlx", "program"],
   ["yarn add", "install"],
-  ["yarn run", "script"],
   ["bunx", "program"],
   ["bun x", "program"],
   ["bun add", "install"],
-  ["bun run", "script"],
 ]);
 
 /** The major version of each openapi-typekit package, which takes the place of any version an old command names. */
@@ -113,7 +111,8 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
       rewriteGenerator(line, tokens, command, program, rewrite);
     }
   }
-  const readable = mentions(line, migrating).every((mention) =>
+  const found = mentions(line, migrating);
+  const readable = found.every((mention) =>
     rewrite.handled.some((range) => range.start <= mention.start && mention.end <= range.end),
   );
   if (!readable) {
@@ -123,7 +122,7 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
       changed: false,
       readable,
       generatorArgs: [],
-      manualGeneratorCalls: rewrite.generatorCalls,
+      manualGeneratorCalls: found.filter((mention) => mention.name === GENERATOR).length,
     };
   }
   const edits = [...rewrite.edits].sort((a, b) => a.start - b.start);
@@ -136,27 +135,6 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
     generatorArgs: rewrite.generatorArgs,
     manualGeneratorCalls: rewrite.generatorCalls - rewrite.generatorArgs.length,
   };
-}
-
-/**
- * Where the text names each migrating package as a whole word. `-`, `/`, `.` and `@` count as part of a name, so
- * `openapi-typescript-helpers`, `docs/openapi-typescript/x` and `@acme/openapi-typescript` don't name
- * openapi-typescript. Two things still do, because the person has to change each by hand: a name with a version
- * after it (`openapi-typescript@7`), and a path into `node_modules` (`node_modules/openapi-typescript/bin/cli.js`).
- * A full stop may also follow a name, as at the end of a sentence.
- */
-export function mentions(text: string, migrating: ReadonlySet<UpstreamName>): Mention[] {
-  const names = UPSTREAM_NAMES.filter((name) => migrating.has(name));
-  if (names.length === 0) return [];
-  const name = `(?:${names.join("|")})`;
-  const pattern = new RegExp(
-    String.raw`(?<![\w./@-])${name}(?![\w/-]|\.[\w./@-])|(?<=node_modules/(?:\.bin/)?)${name}(?![\w-])`,
-    "g",
-  );
-  return [...text.matchAll(pattern)].flatMap((match) => {
-    const found = names.find((candidate) => candidate === match[0]);
-    return found === undefined ? [] : [{ name: found, start: match.index, end: match.index + found.length }];
-  });
 }
 
 /** The index of the command's first word after reserved words (`if`, `then`, `!`) and `NAME=value` assignments. */
@@ -228,9 +206,11 @@ function rewriteGenerator(
   const words = command.words;
   const word = words[program];
   if (word === undefined) return;
+  const versioned = word.value.startsWith(`${GENERATOR}@`);
+  // Left unhandled, a call for openapi-typescript 6 or older makes the line unreadable.
+  if (versioned && unmigrated(word.value.slice(GENERATOR.length + 1))) return;
   rewrite.generatorCalls += 1;
   const typekit = newPackage(GENERATOR);
-  const versioned = word.value.startsWith(`${GENERATOR}@`);
   replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
   const args: string[] = [];
   let removedThrough = -1;
@@ -263,7 +243,10 @@ function rewritePackages(
   const named = packages.flatMap((argument) => {
     const spec = argument.word.value.slice(argument.offset);
     const name = UPSTREAM_NAMES.find((candidate) => candidate === packageName(spec));
-    return name !== undefined && migrating.has(name) ? [{ ...argument, name, versioned: spec !== name }] : [];
+    if (name === undefined || !migrating.has(name)) return [];
+    // Left unhandled, openapi-typescript 6 or older makes the line unreadable.
+    if (name === GENERATOR && spec !== name && unmigrated(spec.slice(name.length + 1))) return [];
+    return [{ ...argument, name, versioned: spec !== name }];
   });
   let installsHome =
     packages.some((argument) => packageName(argument.word.value.slice(argument.offset)) === HELPERS_HOME) ||
@@ -278,6 +261,12 @@ function rewritePackages(
     const replacement = newPackage(argument.name);
     replaceValue(line, argument.word, argument.offset, argument.versioned ? pinned(replacement) : replacement, rewrite);
   }
+}
+
+/** Whether a version asks for openapi-typescript 6 or older. A dist-tag such as `latest` or `next` doesn't. */
+function unmigrated(version: string): boolean {
+  const minimum = minVersionOfRange(version);
+  return minimum !== undefined && isBelow(minimum, FIRST_MIGRATED_GENERATOR);
 }
 
 /** The package name of an install argument, without its `@version`. */

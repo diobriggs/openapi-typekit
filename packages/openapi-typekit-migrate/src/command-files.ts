@@ -1,7 +1,8 @@
-import { mentions } from "./commands.ts";
+import { mentions } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { shellTokens, type ShellToken } from "./shell-words.ts";
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
+import { workflowRuns } from "./workflow-runs.ts";
 
 /** A run of a location's text, and where it sits in the file. */
 export interface CommandSegment {
@@ -23,6 +24,16 @@ export interface CommandLocation {
   readonly text: string;
   /** The runs of `text` that are the file's own characters, in order, with the folded line breaks between them. */
   readonly segments: readonly CommandSegment[];
+  /**
+   * False when the command is written in a way the tool doesn't read, such as a workflow `run:` that is a YAML alias
+   * (`*gen`), so it is reported and left as it is.
+   */
+  readonly readable: boolean;
+  /**
+   * For a workflow step, the folder it runs in relative to the root, as written: the step's `working-directory`, else
+   * its job's or the workflow's `defaults.run.working-directory`. Undefined for the root and in other files.
+   */
+  readonly workingDirectory: string | undefined;
 }
 
 /** The files whose every line is reported when it names a migrating package, matched on the file name. */
@@ -31,14 +42,12 @@ const MENTION_FILES = [
   /^tsconfig.*\.json$/,
   /^jsconfig\.json$/,
   /^\.?justfile$/i,
-  /\.(?:ya?ml|ps1|cmd|bat|nix|toml)$/,
+  /\.(?:ya?ml|ps1|cmd|bat|nix|toml|md)$/,
 ];
-/** YAML files another step rewrites, or that only record what is installed. */
-const UNREPORTED_FILES = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml"]);
-const RUN_KEY = /^( *)(- +)?run:(?=[ \t]|$)[ \t]*/;
-const BLOCK_INDICATOR = /^[|>][0-9+-]*(?:[ \t]+#.*)?$/;
-const QUOTED = /^(["'])(.*?)\1[ \t]*(?:#.*)?$/;
+/** A lockfile only records what is installed, and a changelog is history that shouldn't be rewritten. */
+const UNREPORTED_FILES = [/^pnpm-lock\.yaml$/, /^CHANGELOG/i];
 const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
+const BYTE_ORDER_MARK = "\uFEFF";
 
 /** The command lines in a Makefile, shell script or GitHub workflow; none for any other file. */
 export function commandLines(file: string, text: string): readonly CommandLocation[] {
@@ -47,9 +56,9 @@ export function commandLines(file: string, text: string): readonly CommandLocati
     case "makefile":
       return makefileRecipes(text, lines);
     case "shell":
-      return scriptLines(text, lines, { start: text.startsWith("﻿") ? 1 : 0, end: text.length }, []);
+      return scriptLines(text, lines, { start: text.startsWith(BYTE_ORDER_MARK) ? 1 : 0, end: text.length }, []);
     case "workflow":
-      return workflowRuns(text, lines);
+      return workflowLines(text, lines);
     case undefined:
       return [];
   }
@@ -73,13 +82,13 @@ export function applyCommandEdits(fileText: string, location: CommandLocation, e
 
 /**
  * Each line that names a migrating package as a whole word, for the files the tool doesn't rewrite (Dockerfiles, YAML,
- * tsconfig files and the other kinds listed in `MENTION_FILES`), and for the lines of command files that aren't
+ * docs, tsconfig files and the other kinds listed in `MENTION_FILES`), and for the lines of command files that aren't
  * command lines (a Makefile variable, a workflow's `env:`, a comment).
  */
 export function otherMentions(file: string, text: string, migrating: ReadonlySet<UpstreamName>): readonly Finding[] {
   const name = file.slice(file.lastIndexOf("/") + 1);
-  const kind = commandFileKind(file);
-  if (kind === undefined && (UNREPORTED_FILES.has(name) || !MENTION_FILES.some((pattern) => pattern.test(name)))) {
+  const listed = MENTION_FILES.some((pattern) => pattern.test(name));
+  if (commandFileKind(file) === undefined && (!listed || UNREPORTED_FILES.some((pattern) => pattern.test(name)))) {
     return [];
   }
   const lines = physicalLines(text);
@@ -134,14 +143,6 @@ function lineAt(lines: readonly TextRange[], offset: number): number {
   return lines.findLastIndex((line) => line.start <= offset) + 1;
 }
 
-function isBlank(text: string, line: TextRange): boolean {
-  return text.slice(line.start, line.end).trim() === "";
-}
-
-function indentation(text: string, line: TextRange): number {
-  return /^ */.exec(text.slice(line.start, line.end))?.[0].length ?? 0;
-}
-
 /**
  * The command lines in the shell text `range` of `view`: one per unquoted line break, with continuations, quotes over
  * several lines and here-documents kept in one. `folds` are the line breaks `view` holds as spaces.
@@ -151,6 +152,7 @@ function scriptLines(
   lines: readonly TextRange[],
   range: TextRange,
   folds: readonly TextRange[],
+  workingDirectory?: string,
 ): CommandLocation[] {
   const groups: ShellToken[][] = [[]];
   for (const token of shellTokens(view, range.start, range.end)) {
@@ -162,10 +164,12 @@ function scriptLines(
     const last = group.at(-1);
     // A comment runs to the end of its line, so a line that starts with one holds no command.
     if (first === undefined || last === undefined || first.kind === "comment") return [];
-    return [location(view, lineAt(lines, first.start), { start: first.start, end: last.end }, folds)];
+    const command = { start: first.start, end: last.end };
+    return [{ ...location(view, lineAt(lines, first.start), command, folds), workingDirectory }];
   });
 }
 
+/** A readable location in the root folder; a workflow step fills in its own folder. */
 function location(view: string, line: number, range: TextRange, folds: readonly TextRange[]): CommandLocation {
   const segments: CommandSegment[] = [];
   let position = range.start;
@@ -174,7 +178,8 @@ function location(view: string, line: number, range: TextRange, folds: readonly 
     position = fold.end;
   }
   segments.push({ textStart: position - range.start, fileStart: position, length: range.end - position });
-  return { line, start: range.start, end: range.end, text: view.slice(range.start, range.end), segments };
+  const text = view.slice(range.start, range.end);
+  return { line, start: range.start, end: range.end, text, segments, readable: true, workingDirectory: undefined };
 }
 
 /** Recipe lines: tab-led, continued by a trailing backslash, after make's `@`, `-` and `+` prefixes. */
@@ -199,64 +204,19 @@ function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLoca
   return locations;
 }
 
-/** The `run:` values of a GitHub workflow: one-line values, literal `|` blocks and folded `>` blocks. */
-function workflowRuns(text: string, lines: readonly TextRange[]): CommandLocation[] {
-  const values: TextRange[] = [];
-  const folds: TextRange[] = [];
-  let next = 0;
-  for (const [index, line] of lines.entries()) {
-    const key = index < next ? null : RUN_KEY.exec(text.slice(line.start, line.end));
-    if (key === null) continue;
-    const start = line.start + key[0].length;
-    const value = text.slice(start, line.end);
-    const nested = nestedLines(text, lines, index, (key[1]?.length ?? 0) + (key[2]?.length ?? 0));
-    const first = nested[0];
-    const last = nested.at(-1);
-    const quoted = QUOTED.exec(value);
-    next = index + 1 + nested.length;
-    if (BLOCK_INDICATOR.test(value)) {
-      if (first === undefined || last === undefined) continue;
-      values.push({ start: first.start, end: last.end });
-      if (value.startsWith(">")) folds.push(...foldedBreaks(text, nested, indentation(text, first)));
-    } else if (quoted !== null) {
-      const [, quote = "", inner = ""] = quoted;
-      const exact = !inner.includes(quote === '"' ? "\\" : "''");
-      // A value with escapes is read with its quotes, so a name in it makes the line unreadable, never misread.
-      values.push(exact ? { start: start + 1, end: start + 1 + inner.length } : { start, end: line.end });
-    } else if (value === "" || value.startsWith("#")) {
-      // No value on the line: a mapping such as `defaults.run` follows, not a command.
-      continue;
-    } else if (last === undefined) {
-      values.push({ start, end: start + value.replace(/[ \t]+#.*$/, "").trimEnd().length });
-    } else {
-      values.push({ start, end: last.end });
-      folds.push(...foldedBreaks(text, [{ start, end: line.end }, ...nested], undefined));
-    }
-  }
+/**
+ * The command lines of a workflow's `run:` steps. A value the tool can't read is one unreadable location, so it is
+ * reported whole.
+ */
+function workflowLines(text: string, lines: readonly TextRange[]): CommandLocation[] {
+  const { values, folds } = workflowRuns(text, lines);
   const view = applyEdits(
     text,
     folds.map((fold) => ({ ...fold, text: " ".repeat(fold.end - fold.start) })),
   );
-  return values.flatMap((range) => scriptLines(view, lines, range, folds));
-}
-
-/** The lines after `index` that belong to its value: indented deeper than `column`, with blank lines among them. */
-function nestedLines(text: string, lines: readonly TextRange[], index: number, column: number): TextRange[] {
-  const following = lines.slice(index + 1);
-  const end = following.findIndex((line) => !isBlank(text, line) && indentation(text, line) <= column);
-  const nested = end < 0 ? following : following.slice(0, end);
-  return nested.slice(0, nested.findLastIndex((line) => !isBlank(text, line)) + 1);
-}
-
-/**
- * The line breaks YAML folds into spaces: between two non-blank lines, neither indented deeper than the block's own
- * indentation (`base`; a plain value has none).
- */
-function foldedBreaks(text: string, lines: readonly TextRange[], base: number | undefined): TextRange[] {
-  const folds = (line: TextRange | undefined): line is TextRange =>
-    line !== undefined && !isBlank(text, line) && (base === undefined || indentation(text, line) === base);
-  return lines.flatMap((line, index) => {
-    const next = lines[index + 1];
-    return folds(line) && folds(next) ? [{ start: line.end, end: next.start }] : [];
-  });
+  return values.flatMap(({ range, readable, workingDirectory }) =>
+    readable
+      ? scriptLines(view, lines, range, folds, workingDirectory)
+      : [{ ...location(view, lineAt(lines, range.start), range, folds), readable, workingDirectory }],
+  );
 }

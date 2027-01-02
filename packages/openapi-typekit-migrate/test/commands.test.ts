@@ -93,6 +93,26 @@ describe("rewriteCommandLine", () => {
 
     // The generator word is plain, so it is renamed even when its arguments aren't.
     ['openapi-typescript "$SPEC" -o src/api.d.ts', 'openapi-typekit "$SPEC" -o src/api.d.ts', true],
+
+    // openapi-typescript 6 and older don't migrate, so a command that asks for one is left for the person.
+    ["npx openapi-typescript@6 a.yaml", "npx openapi-typescript@6 a.yaml", false],
+    ["openapi-typescript@6.7.6 a.yaml -o b.ts", "openapi-typescript@6.7.6 a.yaml -o b.ts", false],
+    ["pnpm dlx openapi-typescript@^6 a.yaml", "pnpm dlx openapi-typescript@^6 a.yaml", false],
+    ["npm i -D openapi-typescript@6 openapi-fetch", "npm i -D openapi-typescript@6 openapi-fetch", false],
+    // A version that isn't a number is a dist-tag, which becomes the new major.
+    ["npx openapi-typescript@next a.yaml", "npx openapi-typekit@2 a.yaml", true],
+    ["npm i -D openapi-typescript@beta", "npm i -D openapi-typekit@2", true],
+    ["npx openapi-typescript@7.0.0-rc.1 a.yaml", "npx openapi-typekit@2 a.yaml", true],
+
+    // A name in a parameter's default, after `-`, is still a name.
+    ["${GEN:-openapi-typescript} a.yaml", "${GEN:-openapi-typescript} a.yaml", false],
+    ["echo ${X-openapi-fetch}", "echo ${X-openapi-fetch}", false],
+
+    // `yarn run` and `bun run` fall back to a package's program when no script has the name, so they are ambiguous.
+    ["yarn run openapi-typescript a.yaml", "yarn run openapi-typescript a.yaml", false],
+    ["bun run openapi-typescript", "bun run openapi-typescript", false],
+    ["pnpm run openapi-typescript", "pnpm run openapi-typescript", true],
+    ["yarn run build", "yarn run build", true],
   ])("%s", (input, expected, readable) => {
     const result = rewriteCommandLine(input, ALL);
     expect(result).toMatchObject({ text: expected, changed: expected !== input, readable });
@@ -158,6 +178,23 @@ describe("rewriteCommandLine", () => {
       generatorArgs: [],
       manualGeneratorCalls: 1,
     });
+  });
+
+  test("manualGeneratorCalls counts each openapi-typescript named on a line it can't read", () => {
+    expect(rewriteCommandLine('sh -c "openapi-typescript a.yaml -o a.ts"', ALL).manualGeneratorCalls).toBe(1);
+    expect(
+      rewriteCommandLine("echo $(openapi-typescript a.yaml) $(npx openapi-typescript b.yaml)", ALL)
+        .manualGeneratorCalls,
+    ).toBe(2);
+    expect(rewriteCommandLine("npx openapi-typescript@6 a.yaml -o b.ts", ALL)).toMatchObject({
+      readable: false,
+      generatorArgs: [],
+      manualGeneratorCalls: 1,
+    });
+    expect(rewriteCommandLine("npm uninstall openapi-fetch", ALL).manualGeneratorCalls).toBe(0);
+    expect(
+      rewriteCommandLine('sh -c "openapi-typescript a.yaml"', new Set(["openapi-fetch"])).manualGeneratorCalls,
+    ).toBe(0);
   });
 
   test("manualGeneratorCalls counts the generator calls it won't run", () => {

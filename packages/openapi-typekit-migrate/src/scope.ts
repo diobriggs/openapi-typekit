@@ -1,5 +1,5 @@
 import type { Finding, UpstreamName } from "./model.ts";
-import { DOCS, UPSTREAM_NAMES } from "./packages.ts";
+import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
 import { installedManifest, type Project, type Workspace } from "./project.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 
@@ -156,7 +156,7 @@ export function planScope(project: Project, nodeVersion: string): Scope {
   for (const workspace of relevant) {
     const migrating = new Set(workspace.declared);
     const file = workspace.manifestPath;
-    if (migrating.has("openapi-typescript") && isBelow(generatorVersion(workspace), "7.0.0")) {
+    if (migrating.has("openapi-typescript") && isBelow(generatorVersion(workspace), FIRST_MIGRATED_GENERATOR)) {
       migrating.delete("openapi-typescript");
       findings.push({ file, message: "Upgrade to openapi-typescript 7 first, then run this again." });
     }

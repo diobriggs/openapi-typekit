@@ -16,6 +16,9 @@ const SPECIFIERS: Readonly<Record<UpstreamName, string>> = {
   "openapi-typescript-helpers": "openapi-typekit-fetch/helpers",
 };
 
+/** The first openapi-typescript release the tool migrates; 6.x and older differ too much to migrate safely. */
+export const FIRST_MIGRATED_GENERATOR = "7.0.0";
+
 /** Every package the tool moves a project away from. */
 export const UPSTREAM_NAMES = Object.keys(SPECIFIERS) as UpstreamName[];
 

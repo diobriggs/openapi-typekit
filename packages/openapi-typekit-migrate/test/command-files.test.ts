@@ -113,7 +113,9 @@ describe("commandLines", () => {
     expect(located(".github/workflows/ci.yaml", "steps:\n  - run: openapi-typescript a.yaml\n")).toHaveLength(1);
     // `defaults.run` is a mapping, not a command.
     expect(located(".github/workflows/ci.yml", "defaults:\n  run:\n    shell: bash\n")).toEqual([]);
-    expect(located("x.sh", "﻿openapi-typescript a.yaml\n")).toEqual([{ line: 1, text: "openapi-typescript a.yaml" }]);
+    expect(located("x.sh", "\uFEFFopenapi-typescript a.yaml\n")).toEqual([
+      { line: 1, text: "openapi-typescript a.yaml" },
+    ]);
     expect(located("README.md", "openapi-typescript a.yaml\n")).toEqual([]);
     expect(located("config/ci.yml", "steps:\n  - run: openapi-typescript a.yaml\n")).toEqual([]);
   });
@@ -135,6 +137,101 @@ describe("commandLines", () => {
       { line: 6, text: "openapi-typescript $(SPEC) \\\r\n\t\t-o $(OUT)" },
       { line: 9, text: "prettier --write src/api.d.ts" },
     ]);
+  });
+});
+
+describe("workflow run values", () => {
+  const workflowFile = ".github/workflows/types.yml";
+  const step = (value: string, ...block: string[]): string =>
+    lf(["jobs:", "  types:", "    steps:", `      - run: ${value}`, ...block]);
+
+  test("reads a block indicator with trailing blanks, a comment or node properties", () => {
+    for (const indicator of ["|  ", ">-\t", "| # note", "&gen |", "!!str >"]) {
+      const text = step(indicator, "          npx openapi-typescript a.yaml --default-non-nullable");
+
+      expect(located(workflowFile, text), indicator).toEqual([
+        { line: 5, text: "npx openapi-typescript a.yaml --default-non-nullable" },
+      ]);
+      expect(rewriteFile(workflowFile, text), indicator).toBe(step(indicator, "          npx openapi-typekit a.yaml"));
+    }
+  });
+
+  test("a value it can't read, such as an alias, is an unreadable location", () => {
+    const text = lf(["jobs:", "  a:", "    steps:", "      - run: *gen", "      - run: [a, b]", "      - run: npm ci"]);
+
+    expect(commandLines(workflowFile, text).map(({ line, text, readable }) => ({ line, text, readable }))).toEqual([
+      { line: 4, text: "*gen", readable: false },
+      { line: 5, text: "[a, b]", readable: false },
+      { line: 6, text: "npm ci", readable: true },
+    ]);
+  });
+
+  test("a folded block takes its indent from its first line that isn't blank", () => {
+    const text = step(">", "", "          npx openapi-typescript a.yaml", "          -o a.ts");
+
+    expect(located(workflowFile, text)).toEqual([{ line: 6, text: "npx openapi-typescript a.yaml           -o a.ts" }]);
+  });
+
+  test("a value that starts on the next line is read there", () => {
+    const text = step("", "          npx openapi-typescript a.yaml", "          -o a.ts");
+
+    expect(located(workflowFile, text)).toEqual([{ line: 5, text: "npx openapi-typescript a.yaml           -o a.ts" }]);
+  });
+
+  test("a run step's working directory comes from the step, then the job's defaults, then the workflow's", () => {
+    const text = lf([
+      "defaults:",
+      "  run:",
+      "    working-directory: top",
+      "jobs:",
+      "  web:",
+      "    defaults:",
+      "      run:",
+      '        working-directory: "apps/web"',
+      "    steps:",
+      "      - run: npm ci",
+      "      - name: Generate",
+      "        run: npx openapi-typescript a.yaml",
+      "        working-directory: packages/api # the API package",
+      "  docs:",
+      "    steps:",
+      "      - run: npm run docs",
+      "      - working-directory: ${{ matrix.dir }}",
+      "        run: npm test",
+    ]);
+
+    expect(commandLines(workflowFile, text).map(({ line, workingDirectory }) => ({ line, workingDirectory }))).toEqual([
+      { line: 10, workingDirectory: "apps/web" },
+      { line: 12, workingDirectory: "packages/api" },
+      { line: 16, workingDirectory: "top" },
+      { line: 18, workingDirectory: "${{ matrix.dir }}" },
+    ]);
+    expect(commandLines(workflowFile, step("npm ci"))[0]?.workingDirectory).toBeUndefined();
+    expect(commandLines("Makefile", "a:\n\tnpm ci\n")[0]?.workingDirectory).toBeUndefined();
+    expect(commandLines("x.sh", "npm ci\n")[0]?.workingDirectory).toBeUndefined();
+  });
+
+  test("only a step's own run key is a command", () => {
+    const text = lf([
+      "run: npx openapi-typescript top.yaml",
+      "jobs:",
+      "  a:",
+      "    runs-on: ubuntu-latest",
+      "    run: npx openapi-typescript job.yaml",
+      "    steps:",
+      "      - uses: some/action@v1",
+      "        with:",
+      "          run: npx openapi-typescript with.yaml",
+      "      - uses: actions/github-script@v7",
+      "        with:",
+      "          script: |",
+      "            steps:",
+      "              - run: npx openapi-typescript script.yaml",
+      "      - run: npx openapi-typescript step.yaml",
+    ]);
+
+    expect(located(workflowFile, text)).toEqual([{ line: 15, text: "npx openapi-typescript step.yaml" }]);
+    expect(otherMentions(workflowFile, text, ALL).map((finding) => finding.line)).toEqual([1, 5, 9, 14]);
   });
 });
 
@@ -264,12 +361,36 @@ describe("otherMentions", () => {
       "gen.bat",
       "flake.nix",
       "netlify.toml",
+      "README.md",
+      "docs/guide.md",
+      "pnpm-workspace.yaml",
     ]) {
       expect(otherMentions(file, text, ALL), file).toHaveLength(1);
     }
-    for (const file of ["README.md", "src/index.ts", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
+    // A changelog is history, and `.mdx` files are sources.
+    for (const file of [
+      "CHANGELOG.md",
+      "packages/web/CHANGELOG.md",
+      "docs/guide.mdx",
+      "src/index.ts",
+      "package.json",
+      "pnpm-lock.yaml",
+    ]) {
       expect(otherMentions(file, text, ALL), file).toEqual([]);
     }
+  });
+
+  test("otherMentions reports what the manifest step leaves in pnpm-workspace.yaml", () => {
+    const text = lf([
+      "packages:",
+      "  - apps/*",
+      "patchedDependencies:",
+      "  openapi-typescript@7.13.0: patches/openapi-typescript@7.13.0.patch",
+    ]);
+
+    expect(otherMentions("pnpm-workspace.yaml", text, ALL)).toEqual([
+      { file: "pnpm-workspace.yaml", line: 4, message: "This line names openapi-typescript. Change it by hand." },
+    ]);
   });
 
   test("otherMentions reports the lines of a command file that no command line covers", () => {
