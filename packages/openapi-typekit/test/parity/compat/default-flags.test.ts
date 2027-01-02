@@ -11,6 +11,12 @@ describe("optionalMarkerChanges", () => {
     expect(optionalMarkerChanges(reference, candidate)).toBe(3);
   });
 
+  test("counts properties named by numbers", () => {
+    expect(
+      optionalMarkerChanges(lines("    0: string;", "    2: string;"), lines("    0?: string;", "    2?: string;")),
+    ).toBe(2);
+  });
+
   test("is 0 for outputs that don't differ", () => {
     expect(optionalMarkerChanges(lines("a: string;"), lines("a: string;"))).toBe(0);
   });
