@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. This repository is an npm workspace: the generator lives in [`packages/openapi-typekit`](packages/openapi-typekit), the client in [`packages/openapi-typekit-fetch`](packages/openapi-typekit-fetch), and the TanStack Query packages in [`packages/openapi-typekit-query`](packages/openapi-typekit-query) and [`packages/openapi-typekit-react-query`](packages/openapi-typekit-react-query).
+Thanks for helping. This repository is an npm workspace: the generator lives in [`packages/openapi-typekit`](packages/openapi-typekit), the client in [`packages/openapi-typekit-fetch`](packages/openapi-typekit-fetch), the TanStack Query packages in [`packages/openapi-typekit-query`](packages/openapi-typekit-query) and [`packages/openapi-typekit-react-query`](packages/openapi-typekit-react-query), and the migration command in [`packages/openapi-typekit-migrate`](packages/openapi-typekit-migrate).
 
 ## Reporting a bug
 
@@ -62,6 +62,16 @@ npm run react -w openapi-typekit-react-query -- --react 18.3   # the React packa
 ```
 
 The React package has the same `build`, `smoke`, `attw`, `types` and `size` scripts. Its `npm test` runs the suite twice, the second time with React Compiler.
+
+## The migration command (`packages/openapi-typekit-migrate`)
+
+openapi-typekit-migrate moves a project from the upstream packages to these, and [its design](packages/openapi-typekit-migrate/docs/design.md) says what it changes and what it only reports. Its tests run it on the fixture projects in `test/fixtures/projects`, each with the files it should write and the reports it should print, and compare the rename table with the upstream packages' exports. They run openapi-typekit from its build, which Vitest's global setup makes before they start, and openapi-typescript 7.13.0 from the generator's reference install, so install that first. Fixture files store names the repository ignores with a leading `_` (`_node_modules/`, `_gitignore`), which the tests copy to the real names, and the expected files and reports write the openapi-typekit packages' versions as placeholders (`^{{openapi-typekit-fetch}}`, `openapi-typekit@{{openapi-typekit major}}`; see `test/support/versions.ts`). The versions the command writes into projects live in `src/versions.generated.ts`, so the pull request that bumps any package's version also runs `npm run generate:versions -w openapi-typekit-migrate`; the tests fail until it does, with a message that names the command. A new major of openapi-typekit also raises this package's own `openapi-typekit` dependency, since the command regenerates with the copy it installs.
+
+```sh
+npm test -w openapi-typekit-migrate                # the tests (after `npm run reference:install -w openapi-typekit`)
+npm run smoke -w openapi-typekit-migrate           # pack the package, install it as npx does, and run it on a small project
+npm run generate:versions -w openapi-typekit-migrate   # write src/versions.generated.ts from the packages' versions
+```
 
 ## Making a change
 

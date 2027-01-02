@@ -1,0 +1,16 @@
+{
+  "name": "npm-basic",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typekit openapi.yaml -o src/api.d.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-typekit-fetch": "^{{openapi-typekit-fetch}}"
+  },
+  "devDependencies": {
+    "openapi-typekit": "^{{openapi-typekit}}",
+    "typescript": "^5.9.3"
+  }
+}

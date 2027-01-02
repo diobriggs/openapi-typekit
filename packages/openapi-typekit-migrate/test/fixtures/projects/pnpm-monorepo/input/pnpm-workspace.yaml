@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+
+catalog:
+  # The client every app uses
+  openapi-fetch: ^0.17.0
+  react: ^19.2.0
+
+overrides:
+  openapi-typescript>typescript: ^5.9.3

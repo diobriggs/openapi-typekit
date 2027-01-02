@@ -1,0 +1,10 @@
+{
+  "name": "admin",
+  "private": true,
+  "dependencies": {
+    "openapi-typekit-fetch": "^{{openapi-typekit-fetch}}"
+  },
+  "peerDependencies": {
+    "openapi-typekit-fetch": ">=0.13 <0.18"
+  }
+}

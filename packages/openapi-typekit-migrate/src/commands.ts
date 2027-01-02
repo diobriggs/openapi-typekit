@@ -1,0 +1,291 @@
+import { commandRun, type PackageArgument } from "./command-invocation.ts";
+import { commandText, runAfterSuccess } from "./command-sequence.ts";
+import { runOutput } from "./generator-args.ts";
+import { mentions } from "./mentions.ts";
+import type { GeneratorRun, ScriptChain, ScriptRerun, UpstreamName } from "./model.ts";
+import {
+  FIRST_MIGRATED_GENERATOR,
+  HELPERS,
+  HELPERS_HOME,
+  packageName,
+  packageReplacing,
+  UPSTREAM_NAMES,
+} from "./packages.ts";
+import { isBelow, minVersionOfRange } from "./semver.ts";
+import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
+import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
+import { VERSIONS } from "./versions.generated.ts";
+
+/** A generator call made only of plain words, with the arguments for each generator. */
+export interface GeneratorCall extends Pick<GeneratorRun, "args" | "baselineArgs"> {
+  /** Whether a `cd` or `pushd` earlier on the line moves the call to a folder the tool doesn't follow. */
+  readonly afterFolderChange: boolean;
+  /**
+   * The other commands that run after the call on its line when it succeeds (see `runAfterSuccess`), as written;
+   * generator calls write files of their own, so they aren't among them.
+   */
+  readonly followedBy: readonly string[];
+}
+
+/** Where a generator call sits on its line. */
+type CallPlace = Pick<GeneratorCall, "afterFolderChange" | "followedBy">;
+
+/** What rewriting one command line gives. */
+export interface CommandLineResult {
+  /** The rewritten line, or the line as it was when it isn't `readable`. */
+  readonly text: string;
+  /**
+   * The changes that make `text`, as ranges of the input line, so a caller can apply them where the line sits in a
+   * file without moving anything else. Empty when the line isn't `readable`.
+   */
+  readonly edits: readonly TextEdit[];
+  readonly changed: boolean;
+  /** False when a migrating package is named somewhere the rules don't read, so the line is left for the person. */
+  readonly readable: boolean;
+  /**
+   * Each generator call made only of plain words, with its arguments as the generator receives them. A call with shell
+   * features (`$`, backticks, globs, redirections) is renamed, not listed.
+   */
+  readonly generatorCalls: readonly GeneratorCall[];
+  /**
+   * The generator calls found that the tool won't run, so the person regenerates their output: each call with shell
+   * features, and on a line that isn't `readable`, each place it names openapi-typescript.
+   */
+  readonly manualGeneratorCalls: number;
+  /**
+   * Whether the line changes folder with `cd` or `pushd`, which moves the commands after it: later on the line, and on
+   * the later lines of a script that runs in one shell.
+   */
+  readonly changesFolder: boolean;
+  /**
+   * What the line runs besides generator calls, as written, whether or not it is `readable`: what else a script does
+   * after a generator call on an earlier line.
+   */
+  readonly otherCommands: readonly string[];
+}
+
+/** The edits, the words the rules read (so a name in them isn't a stray mention), and the generator calls found. */
+interface Rewrite {
+  readonly edits: TextEdit[];
+  readonly handled: TextRange[];
+  readonly generatorCalls: GeneratorCall[];
+  /** Every generator call rewritten, including the ones with shell features. */
+  generatorCount: number;
+}
+
+const GENERATOR = "openapi-typescript";
+const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
+const REMOVED_FLAG = "--default-non-nullable";
+/** The builtins that change the shell's folder. */
+const FOLDER_CHANGES: ReadonlySet<string> = new Set(["cd", "pushd"]);
+
+/** The major version of each openapi-typekit package, which takes the place of any version an old command names. */
+const MAJORS = new Map(
+  Object.entries(VERSIONS).map(([name, version]) => [name, Number.parseInt(version, 10).toString()]),
+);
+
+/**
+ * Rewrites the generator and install commands on one command line, for the upstream packages in `migrating`. Only the
+ * words that change are replaced; everything else stays character for character.
+ */
+export function rewriteCommandLine(line: string, migrating: ReadonlySet<UpstreamName>): CommandLineResult {
+  const tokens = shellTokens(line);
+  const rewrite: Rewrite = { edits: [], handled: [], generatorCalls: [], generatorCount: 0 };
+  const commands = simpleCommands(tokens);
+  let changesFolder = false;
+  for (const [index, command] of commands.entries()) {
+    const { start, program, packages, script } = commandRun(line, command.words);
+    if (script !== undefined) rewrite.handled.push(script);
+    rewritePackages(line, tokens, packages, migrating, rewrite);
+    const value = program === undefined ? undefined : command.words[program]?.value;
+    if (program !== undefined && value !== undefined && migrating.has(GENERATOR) && isGenerator(value)) {
+      const followedBy = othersAsWritten(line, runAfterSuccess(commands, index));
+      rewriteGenerator(line, tokens, command, program, rewrite, { afterFolderChange: changesFolder, followedBy });
+    }
+    changesFolder ||= FOLDER_CHANGES.has(command.words[start]?.value ?? "");
+  }
+  const otherCommands = othersAsWritten(line, commands);
+  const found = mentions(line, migrating);
+  const readable = found.every((mention) =>
+    rewrite.handled.some((range) => range.start <= mention.start && mention.end <= range.end),
+  );
+  if (!readable) {
+    return {
+      text: line,
+      edits: [],
+      changed: false,
+      readable,
+      generatorCalls: [],
+      manualGeneratorCalls: found.filter((mention) => mention.name === GENERATOR).length,
+      changesFolder,
+      otherCommands,
+    };
+  }
+  const edits = [...rewrite.edits].sort((a, b) => a.start - b.start);
+  const text = applyEdits(line, edits);
+  return {
+    text,
+    edits,
+    changed: text !== line,
+    readable,
+    generatorCalls: rewrite.generatorCalls,
+    manualGeneratorCalls: rewrite.generatorCount - rewrite.generatorCalls.length,
+    changesFolder,
+    otherCommands,
+  };
+}
+
+/**
+ * The run of a generator call from `cwd` (relative to the project root), for the command written at `source`, with
+ * what its script runs after it (`chain`), when anything does.
+ */
+export function generatorRun(
+  call: GeneratorCall,
+  cwd: string,
+  source: GeneratorRun["source"],
+  chain: ScriptChain | undefined,
+): GeneratorRun {
+  const { args, baselineArgs } = call;
+  return {
+    cwd,
+    args,
+    ...(baselineArgs === undefined ? {} : { baselineArgs }),
+    output: runOutput(cwd, args),
+    source,
+    ...(chain === undefined ? {} : { chain }),
+  };
+}
+
+/** What a script runs after a generator call: the `commands` and package.json `scripts`; none when neither has any. */
+export function chainOf(
+  commands: readonly string[],
+  scripts: readonly string[],
+  rerun: ScriptRerun,
+): ScriptChain | undefined {
+  return commands.length === 0 && scripts.length === 0 ? undefined : { commands, scripts, rerun };
+}
+
+function isGenerator(value: string): boolean {
+  return value === GENERATOR || value.startsWith(`${GENERATOR}@`) || GENERATOR_PATH.test(value);
+}
+
+/** The commands, as written, other than generator calls, which write files of their own. */
+function othersAsWritten(line: string, commands: readonly SimpleCommand[]): string[] {
+  return commands.filter((command) => !runsGenerator(line, command)).map((command) => commandText(line, command));
+}
+
+function runsGenerator(line: string, command: SimpleCommand): boolean {
+  const { program } = commandRun(line, command.words);
+  const value = program === undefined ? undefined : command.words[program]?.value;
+  return value !== undefined && isGenerator(value);
+}
+
+function rewriteGenerator(
+  line: string,
+  tokens: readonly ShellToken[],
+  command: SimpleCommand,
+  program: number,
+  rewrite: Rewrite,
+  place: CallPlace,
+): void {
+  const words = command.words;
+  const word = words[program];
+  if (word === undefined) return;
+  const versioned = word.value.startsWith(`${GENERATOR}@`);
+  // Left unhandled, a call for a version the tool can't rewrite makes the line unreadable.
+  if (versioned && unrewritable(GENERATOR, word.value.slice(GENERATOR.length + 1))) return;
+  rewrite.generatorCount += 1;
+  const typekit = packageReplacing(GENERATOR);
+  replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
+  const args: string[] = [];
+  let removedThrough = -1;
+  for (const [index, arg] of words.entries()) {
+    if (index <= program || index <= removedThrough) continue;
+    if (arg.value === REMOVED_FLAG || arg.value.startsWith(`${REMOVED_FLAG}=`)) {
+      const next = words[index + 1];
+      const value = arg.value === REMOVED_FLAG && (next?.value === "true" || next?.value === "false") ? next : arg;
+      removedThrough = value === arg ? index : index + 1;
+      rewrite.edits.push({ start: endBefore(tokens, arg.start), end: value.end, text: "" });
+    } else {
+      args.push(arg.value);
+    }
+  }
+  // Assignments count: `SPEC=$URL openapi-typescript …` runs with a value the shell fills in.
+  if (command.redirected || !words.every((each) => each.plain)) return;
+  const written = words.slice(program + 1).map((arg) => arg.value);
+  rewrite.generatorCalls.push(
+    written.length === args.length ? { args, ...place } : { args, baselineArgs: written, ...place },
+  );
+}
+
+/**
+ * Renames the migrating packages an install command names, pinning the new major when a version was given. The
+ * helpers become openapi-typekit-fetch, or go when the command already installs it.
+ */
+function rewritePackages(
+  line: string,
+  tokens: readonly ShellToken[],
+  packages: readonly PackageArgument[],
+  migrating: ReadonlySet<UpstreamName>,
+  rewrite: Rewrite,
+): void {
+  const named = packages.flatMap((argument) => {
+    const spec = argument.word.value.slice(argument.offset);
+    const name = UPSTREAM_NAMES.find((candidate) => candidate === packageName(spec));
+    if (name === undefined || !migrating.has(name)) return [];
+    // Left unhandled, a version the tool can't rewrite makes the line unreadable.
+    if (spec !== name && unrewritable(name, spec.slice(name.length + 1))) return [];
+    return [{ ...argument, name, versioned: spec !== name }];
+  });
+  let installsHome =
+    packages.some((argument) => packageName(argument.word.value.slice(argument.offset)) === HELPERS_HOME) ||
+    named.some((argument) => argument.name !== HELPERS && packageReplacing(argument.name) === HELPERS_HOME);
+  for (const argument of named) {
+    if (argument.name === HELPERS && installsHome) {
+      rewrite.edits.push({ start: endBefore(tokens, argument.first.start), end: argument.word.end, text: "" });
+      rewrite.handled.push(argument.word);
+      continue;
+    }
+    installsHome ||= argument.name === HELPERS;
+    const replacement = packageReplacing(argument.name);
+    replaceValue(line, argument.word, argument.offset, argument.versioned ? pinned(replacement) : replacement, rewrite);
+  }
+}
+
+/**
+ * Whether a package's version leaves its command for the person: an `npm:` alias installs some other package, and
+ * openapi-typescript 6 or older doesn't migrate. A dist-tag such as `latest` or `next` becomes the new major.
+ */
+function unrewritable(name: UpstreamName, version: string): boolean {
+  if (version.startsWith("npm:")) return true;
+  const minimum = name === GENERATOR ? minVersionOfRange(version) : undefined;
+  return minimum !== undefined && isBelow(minimum, FIRST_MIGRATED_GENERATOR);
+}
+
+function pinned(name: string): string {
+  const major = MAJORS.get(name);
+  return major === undefined ? name : `${name}@${major}`;
+}
+
+/** Replaces the word's value from `offset` on where it is written, so quotes around it stay as they are. */
+function replaceValue(line: string, word: WordToken, offset: number, replacement: string, rewrite: Rewrite): void {
+  const value = word.value.slice(offset);
+  const at = line.slice(word.start, word.end).lastIndexOf(value);
+  // A value written with escapes or split quotes isn't found, and is left for the person.
+  if (at < 0) return;
+  rewrite.edits.push({ start: word.start + at, end: word.start + at + value.length, text: replacement });
+  rewrite.handled.push(word);
+}
+
+/**
+ * The end of the last token before `offset`, so removing from there takes the blanks before a word too, with any line
+ * continuation among them: a removed flag on a line of its own leaves no empty line behind.
+ */
+function endBefore(tokens: readonly ShellToken[], offset: number): number {
+  let end = 0;
+  for (const token of tokens) {
+    if (token.end > offset) break;
+    end = token.end;
+  }
+  return end;
+}

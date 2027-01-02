@@ -71,6 +71,8 @@ jobs:
         run: npm run smoke -w openapi-typekit-fetch
       - name: Smoke test the packed query packages
         run: npm run smoke -w openapi-typekit-query && npm run smoke -w openapi-typekit-react-query
+      - name: Smoke test the packed migration command
+        run: npm run smoke -w openapi-typekit-migrate
 
   types:
     name: Client types (TypeScript ${{ matrix.typescript }})

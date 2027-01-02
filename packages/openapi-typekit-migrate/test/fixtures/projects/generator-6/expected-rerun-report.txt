@@ -1,0 +1,3 @@
+Needs you
+  package.json
+    Upgrade to openapi-typescript 7 first, then run this again.

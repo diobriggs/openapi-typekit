@@ -12,7 +12,12 @@ name: Release
 on:
   push:
     # One pattern per package: a glob's `*` matches only after the literal name, so each package needs its own.
-    tags: ["openapi-typekit@*", "openapi-typekit-fetch@*", "openapi-typekit-query@*", "openapi-typekit-react-query@*"]
+    tags:
+      - "openapi-typekit@*"
+      - "openapi-typekit-fetch@*"
+      - "openapi-typekit-query@*"
+      - "openapi-typekit-react-query@*"
+      - "openapi-typekit-migrate@*"
 
 permissions:
   contents: read
@@ -177,9 +182,10 @@ jobs:
         with:
           name: release-tarball
           path: ${{ runner.temp }}/release
-      # Every package but the generator, a command-line tool, runs "Are the types wrong?", from its own dev dependencies.
+      # Every package but the command-line tools, the generator and the migration command, runs "Are the types wrong?",
+      # from its own dev dependencies.
       - name: Check the tarball's types with "Are the types wrong?"
-        if: needs.pack.outputs.name != 'openapi-typekit'
+        if: needs.pack.outputs.name != 'openapi-typekit' && needs.pack.outputs.name != 'openapi-typekit-migrate'
         run: npm exec --no -w "$PACKAGE" -- attw "$RUNNER_TEMP/release/$TARBALL"
         env:
           PACKAGE: ${{ needs.pack.outputs.name }}

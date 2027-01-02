@@ -1,0 +1,4 @@
+Needs you
+  packages/api/src/index.ts:1
+    openapi-typekit-fetch/helpers doesn't export GetValueWithDefault. Use FilterKeys.
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.

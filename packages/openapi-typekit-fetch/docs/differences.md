@@ -2,6 +2,8 @@
 
 openapi-typekit-fetch is a TypeScript port of openapi-fetch 0.17.0 and openapi-typescript-helpers 0.1.0. Requests and responses behave the same apart from the fixes below, and tests compare the two on the same inputs. Where the API differs, it is cleaner or more correct; each difference is listed here with the change to make.
 
+`npx openapi-typekit-migrate` switches the packages and makes the import changes below for you, and reports imports of names this package doesn't export ([openapi-typekit-migrate](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-migrate)).
+
 ## Imports
 
 | openapi-fetch                              | openapi-typekit-fetch                                  |

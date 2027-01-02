@@ -1,0 +1,10 @@
+{
+  "name": "wrapped",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "overrides": {
+    "openapi-fetch": "0.17.0"
+  }
+}

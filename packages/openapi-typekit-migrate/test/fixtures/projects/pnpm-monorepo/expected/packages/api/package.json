@@ -1,0 +1,17 @@
+{
+  "name": "@acme/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "generate": "openapi-typekit ./openapi.yaml -o ./src/schema.d.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-typekit-fetch": "^{{openapi-typekit-fetch}}"
+  },
+  "devDependencies": {
+    "openapi-typekit": "^{{openapi-typekit}}"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "openapi-typekit-migrate",
+  "version": "1.0.0",
+  "description": "Move a project from openapi-typescript, openapi-fetch and openapi-react-query to openapi-typekit, in one command.",
+  "keywords": [
+    "openapi",
+    "migrate",
+    "codemod",
+    "openapi-typekit",
+    "openapi-typescript",
+    "openapi-fetch",
+    "openapi-react-query"
+  ],
+  "homepage": "https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-migrate#readme",
+  "bugs": "https://github.com/diobriggs/openapi-typekit/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/diobriggs/openapi-typekit.git",
+    "directory": "packages/openapi-typekit-migrate"
+  },
+  "license": "MIT",
+  "author": "Dio Briggs",
+  "type": "module",
+  "bin": {
+    "openapi-typekit-migrate": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.20.0 || >=24.11.0"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "build": "node --eval \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "smoke": "node scripts/smoke-test.ts",
+    "generate:versions": "node scripts/generate-versions.ts"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.9",
+    "js-yaml": "^5.6.1",
+    "openapi-typekit": "^2.0.1"
+  },
+  "devDependencies": {
+    "@babel/types": "8.1.8",
+    "openapi-fetch": "0.17.0",
+    "openapi-react-query": "0.5.4",
+    "openapi-typescript-helpers": "0.1.0"
+  }
+}
