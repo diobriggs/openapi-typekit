@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileProblem, outputPlace, relativePath } from "./files.ts";
 import { generatorChecks, generatorInput } from "./generator-args.ts";
 import type { Finding, GeneratorRun } from "./model.ts";
-import { blockingConfig } from "./redocly-config.ts";
+import { redoclyConfig } from "./redocly-config.ts";
 
 /** A command the tool runs: where it runs and the output file it writes. */
 export interface Runnable {
@@ -13,6 +13,8 @@ export interface Runnable {
   readonly target: string;
   /** The output file relative to the project root with `/` separators, as the report names it. */
   readonly output: string;
+  /** The Redocly config file the command reads, if any, which shapes the types it generates. */
+  readonly config: string | undefined;
 }
 
 /** A command the tool runs, or one it doesn't with the finding that says why. */
@@ -24,7 +26,7 @@ export const YOURSELF = "Regenerate its types yourself.";
 
 /**
  * Whether the tool runs a command, decided on the command alone, before commands are grouped by output, so a command
- * it won't run never keeps another from running. It doesn't run one whose Redocly config lists APIs or can't be read,
+ * it won't run never keeps another from running, and grouping reads nothing more from disk. It doesn't run one whose Redocly config lists APIs or can't be read,
  * that names no output, writes outside the project or through a link, only checks with `--check`, or names no input.
  * A file the tool can't use on the way, such as a folder where the output file should be, is a finding on that
  * command, so the other commands still run.
@@ -59,12 +61,12 @@ export function findingAt(run: GeneratorRun, message: string): Finding {
 
 async function check(root: string, run: GeneratorRun): Promise<Checked> {
   const cwd = path.resolve(root, run.cwd);
-  const config = await blockingConfig(cwd, run.args);
-  if (config !== undefined) {
+  const config = await redoclyConfig(cwd, run.args);
+  if (config !== undefined && config.apis !== false) {
     const file = relativePath(root, config.file);
     return refused(
       run,
-      config.readable
+      config.apis === true
         ? `The command generates the APIs that ${file} lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.`
         : `The tool couldn't read the Redocly config ${file}, so it didn't run the command. ${YOURSELF}`,
     );
@@ -92,7 +94,7 @@ async function check(root: string, run: GeneratorRun): Promise<Checked> {
       `The command names no input document for ${output}, so it reads standard input and the tool didn't run it. ${YOURSELF}`,
     );
   }
-  return { kind: "runnable", runnable: { run, cwd, target: place.target, output } };
+  return { kind: "runnable", runnable: { run, cwd, target: place.target, output, config: config?.file } };
 }
 
 function refused(run: GeneratorRun, message: string): Checked {

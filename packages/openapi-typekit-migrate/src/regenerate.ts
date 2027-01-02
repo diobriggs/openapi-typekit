@@ -61,7 +61,7 @@ interface Command {
 }
 
 /** A group ready to run: the command that stands for it, where it writes, and its baseline. */
-interface Ready extends Command, Omit<Runnable, "run"> {
+interface Ready extends Command, Omit<Runnable, "run" | "config"> {
   readonly kind: "ready";
   readonly baseline: Baseline;
 }
@@ -92,7 +92,7 @@ export async function regenerate(
   const checked: Checked[] = [];
   for (const run of runs) checked.push(await checkRun(root, run));
   const runnables = checked.flatMap((entry) => (entry.kind === "runnable" ? [entry.runnable] : []));
-  const groups = new Map((await groupByOutput(root, runnables)).map((group) => [group.members[0], group]));
+  const groups = new Map(groupByOutput(root, runnables).map((group) => [group.members[0], group]));
   // Each step comes where its first command is. Every baseline is taken before any output is written, so one
   // command's write never becomes another's baseline, even where two paths name one file.
   const prepared: Prepared[] = [];

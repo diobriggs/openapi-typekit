@@ -537,6 +537,33 @@ describe.skipIf(!HAS_REFERENCE)(
       ]);
     });
 
+    it("reports a Redocly path the tool can't use on its command, and still regenerates the others", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n", "src/other.d.ts": "// stale\n" });
+      await symlink("loop", path.join(root, "loop"));
+      const looped: GeneratorRun = {
+        ...RUN,
+        args: ["openapi.yaml", "-o", "src/other.d.ts", "-c", "loop"],
+        output: "src/other.d.ts",
+        source: { file: "package.json", line: 4 },
+      };
+
+      const results = await regenerate(root, [looped, RUN], { write: true, typekitCli: TYPEKIT_CLI });
+
+      const [refused, healthy] = results;
+
+      expect(refused).toMatchObject({ ran: false, written: false });
+      expect(refused?.findings.map(({ file, line, message }) => [file, line, message])).toEqual([
+        [
+          "package.json",
+          4,
+          expect.stringMatching(
+            /^The tool couldn't use loop \(E[A-Z]+\), so it didn't run the command\. Regenerate its types yourself\.$/,
+          ),
+        ],
+      ]);
+      expect(healthy).toMatchObject({ ran: true, written: true, findings: [] });
+    });
+
     it("takes commands that differ only in how they are written for one run", async () => {
       const root = await projectWith({ "src/api.d.ts": "// stale\n" });
       const spelled: GeneratorRun = {

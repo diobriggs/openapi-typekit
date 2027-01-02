@@ -3,7 +3,6 @@ import { relativePath } from "./files.ts";
 import { callMeaning } from "./generator-args.ts";
 import { listOf } from "./mentions.ts";
 import type { Finding, GeneratorRun, ScriptRerun } from "./model.ts";
-import { redoclyConfigFile } from "./redocly-config.ts";
 import type { Runnable } from "./run-checks.ts";
 
 /** The flag openapi-typekit removed, in which the openapi-typescript runs of one group may differ. */
@@ -30,14 +29,14 @@ export type RunGroup =
  * comes. Commands that ask for the same types, however they are written (see `meaningOf`), are one run. Commands that
  * write one file with other arguments conflict, since whichever ran last would decide the file.
  */
-export async function groupByOutput(root: string, runnables: readonly Runnable[]): Promise<RunGroup[]> {
+export function groupByOutput(root: string, runnables: readonly Runnable[]): RunGroup[] {
   const groups = new Map<string, [Runnable, ...Runnable[]]>();
   for (const runnable of runnables) {
     const group = groups.get(runnable.target);
     if (group === undefined) groups.set(runnable.target, [runnable]);
     else group.push(runnable);
   }
-  return Promise.all([...groups.values()].map((members) => groupOf(root, members)));
+  return [...groups.values()].map((members) => groupOf(root, members));
 }
 
 /** Where each command of a group is written. */
@@ -59,8 +58,8 @@ export function conflictFinding(members: Members): Finding {
   };
 }
 
-async function groupOf(root: string, members: Members): Promise<RunGroup> {
-  const meanings = await Promise.all(members.map((member) => meaningOf(root, member)));
+function groupOf(root: string, members: Members): RunGroup {
+  const meanings = members.map((member) => meaningOf(root, member));
   if (meanings.some((meaning) => meaning !== meanings[0])) return { kind: "conflict", members };
   // The runs can differ only in the --default-non-nullable that openapi-typekit removed. The comparison is made with
   // openapi-typescript's default, which names every property that may have become optional.
@@ -104,15 +103,14 @@ function speaking(executor: GeneratorRun, speaker: GeneratorRun): GeneratorRun {
 /**
  * What a run asks for, as text two runs share exactly when they generate the same types into their output: its input
  * and other positional words, resolved against the run's folder (a URL as written), the Redocly config file it reads,
- * and the boolean flags it sets (`callMeaning`). The output is left out, since the runs compared write one file. A call
+ * (as `checkRun` found it), and the boolean flags it sets (`callMeaning`). The output is left out, since the runs compared write one file. A call
  * the tool can't read this way is compared as it is written.
  */
-async function meaningOf(root: string, { run, cwd }: Runnable): Promise<string> {
+function meaningOf(root: string, { run, cwd, config }: Runnable): string {
   const meaning = callMeaning(run.args);
   if (meaning === undefined) return JSON.stringify(["as written", run.cwd, run.args]);
   const place = (value: string): string =>
     URL_LIKE.test(value) ? value : relativePath(root, path.resolve(cwd, value));
-  const config = await redoclyConfigFile(cwd, run.args);
   const flags = [...meaning.booleans].flatMap(([name, value]) => (value ? [name] : [])).toSorted();
   return JSON.stringify([meaning.positionals.map(place), config === undefined ? null : place(config), flags]);
 }
