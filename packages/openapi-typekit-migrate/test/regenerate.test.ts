@@ -21,6 +21,8 @@ const UPSTREAM_CLI = path.join(REFERENCE_MODULES, "openapi-typescript", "bin", "
 const HAS_REFERENCE = existsSync(UPSTREAM_CLI);
 const SPEC = readFileSync(path.join(import.meta.dirname, "fixtures", "specs", "defaults.yaml"), "utf8");
 const DEFAULTS = ["components.schemas.Pet.kind", "components.schemas.Pet.owner.name"];
+/** How openapi-typekit's output for `defaults.yaml` differs from openapi-typescript's. */
+const DEFAULTS_COMPARISON = { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0, exact: true };
 
 const RUN: GeneratorRun = {
   cwd: ".",
@@ -70,7 +72,7 @@ describe("regenerate, commands it doesn't run", () => {
       "no input document",
       { args: ["-o", "src/api.d.ts"] },
       {},
-      "The command names no input document, so it reads standard input and the tool didn't run it. Regenerate its types yourself.",
+      "The command names no input document for src/api.d.ts, so it reads standard input and the tool didn't run it. Regenerate its types yourself.",
     ],
     [
       "an output outside the project",
@@ -96,7 +98,13 @@ describe("regenerate, commands it doesn't run", () => {
       "--check",
       { args: ["openapi.yaml", "-o", "src/api.d.ts", "--check"] },
       {},
-      "The command checks the types with --check instead of writing them, so the tool didn't run it.",
+      "The command checks src/api.d.ts with --check instead of writing it, so the tool didn't run it.",
+    ],
+    [
+      "a Redocly config it can't read",
+      {},
+      { "redocly.yaml": "apis: [\n" },
+      "The tool couldn't read the Redocly config redocly.yaml, so it didn't run the command. Regenerate its types yourself.",
     ],
   ])("%s", async (_, change, files, message) => {
     const root = await projectWith(files, { upstream: false });
@@ -123,7 +131,52 @@ describe("regenerate, commands it doesn't run", () => {
       await rm(outside, { recursive: true, force: true });
     }
   });
+
+  it("an output file that is a link", async () => {
+    const root = await projectWith({ "src/real.d.ts": "// real\n" }, { upstream: false });
+    await symlink(path.join(root, "src", "real.d.ts"), path.join(root, "src", "api.d.ts"));
+
+    expect(await regenerate(root, [RUN], { write: true, typekitCli: TYPEKIT_CLI })).toEqual([
+      notRun(
+        RUN,
+        "The command writes src/api.d.ts, which is a link, so the tool didn't run it. Regenerate its types yourself.",
+      ),
+    ]);
+    expect(await readFile(path.join(root, "src", "real.d.ts"), "utf8")).toBe("// real\n");
+  });
+
+  it("an output it can't read, without stopping the other commands", async () => {
+    const root = await projectWith({ "src/api.d.ts/keep": "" }, { upstream: false });
+    const other: GeneratorRun = {
+      ...RUN,
+      args: ["openapi.yaml"],
+      output: undefined,
+      source: { file: "package.json", line: 4 },
+    };
+
+    const [result, otherResult] = await regenerate(root, [RUN, other], { write: true, typekitCli: TYPEKIT_CLI });
+
+    expect(result).toMatchObject({ baseline: "none", comparison: undefined, written: false });
+    expect(result?.findings.map(({ file, line, message }) => [file, line, message])).toEqual([
+      [
+        "package.json",
+        3,
+        expect.stringMatching(
+          /^The tool couldn't use src\/api\.d\.ts \([A-Z]+\), so it didn't run the command\. Regenerate its types yourself\.$/,
+        ),
+      ],
+    ]);
+    expect(otherResult).toEqual(
+      notRun(other, "The command names no output file, so the tool didn't run it. Regenerate its types yourself."),
+    );
+  });
 });
+
+/** A project whose openapi-typekit is `script`, and no openapi-typescript. */
+async function standIn(script: string): Promise<{ readonly root: string; readonly typekitCli: string }> {
+  const root = await projectWith({ "typekit.cjs": script }, { upstream: false });
+  return { root, typekitCli: path.join(root, "typekit.cjs") };
+}
 
 describe("regenerate, with a stand-in openapi-typekit that fails", () => {
   it.each<[string, string, string]>([
@@ -145,11 +198,10 @@ describe("regenerate, with a stand-in openapi-typekit that fails", () => {
     ],
     ["gives the exit code when it printed nothing", "", "It exited with code 3."],
   ])("%s", async (_, stderr, detail) => {
-    const root = await projectWith(
-      { "typekit.cjs": `process.stderr.write(${JSON.stringify(stderr)});\nprocess.exitCode = 3;\n` },
-      { upstream: false },
+    const { root, typekitCli } = await standIn(
+      `process.stderr.write(${JSON.stringify(stderr)});\nprocess.exitCode = 3;\n`,
     );
-    const [result] = await regenerate(root, [RUN], { write: true, typekitCli: path.join(root, "typekit.cjs") });
+    const [result] = await regenerate(root, [RUN], { write: true, typekitCli });
 
     expect(result?.findings).toEqual([
       {
@@ -157,6 +209,27 @@ describe("regenerate, with a stand-in openapi-typekit that fails", () => {
         line: 3,
         message: `openapi-typekit failed to regenerate src/api.d.ts, so the file stays as it is. ${detail}`,
       },
+    ]);
+  });
+
+  // Windows has no signals: a process that stops itself there just exits with a code.
+  it.skipIf(process.platform === "win32")("names the signal that stopped it", async () => {
+    const { root, typekitCli } = await standIn('process.kill(process.pid, "SIGTERM");\n');
+    const [result] = await regenerate(root, [RUN], { write: true, typekitCli });
+
+    expect(result?.findings.map((finding) => finding.message)).toEqual([
+      "openapi-typekit failed to regenerate src/api.d.ts, so the file stays as it is. It was stopped by SIGTERM.",
+    ]);
+  });
+
+  it("stops one that ignores SIGTERM once the timeout passes", async () => {
+    const { root, typekitCli } = await standIn(
+      'process.on("SIGTERM", () => undefined);\nsetInterval(() => undefined, 1000);\n',
+    );
+    const [result] = await regenerate(root, [RUN], { write: true, typekitCli, timeoutMs: 1000 });
+
+    expect(result?.findings.map((finding) => finding.message)).toEqual([
+      "openapi-typekit failed to regenerate src/api.d.ts, so the file stays as it is. It didn't finish within 1 second.",
     ]);
   });
 });
@@ -171,7 +244,7 @@ describe.skipIf(!HAS_REFERENCE)(
         {
           run: RUN,
           baseline: "fresh",
-          comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+          comparison: DEFAULTS_COMPARISON,
           written: false,
           findings: [],
         },
@@ -184,7 +257,7 @@ describe.skipIf(!HAS_REFERENCE)(
       const run: GeneratorRun = { ...RUN, baselineArgs: [...RUN.args, "--default-non-nullable", "false"] };
       const [result] = await regenerate(root, [run], { write: false, typekitCli: TYPEKIT_CLI });
 
-      expect(result?.comparison).toEqual({ headerOnly: true, becameOptional: [], otherChangedLines: 0 });
+      expect(result?.comparison).toEqual({ headerOnly: true, becameOptional: [], otherChangedLines: 0, exact: true });
     });
 
     it("writes the output with write and not without", async () => {
@@ -214,7 +287,7 @@ describe.skipIf(!HAS_REFERENCE)(
         {
           run: RUN,
           baseline: "file",
-          comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+          comparison: DEFAULTS_COMPARISON,
           written: false,
           findings: [],
         },
@@ -236,7 +309,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(result).toEqual({
         run: RUN,
         baseline: "fresh",
-        comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+        comparison: DEFAULTS_COMPARISON,
         written: false,
         findings: [
           {
@@ -247,6 +320,35 @@ describe.skipIf(!HAS_REFERENCE)(
         ],
       });
       expect(existsSync(path.join(root, "src", "api.d.ts"))).toBe(false);
+    });
+
+    it("reports a write that fails, and keeps the comparison", async () => {
+      const root = await projectWith({ "src/api.d.ts/keep": "" });
+
+      const [result] = await regenerate(root, [RUN], { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ baseline: "fresh", comparison: DEFAULTS_COMPARISON, written: false });
+      expect(result?.findings.map(({ file, line, message }) => [file, line, message])).toEqual([
+        [
+          "package.json",
+          3,
+          expect.stringMatching(/^The tool couldn't write src\/api\.d\.ts \([A-Z]+\), so the file stays as it is\.$/),
+        ],
+      ]);
+    });
+
+    it("takes every baseline before it writes any output", async () => {
+      const root = await projectWith({}, { upstream: false });
+      await mkdir(path.join(root, "src"));
+      await execFileAsync(process.execPath, [UPSTREAM_CLI, ...RUN.args], { cwd: root });
+      const again: GeneratorRun = { ...RUN, source: { file: "Makefile", line: 2 } };
+      const results = await regenerate(root, [RUN, again], { write: true, typekitCli: TYPEKIT_CLI });
+
+      // Had the first command's output been written first, the second would compare openapi-typekit with itself.
+      expect(results.map(({ baseline, comparison, written }) => ({ baseline, comparison, written }))).toEqual([
+        { baseline: "file", comparison: DEFAULTS_COMPARISON, written: true },
+        { baseline: "file", comparison: DEFAULTS_COMPARISON, written: true },
+      ]);
     });
 
     it("runs a command whose Redocly config lists no APIs", async () => {

@@ -36,28 +36,35 @@ function numbers(seed: number): (limit: number) => number {
 
 describe("diffLines", () => {
   test("an inserted line", () => {
-    expect(diffLines(["a", "c"], ["a", "b", "c"])).toEqual([same("a"), added("b"), same("c")]);
+    expect(diffLines(["a", "c"], ["a", "b", "c"])).toEqual({ lines: [same("a"), added("b"), same("c")], exact: true });
   });
 
   test("a deleted line", () => {
-    expect(diffLines(["a", "b", "c"], ["a", "c"])).toEqual([same("a"), removed("b"), same("c")]);
+    expect(diffLines(["a", "b", "c"], ["a", "c"])).toEqual({
+      lines: [same("a"), removed("b"), same("c")],
+      exact: true,
+    });
   });
 
   test("a replaced line, removed before added", () => {
-    expect(diffLines(["a", "b", "c"], ["a", "x", "c"])).toEqual([same("a"), removed("b"), added("x"), same("c")]);
+    expect(diffLines(["a", "b", "c"], ["a", "x", "c"])).toEqual({
+      lines: [same("a"), removed("b"), added("x"), same("c")],
+      exact: true,
+    });
   });
 
   test("empty sides", () => {
-    expect(diffLines([], [])).toEqual([]);
-    expect(diffLines([], ["a"])).toEqual([added("a")]);
-    expect(diffLines(["a"], [])).toEqual([removed("a")]);
+    expect(diffLines([], [])).toEqual({ lines: [], exact: true });
+    expect(diffLines([], ["a"])).toEqual({ lines: [added("a")], exact: true });
+    expect(diffLines(["a"], [])).toEqual({ lines: [removed("a")], exact: true });
   });
 
   test("the shortest edit script for Myers' own example", () => {
     const a = ["A", "B", "C", "A", "B", "B", "A"];
     const b = ["C", "B", "A", "B", "A", "C"];
-    const script = diffLines(a, b);
+    const { lines: script, exact } = diffLines(a, b);
 
+    expect(exact).toBe(true);
     expect(script.filter((entry) => entry.kind !== "same")).toHaveLength(5);
     expect(sideOf(script, "added")).toEqual(a);
     expect(sideOf(script, "removed")).toEqual(b);
@@ -68,7 +75,7 @@ describe("diffLines", () => {
     for (let round = 0; round < 300; round += 1) {
       const a = Array.from({ length: next(12) }, () => "abc".charAt(next(3)));
       const b = Array.from({ length: next(12) }, () => "abc".charAt(next(3)));
-      const script = diffLines(a, b);
+      const script = diffLines(a, b).lines;
 
       expect(sideOf(script, "added"), `${a.join("")} → ${b.join("")}`).toEqual(a);
       expect(sideOf(script, "removed"), `${a.join("")} → ${b.join("")}`).toEqual(b);
@@ -79,11 +86,12 @@ describe("diffLines", () => {
     }
   });
 
-  test("a diff past the search limit still turns the first text into the second", () => {
+  test("a diff past the search limit still turns the first text into the second, and says it isn't exact", () => {
     const a = [...Array.from({ length: 15_000 }, (_, index) => `a${String(index)}`), "shared"];
     const b = ["shared", ...Array.from({ length: 15_000 }, (_, index) => `b${String(index)}`)];
-    const script = diffLines(a, b);
+    const { lines: script, exact } = diffLines(a, b);
 
+    expect(exact).toBe(false);
     expect(sideOf(script, "added")).toEqual(a);
     expect(sideOf(script, "removed")).toEqual(b);
   });
@@ -189,6 +197,7 @@ describe("compareGenerated", () => {
       headerOnly: true,
       becameOptional: [],
       otherChangedLines: 0,
+      exact: true,
     });
   });
 
@@ -203,6 +212,7 @@ describe("compareGenerated", () => {
       headerOnly: false,
       becameOptional: BECAME_OPTIONAL,
       otherChangedLines: 0,
+      exact: true,
     });
   });
 
@@ -220,6 +230,7 @@ describe("compareGenerated", () => {
       // A replaced line (`id`), a property that became optional with another type (`side`), a removed line and an
       // added one.
       otherChangedLines: 4,
+      exact: true,
     });
   });
 
@@ -227,7 +238,33 @@ describe("compareGenerated", () => {
     const before = generated("openapi-typescript", ["export interface A {", "    a: string;", "}"]);
     const after = generated("openapi-typekit", ["export interface A {", "    a: number;", "    b: string;", "}"]);
 
-    expect(compareGenerated(before, after)).toEqual({ headerOnly: false, becameOptional: [], otherChangedLines: 2 });
+    expect(compareGenerated(before, after)).toEqual({
+      headerOnly: false,
+      becameOptional: [],
+      otherChangedLines: 2,
+      exact: true,
+    });
+  });
+
+  test("doesn't pair a property with one of the same name elsewhere that is optional", () => {
+    const schema = (name: string, property: string): string[] => [
+      "export interface components {",
+      "    schemas: {",
+      `        ${name}: {`,
+      property,
+      "        };",
+      "    };",
+      "}",
+    ];
+    const before = generated("openapi-typescript", schema("A", "            name: string;"));
+    const after = generated("openapi-typekit", schema("B", "            name?: string;"));
+
+    expect(compareGenerated(before, after)).toEqual({
+      headerOnly: false,
+      becameOptional: [],
+      otherChangedLines: 2,
+      exact: true,
+    });
   });
 
   test("names a property that became optional inside one large change", () => {
@@ -247,10 +284,12 @@ describe("compareGenerated", () => {
     const before = generated("openapi-typescript", schema("            kind: string;", "string"));
     const after = generated("openapi-typekit", schema("            kind?: string;", "number"));
 
+    // The change is past the line diff's search limit, so every line of it counts, and the comparison says so.
     expect(compareGenerated(before, after)).toEqual({
       headerOnly: false,
       becameOptional: ["components.schemas.Pet.kind"],
       otherChangedLines: 12_000,
+      exact: false,
     });
   });
 });

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { load } from "js-yaml";
+import { fileProblem, isDirectory, outputPlace, readIfPresent, type FileProblem } from "./files.ts";
 import { compareGenerated, type GeneratedComparison } from "./generated-diff.ts";
 import { generatorChecks, generatorConfig, generatorInput } from "./generator-args.ts";
 import { generate } from "./generator-process.ts";
@@ -54,6 +55,12 @@ interface Ready {
 
 type Prepared = Ready | { readonly kind: "done"; readonly result: RegenerationResult };
 
+/** A Redocly config that keeps a command from running: one that lists APIs, or one the tool can't read. */
+interface BlockingConfig {
+  readonly file: string;
+  readonly readable: boolean;
+}
+
 const GENERATOR = "openapi-typescript";
 const TYPEKIT = "openapi-typekit";
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -73,8 +80,9 @@ export function defaultTypekitCli(): string {
  * Regenerates the types of each command with openapi-typekit and compares them with openapi-typescript's, in the
  * order the commands come. Each generator writes to a temporary file outside the project; with `write`,
  * openapi-typekit's output then replaces the command's output file, unless git ignores that file. A command that can't
- * be pointed at a temporary file, or that writes outside the project, isn't run, and a generator that fails is
- * reported with the first lines it printed.
+ * be pointed at a temporary file, or that writes outside the project or through a link, isn't run. A generator that
+ * fails is reported with the first lines it printed, and a file the tool can't read or write is reported on its
+ * command, so one command's problem never stops the others.
  */
 export async function regenerate(
   root: string,
@@ -84,7 +92,7 @@ export async function regenerate(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   // Every baseline is taken before any output is written, so a file that two commands write is compared as it was.
   const prepared: Prepared[] = [];
-  for (const run of runs) prepared.push(await prepare(root, run, timeoutMs));
+  for (const run of runs) prepared.push(await prepareOrReport(root, run, timeoutMs));
   const results: RegenerationResult[] = [];
   for (const step of prepared) {
     results.push(step.kind === "done" ? step.result : await finish(root, step, options, timeoutMs));
@@ -92,36 +100,65 @@ export async function regenerate(
   return results;
 }
 
+/**
+ * Prepares a command. A file the tool can't read on the way, such as a folder where the output file should be, is a
+ * finding on that command, so the other commands still run.
+ */
+async function prepareOrReport(root: string, run: GeneratorRun, timeoutMs: number): Promise<Prepared> {
+  try {
+    return await prepare(root, run, timeoutMs);
+  } catch (error) {
+    const problem = fileProblem(error);
+    if (problem === undefined) throw error;
+    // Some calls, such as reading a folder, name no file; the output is the file the checks read then.
+    const file = problem.file ?? (run.output === undefined ? undefined : path.resolve(root, run.output));
+    const place = file === undefined ? "a file the command uses" : relativePath(root, file);
+    return notRun(run, `The tool couldn't use ${place} (${problem.code}), so it didn't run the command. ${YOURSELF}`);
+  }
+}
+
 /** Checks that the command can run, then takes its baseline. */
 async function prepare(root: string, run: GeneratorRun, timeoutMs: number): Promise<Prepared> {
-  const notRun = (message: string): Prepared => ({
-    kind: "done",
-    result: { run, baseline: "none", comparison: undefined, written: false, findings: [findingAt(run, message)] },
-  });
   const cwd = path.resolve(root, run.cwd);
-  const config = await apisConfig(cwd, run.args);
+  const config = await blockingConfig(cwd, run.args);
   if (config !== undefined) {
+    const file = relativePath(root, config.file);
     return notRun(
-      `The command generates the APIs that ${relativePath(root, config)} lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.`,
+      run,
+      config.readable
+        ? `The command generates the APIs that ${file} lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.`
+        : `The tool couldn't read the Redocly config ${file}, so it didn't run the command. ${YOURSELF}`,
     );
   }
   if (run.output === undefined) {
-    return notRun(`The command names no output file, so the tool didn't run it. ${YOURSELF}`);
+    return notRun(run, `The command names no output file, so the tool didn't run it. ${YOURSELF}`);
   }
+  const place = await outputPlace(root, run.output);
+  if (place.kind === "outside") {
+    return notRun(run, `The command writes ${run.output}, outside the project, so the tool didn't run it. ${YOURSELF}`);
+  }
+  if (place.kind === "link") {
+    return notRun(run, `The command writes ${run.output}, which is a link, so the tool didn't run it. ${YOURSELF}`);
+  }
+  const output = relativePath(root, place.target);
   if (generatorChecks(run.args)) {
-    return notRun("The command checks the types with --check instead of writing them, so the tool didn't run it.");
-  }
-  const target = await outputInside(root, run.output);
-  if (target === undefined) {
-    return notRun(`The command writes ${run.output}, outside the project, so the tool didn't run it. ${YOURSELF}`);
+    return notRun(run, `The command checks ${output} with --check instead of writing it, so the tool didn't run it.`);
   }
   if (generatorInput(run.args) === undefined) {
     return notRun(
-      `The command names no input document, so it reads standard input and the tool didn't run it. ${YOURSELF}`,
+      run,
+      `The command names no input document for ${output}, so it reads standard input and the tool didn't run it. ${YOURSELF}`,
     );
   }
-  const output = relativePath(root, target);
-  return { kind: "ready", run, cwd, target, output, baseline: await takeBaseline(run, cwd, target, output, timeoutMs) };
+  const baseline = await takeBaseline(run, cwd, place.target, output, timeoutMs);
+  return { kind: "ready", run, cwd, target: place.target, output, baseline };
+}
+
+function notRun(run: GeneratorRun, message: string): Prepared {
+  return {
+    kind: "done",
+    result: { run, baseline: "none", comparison: undefined, written: false, findings: [findingAt(run, message)] },
+  };
 }
 
 /**
@@ -173,12 +210,25 @@ async function finish(
   if (ignored) {
     findings.push(findingAt(run, `Git ignores ${output}, so the tool leaves it for the build that makes it.`));
   }
-  const written = options.write && !ignored;
-  if (written) {
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, candidate.types);
+  const writes = options.write && !ignored;
+  const problem = writes ? await writeOutput(target, candidate.types) : undefined;
+  if (problem !== undefined) {
+    findings.push(findingAt(run, `The tool couldn't write ${output} (${problem.code}), so the file stays as it is.`));
   }
-  return { run, baseline: baseline.kind, comparison, written, findings };
+  return { run, baseline: baseline.kind, comparison, written: writes && problem === undefined, findings };
+}
+
+/** Writes the output file, making its folders, or gives back the problem that stopped it. */
+async function writeOutput(target: string, types: string): Promise<FileProblem | undefined> {
+  try {
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, types);
+    return undefined;
+  } catch (error) {
+    const problem = fileProblem(error);
+    if (problem === undefined) throw error;
+    return problem;
+  }
 }
 
 /** The project's own openapi-typescript command-line script, found from the command's folder the way Node would. */
@@ -201,87 +251,41 @@ function packageCommand(manifestPath: string, name: string): string | undefined 
 }
 
 /**
- * The Redocly config a command reads, when it lists APIs: the `--redocly` path (a file, or a folder to look in), or
- * else a config in the folder the command runs in. Both generators then write each API to the output file the config
- * gives it, whatever input and output the command names, so the command can't be pointed at a temporary file.
+ * The Redocly config a command reads, when it keeps the command from running: the `--redocly` path (a file, or a
+ * folder to look in), or else a config in the folder the command runs in. When the config lists APIs, both generators
+ * write each API to the output file the config gives it, whatever input and output the command names, so the command
+ * can't be pointed at a temporary file. When the tool can't read the config, it can't tell.
  */
-async function apisConfig(cwd: string, args: readonly string[]): Promise<string | undefined> {
+async function blockingConfig(cwd: string, args: readonly string[]): Promise<BlockingConfig | undefined> {
   const named = generatorConfig(args);
   const location = named === undefined ? cwd : path.resolve(cwd, named);
   const files = (await isDirectory(location)) ? CONFIG_FILE_NAMES.map((name) => path.join(location, name)) : [location];
   for (const file of files) {
-    const text = await readIfPresent(file);
-    if (text !== undefined) return listsApis(text) ? file : undefined;
+    let text: string | undefined;
+    try {
+      text = await readIfPresent(file);
+    } catch (error) {
+      if (fileProblem(error) === undefined) throw error;
+      return { file, readable: false };
+    }
+    if (text === undefined) continue;
+    const apis = listsApis(text);
+    if (apis === undefined) return { file, readable: false };
+    return apis ? { file, readable: true } : undefined;
   }
   return undefined;
 }
 
-function listsApis(configText: string): boolean {
+/** Whether a config lists APIs; undefined when it isn't YAML, or its `apis` isn't a map of them. */
+function listsApis(configText: string): boolean | undefined {
   let config: unknown;
   try {
     config = load(configText);
   } catch {
-    // Both generators stop at a config they can't read, before they write anything.
-    return false;
+    return undefined;
   }
-  return isRecord(config) && isRecord(config.apis) && Object.keys(config.apis).length > 0;
-}
-
-/**
- * The output file's absolute path when it stays inside the project: by its path, by the real folder it lands in once
- * links are followed, and not being a link itself, which a write would follow anywhere.
- */
-async function outputInside(root: string, output: string): Promise<string | undefined> {
-  const target = path.resolve(root, output);
-  if (!isInside(root, target) || (await isSymbolicLink(target))) return undefined;
-  return isInside(await realpath(root), await nearestRealFolder(path.dirname(target))) ? target : undefined;
-}
-
-function isInside(folder: string, target: string): boolean {
-  const relative = path.relative(folder, target);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
-/** The real path of `folder`, or of its nearest parent that exists, since missing folders are made when writing. */
-async function nearestRealFolder(folder: string): Promise<string> {
-  try {
-    return await realpath(folder);
-  } catch (error) {
-    const parent = path.dirname(folder);
-    if (!isMissing(error) || parent === folder) throw error;
-    return nearestRealFolder(parent);
-  }
-}
-
-async function isSymbolicLink(file: string): Promise<boolean> {
-  try {
-    return (await lstat(file)).isSymbolicLink();
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
-}
-
-async function isDirectory(file: string): Promise<boolean> {
-  try {
-    return (await stat(file)).isDirectory();
-  } catch (error) {
-    if (isMissing(error)) return false;
-    throw error;
-  }
-}
-
-async function readIfPresent(file: string): Promise<string | undefined> {
-  try {
-    return await readFile(file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return undefined;
-    throw error;
-  }
-}
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR");
+  if (!isRecord(config) || config.apis === undefined || config.apis === null) return false;
+  return isRecord(config.apis) ? Object.keys(config.apis).length > 0 : undefined;
 }
 
 /** A path relative to the project root, with `/` separators. */

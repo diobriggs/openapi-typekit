@@ -53,7 +53,10 @@ async function isRegularFile(file: string): Promise<boolean> {
   }
 }
 
-/** Whether nothing tracked under `root` has changed. Untracked files don't count, because the tool never rewrites them. */
+/**
+ * Whether nothing tracked under `root` has changed. Untracked files aren't checked, though the tool can rewrite an
+ * untracked file git doesn't ignore, or regenerate one, so git can't undo what it does to those.
+ */
 export async function isClean(root: string): Promise<boolean> {
   const result = await runGit(root, ["status", "--porcelain", "--untracked-files=no", "--", "."]);
   return result.code === 0 && result.stdout === "";

@@ -11,10 +11,17 @@ export interface GeneratedComparison {
    */
   readonly becameOptional: readonly string[];
   /**
-   * The other lines that changed, which are openapi-typescript bugs openapi-typekit fixes. A line replaced by another
-   * counts once, as does a line only removed or only added: each change counts its longer side.
+   * The other lines that changed. A line replaced by another counts once, as does a line only removed or only added:
+   * each change counts its longer side. Against a fresh openapi-typescript run these are openapi-typescript bugs
+   * openapi-typekit fixes; against the file on disk they also count whatever else makes that file differ, such as a
+   * stale or reformatted file.
    */
   readonly otherChangedLines: number;
+  /**
+   * False when the outputs differ in too many lines to diff them fully. A change too large to follow then counts every
+   * line in it, so `otherChangedLines` is an upper bound.
+   */
+  readonly exact: boolean;
 }
 
 /** A line of one of the two texts, with its index there. */
@@ -59,7 +66,8 @@ export function compareGenerated(baseline: string, candidate: string): Generated
   const afterPaths = propertyPaths(after);
   const becameOptional = new Set<string>();
   let otherChangedLines = 0;
-  for (const change of changes(diffLines(before, after))) {
+  const diff = diffLines(before, after);
+  for (const change of changes(diff.lines)) {
     // Added property lines by place and text, counted, so pairing takes one pass however large the change is.
     const added = new Map<string, number>();
     for (const line of change.added) {
@@ -86,6 +94,7 @@ export function compareGenerated(baseline: string, candidate: string): Generated
     headerOnly: becameOptional.size === 0 && otherChangedLines === 0,
     becameOptional: [...becameOptional],
     otherChangedLines,
+    exact: diff.exact,
   };
 }
 

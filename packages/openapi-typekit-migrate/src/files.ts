@@ -1,0 +1,86 @@
+import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+
+/** Where a command's output file would be written: inside the project, outside it, or through a link. */
+export type OutputPlace =
+  { readonly kind: "inside"; readonly target: string } | { readonly kind: "outside" } | { readonly kind: "link" };
+
+/** A file system error, by its code (`EISDIR`, `EACCES`) and the file it names, when it names one. */
+export interface FileProblem {
+  readonly code: string;
+  readonly file: string | undefined;
+}
+
+/** A system error's code: `E` and capitals. Node's own `ERR_…` codes mark mistakes in the calling code instead. */
+const SYSTEM_ERROR_CODE = /^E[A-Z]+$/;
+
+/**
+ * Where the output file `output` (relative to `root`, or absolute) would be written. It is inside the project when
+ * its path is, and the real folder it lands in once links are followed is too. An output that is itself a link is
+ * told apart, since a write follows a link wherever it points.
+ */
+export async function outputPlace(root: string, output: string): Promise<OutputPlace> {
+  const target = path.resolve(root, output);
+  if (!isInside(root, target)) return { kind: "outside" };
+  if (await isSymbolicLink(target)) return { kind: "link" };
+  const inside = isInside(await realpath(root), await nearestRealFolder(path.dirname(target)));
+  return inside ? { kind: "inside", target } : { kind: "outside" };
+}
+
+/** The problem a file system call reported, or undefined for any other error, which is a bug to let through. */
+export function fileProblem(error: unknown): FileProblem | undefined {
+  if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string") return undefined;
+  if (!SYSTEM_ERROR_CODE.test(error.code)) return undefined;
+  return { code: error.code, file: "path" in error && typeof error.path === "string" ? error.path : undefined };
+}
+
+/** Whether an error says a file, or a folder on its path, doesn't exist. */
+export function isMissing(error: unknown): boolean {
+  const code = fileProblem(error)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/** The file's text, or undefined when it doesn't exist. */
+export async function readIfPresent(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if (isMissing(error)) return undefined;
+    throw error;
+  }
+}
+
+/** Whether `file` is a folder; false when it doesn't exist. */
+export async function isDirectory(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isDirectory();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
+function isInside(folder: string, target: string): boolean {
+  const relative = path.relative(folder, target);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/** The real path of `folder`, or of its nearest parent that exists, since missing folders are made when writing. */
+async function nearestRealFolder(folder: string): Promise<string> {
+  try {
+    return await realpath(folder);
+  } catch (error) {
+    const parent = path.dirname(folder);
+    if (!isMissing(error) || parent === folder) throw error;
+    return nearestRealFolder(parent);
+  }
+}
+
+async function isSymbolicLink(file: string): Promise<boolean> {
+  try {
+    return (await lstat(file)).isSymbolicLink();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}

@@ -253,11 +253,14 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
   }
 }
 
-/** The output file a generator call names, relative to the project root. An absolute path stays as it is. */
+/**
+ * The output file a generator call names, relative to the project root. A path the platform reads as absolute stays as
+ * it is, so `C:\gen\api.ts` on Windows is later found to be outside the project instead of joined onto it.
+ */
 function outputOf(dir: string, args: readonly string[]): string | undefined {
   const output = generatorOutput(args);
   if (output === undefined) return undefined;
-  return path.posix.isAbsolute(output) ? output : path.posix.join(dir, output);
+  return path.isAbsolute(output) ? output : path.posix.join(dir, output);
 }
 
 /**

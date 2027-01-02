@@ -443,6 +443,18 @@ describe("rewriteManifest", () => {
     ]);
   });
 
+  test("keeps an output absolute when the platform reads it as absolute", () => {
+    // On Windows `C:\…` is absolute, so it later falls under the rule for outputs outside the project.
+    const absolute = process.platform === "win32" ? String.raw`C:\generated\api.d.ts` : "/generated/api.d.ts";
+    const result = rewriteManifest(
+      workspaceOf(json({ scripts: { generate: `openapi-typescript a.yaml -o '${absolute}'` } }), "packages/api"),
+      ALL,
+      scope(ALL),
+    );
+
+    expect(result.generatorRuns.map((run) => run.output)).toEqual([absolute]);
+  });
+
   test("renames a generator call that attaches its output to -o, and leaves it to the person", () => {
     const result = rewriteManifest(
       workspaceOf(json({ scripts: { generate: "openapi-typescript a.yaml -o./src/api.d.ts" } })),

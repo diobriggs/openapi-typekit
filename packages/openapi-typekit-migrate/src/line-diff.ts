@@ -4,6 +4,13 @@ export interface DiffLine {
   readonly line: string;
 }
 
+/** A line diff, and whether it is the shortest one. */
+export interface LineDiff {
+  readonly lines: readonly DiffLine[];
+  /** False when some change needed more than `MAX_SEARCH` steps and was given as removed and added whole. */
+  readonly exact: boolean;
+}
+
 /**
  * How many steps each search of a change takes, from its start and from its end, before the change is given as all its
  * first text's lines removed and all its second's added. That is still a correct diff, though not the shortest, and it
@@ -19,14 +26,16 @@ interface Diff {
   readonly aIds: Int32Array;
   readonly bIds: Int32Array;
   readonly lines: DiffLine[];
+  exact: boolean;
 }
 
 /**
  * The shortest edit script that turns `a` into `b`, line by line: Myers' O(ND) algorithm in its linear-space form,
  * which finds where the script crosses the middle and then diffs the two halves the same way. Lines the texts share at
- * their start and end are taken first, which is most of two generated files.
+ * their start and end are taken first, which is most of two generated files. A change past `MAX_SEARCH` gives a
+ * correct but longer script, and `exact` is false.
  */
-export function diffLines(a: readonly string[], b: readonly string[]): readonly DiffLine[] {
+export function diffLines(a: readonly string[], b: readonly string[]): LineDiff {
   const ids = new Map<string, number>();
   const idOf = (line: string): number => {
     const known = ids.get(line);
@@ -34,9 +43,9 @@ export function diffLines(a: readonly string[], b: readonly string[]): readonly 
     ids.set(line, ids.size);
     return ids.size - 1;
   };
-  const diff: Diff = { a, b, aIds: Int32Array.from(a, idOf), bIds: Int32Array.from(b, idOf), lines: [] };
+  const diff: Diff = { a, b, aIds: Int32Array.from(a, idOf), bIds: Int32Array.from(b, idOf), lines: [], exact: true };
   diffRange(diff, 0, a.length, 0, b.length);
-  return diff.lines;
+  return { lines: diff.lines, exact: diff.exact };
 }
 
 /** Diffs lines `aStart` to `aEnd` (not included) of the first text with `bStart` to `bEnd` of the second. */
@@ -122,6 +131,8 @@ function bisect(diff: Diff, aStart: number, aEnd: number, bStart: number, bEnd: 
       }
     }
   }
+  // Without the limit the searches meet by then, unless the ranges have no line in common.
+  if (maxSteps < Math.ceil((n + m) / 2)) diff.exact = false;
   push(diff, "removed", aStart, aEnd);
   push(diff, "added", bStart, bEnd);
 }
