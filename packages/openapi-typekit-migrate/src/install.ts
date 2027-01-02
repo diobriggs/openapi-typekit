@@ -24,6 +24,16 @@ export function installCommand(manager: PackageManager): readonly [string, reado
 }
 
 /**
+ * The command that runs one of the project's scripts with its package manager, or with npm when no lockfile names one.
+ * Every manager takes `run <name>`. A name with characters a shell reads is single-quoted, so it reaches the manager as
+ * written.
+ */
+export function scriptCommand(manager: PackageManager | undefined, script: string): string {
+  const name = /^[\w:.@/+-]+$/.test(script) ? script : `'${script.replaceAll("'", String.raw`'\''`)}'`;
+  return `${manager ?? "npm"} run ${name}`;
+}
+
+/**
  * How to start `command` on `platform`. Windows installs package managers as `.cmd` files, which only cmd.exe runs,
  * so there the command line goes to cmd.exe (`comSpec`) the way Node's own `shell` option passes it. The line is the
  * fixed command word and arguments, so nothing the project holds reaches the shell.

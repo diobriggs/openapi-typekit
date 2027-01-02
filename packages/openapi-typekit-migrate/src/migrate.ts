@@ -8,9 +8,10 @@ import { lineMapping } from "./line-map.ts";
 import { listOf } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun } from "./model.ts";
 import { planMigration } from "./plan.ts";
-import { isRecord, loadProject, type Project } from "./project.ts";
+import { loadProject, type Project } from "./project.ts";
 import { defaultTypekitCli, regenerate, type RegenerationResult } from "./regenerate.ts";
 import { planScope } from "./scope.ts";
+import { typeCheckCommand } from "./type-check.ts";
 
 export interface MigrateOptions {
   /** The project's root folder: the repository's, or the workspace root's. */
@@ -110,7 +111,7 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
     findings: lineNow === undefined ? findings : findings.map((finding) => renumber(finding, lineNow)),
     notes: scope.notes,
     install,
-    nextStep: typeCheckCommand(project),
+    nextStep: await typeCheckCommand(project),
   };
 }
 
@@ -199,13 +200,6 @@ async function installAfter(project: Project, options: MigrateOptions): Promise<
   options.onProgress?.(`Running ${command}`);
   const reason = await runInstall(project.root, manager);
   return reason === undefined ? { kind: "installed", command } : { kind: "failed", command, reason };
-}
-
-/** The project's own type check when its root manifest has a `typecheck` script, otherwise the compiler's. */
-function typeCheckCommand(project: Project): string {
-  const scripts = project.workspaces.find((workspace) => workspace.dir === ".")?.manifest.scripts;
-  const hasScript = isRecord(scripts) && typeof scripts.typecheck === "string";
-  return hasScript ? `${project.packageManager ?? "npm"} run typecheck` : "npx tsc --noEmit";
 }
 
 /** The findings without repeats, which two steps can give for the same line. */
