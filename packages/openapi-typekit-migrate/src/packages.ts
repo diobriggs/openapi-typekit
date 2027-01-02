@@ -1,12 +1,30 @@
 import type { UpstreamName } from "./model.ts";
+import { VERSIONS } from "./versions.generated.ts";
+
+/** A package of openapi-typekit's, so the version table has its version. */
+export type TypekitName = keyof typeof VERSIONS;
 
 /** The package that takes each upstream package's place, or `undefined` for the one that has no package of its own. */
-export const REPLACEMENTS: Readonly<Record<UpstreamName, string | undefined>> = {
+export const REPLACEMENTS: Readonly<Record<UpstreamName, TypekitName | undefined>> = {
   "openapi-typescript": "openapi-typekit",
   "openapi-fetch": "openapi-typekit-fetch",
   "openapi-react-query": "openapi-typekit-react-query",
   "openapi-typescript-helpers": undefined,
 };
+
+/** The package that holds openapi-typescript-helpers' types, since the helpers have no package of their own. */
+export const HELPERS_HOME: TypekitName = "openapi-typekit-fetch";
+
+/** The package a project installs in place of an upstream one. */
+export function packageReplacing(name: UpstreamName): TypekitName {
+  return REPLACEMENTS[name] ?? HELPERS_HOME;
+}
+
+/** The package name of an install argument or a selector part, without its `@version`. */
+export function packageName(spec: string): string {
+  const at = spec.indexOf("@", 1);
+  return at < 0 ? spec : spec.slice(0, at);
+}
 
 /** Where a bare import of each upstream package moves to. */
 const SPECIFIERS: Readonly<Record<UpstreamName, string>> = {

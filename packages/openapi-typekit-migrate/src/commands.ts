@@ -1,6 +1,6 @@
 import { mentions } from "./mentions.ts";
 import type { UpstreamName } from "./model.ts";
-import { FIRST_MIGRATED_GENERATOR, REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
+import { FIRST_MIGRATED_GENERATOR, HELPERS_HOME, packageName, packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
@@ -58,8 +58,6 @@ type Role = "program" | "exec" | "install" | "script";
 
 const GENERATOR = "openapi-typescript";
 const HELPERS = "openapi-typescript-helpers";
-/** The helpers have no package of their own; their types moved into openapi-typekit-fetch. */
-const HELPERS_HOME = "openapi-typekit-fetch";
 const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
 const REMOVED_FLAG = "--default-non-nullable";
 const RESERVED_WORDS = new Set(["!", "{", "if", "then", "else", "elif", "do", "while", "until"]);
@@ -210,7 +208,7 @@ function rewriteGenerator(
   // Left unhandled, a call for a version the tool can't rewrite makes the line unreadable.
   if (versioned && unrewritable(GENERATOR, word.value.slice(GENERATOR.length + 1))) return;
   rewrite.generatorCalls += 1;
-  const typekit = newPackage(GENERATOR);
+  const typekit = packageReplacing(GENERATOR);
   replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
   const args: string[] = [];
   let removedThrough = -1;
@@ -250,7 +248,7 @@ function rewritePackages(
   });
   let installsHome =
     packages.some((argument) => packageName(argument.word.value.slice(argument.offset)) === HELPERS_HOME) ||
-    named.some((argument) => argument.name !== HELPERS && newPackage(argument.name) === HELPERS_HOME);
+    named.some((argument) => argument.name !== HELPERS && packageReplacing(argument.name) === HELPERS_HOME);
   for (const argument of named) {
     if (argument.name === HELPERS && installsHome) {
       rewrite.edits.push({ start: endBefore(tokens, argument.first.start), end: argument.word.end, text: "" });
@@ -258,7 +256,7 @@ function rewritePackages(
       continue;
     }
     installsHome ||= argument.name === HELPERS;
-    const replacement = newPackage(argument.name);
+    const replacement = packageReplacing(argument.name);
     replaceValue(line, argument.word, argument.offset, argument.versioned ? pinned(replacement) : replacement, rewrite);
   }
 }
@@ -271,16 +269,6 @@ function unrewritable(name: UpstreamName, version: string): boolean {
   if (version.startsWith("npm:")) return true;
   const minimum = name === GENERATOR ? minVersionOfRange(version) : undefined;
   return minimum !== undefined && isBelow(minimum, FIRST_MIGRATED_GENERATOR);
-}
-
-/** The package name of an install argument, without its `@version`. */
-function packageName(spec: string): string {
-  const at = spec.indexOf("@", 1);
-  return at < 0 ? spec : spec.slice(0, at);
-}
-
-function newPackage(name: UpstreamName): string {
-  return REPLACEMENTS[name] ?? HELPERS_HOME;
 }
 
 function pinned(name: string): string {

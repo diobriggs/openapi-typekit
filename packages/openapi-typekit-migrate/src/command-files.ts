@@ -1,7 +1,7 @@
 import { mentions } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { shellTokens, type ShellToken } from "./shell-words.ts";
-import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
+import { applyEdits, BYTE_ORDER_MARK, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
 import { workflowRuns } from "./workflow-runs.ts";
 
 /** A run of a location's text, and where it sits in the file. */
@@ -47,7 +47,6 @@ const MENTION_FILES = [
 /** A lockfile only records what is installed, and a changelog is history that shouldn't be rewritten. */
 const UNREPORTED_FILES = [/^pnpm-lock\.yaml$/, /^CHANGELOG/i];
 const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
-const BYTE_ORDER_MARK = "\uFEFF";
 
 /** The command lines in a Makefile, shell script or GitHub workflow; none for any other file. */
 export function commandLines(file: string, text: string): readonly CommandLocation[] {
@@ -123,19 +122,6 @@ function commandFileKind(file: string): "makefile" | "shell" | "workflow" | unde
   if (/\.(?:sh|bash|zsh)$/.test(name)) return "shell";
   if (/(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) return "workflow";
   return undefined;
-}
-
-/** Each line's range, without its line break. A leading byte order mark belongs to no line, so it can't hide a key. */
-function physicalLines(text: string): TextRange[] {
-  const lines: TextRange[] = [];
-  let start = text.startsWith(BYTE_ORDER_MARK) ? 1 : 0;
-  for (;;) {
-    const lineBreak = text.indexOf("\n", start);
-    const stop = lineBreak < 0 ? text.length : lineBreak;
-    lines.push({ start, end: stop > start && text.charAt(stop - 1) === "\r" ? stop - 1 : stop });
-    if (lineBreak < 0) return lines;
-    start = lineBreak + 1;
-  }
 }
 
 /** The 1-based number of the line holding `offset`. */

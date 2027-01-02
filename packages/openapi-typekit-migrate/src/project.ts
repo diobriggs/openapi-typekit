@@ -30,7 +30,13 @@ export interface Project {
   readonly git: { readonly inWorkTree: boolean; readonly clean: boolean };
 }
 
-const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+/** The sections of a manifest that list the packages it depends on. */
+export const DEPENDENCY_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+] as const;
 
 /** The packages whose installed version the later steps compare against a floor, besides the upstream ones. */
 const CHECKED_PACKAGES: readonly string[] = [
