@@ -22,7 +22,10 @@ interface Rewrite {
   readonly migrating: ReadonlySet<UpstreamName>;
   readonly findings: Finding[];
   readonly generatorRuns: GeneratorRun[];
-  /** The scripts of the file (see `CommandLocation.script`) whose commands so far changed folder. */
+  /**
+   * The scripts of the file (see `CommandLocation.script`) whose commands so far changed folder for the commands after
+   * them: a workflow step's `run` runs in one shell, and a Makefile recipe only under `.ONESHELL:`.
+   */
   readonly movedScripts: Set<number>;
 }
 
@@ -31,13 +34,17 @@ type RunFolder =
   { readonly kind: "inside"; readonly folder: string } | { readonly kind: "outside" } | { readonly kind: "unknown" };
 
 const GENERATOR: UpstreamName = "openapi-typescript";
+/** The special target that makes make run each recipe in one shell, instead of each line in its own. */
+const ONE_SHELL = /^\.ONESHELL[ \t]*:/m;
 
 /**
  * Rewrites the command lines of a Makefile, shell script or GitHub workflow for the upstream packages the file moves
  * (`migrating`), and lists the generator calls the tool can run. A Makefile's commands run in the file's folder, as
  * make runs them, and a workflow step's in the folder its `working-directory` names, or the root. A shell script's run
- * in whatever folder its caller is in, and a call after a `cd` or `pushd` in its script in a folder the tool doesn't
- * follow, so those are renamed and left for the person to run. Each command's edits land on its own bytes, the last
+ * in whatever folder its caller is in, and a call after a `cd` or `pushd` in a folder the tool doesn't follow, so
+ * those are renamed and left for the person to run. A `cd` reaches the rest of its line, the later lines of a workflow
+ * step's `run`, and the later lines of a Makefile recipe only under `.ONESHELL:`, since make otherwise runs each
+ * recipe line in a shell of its own. Each command's edits land on its own bytes, the last
  * command's first, so the places of the ones before stay put. A command the tool can't read is reported when it names
  * a package the file moves.
  */
@@ -47,6 +54,7 @@ export function rewriteCommandFile(
   migrating: ReadonlySet<UpstreamName>,
 ): CommandFileResult {
   const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [], movedScripts: new Set() };
+  const oneShell = commandFileKind(file) !== "makefile" || ONE_SHELL.test(text);
   const edited: (readonly [CommandLocation, readonly TextEdit[]])[] = [];
   const locations = commandLines(file, text);
   const results = locations.map((location) =>
@@ -59,7 +67,7 @@ export function rewriteCommandFile(
       continue;
     }
     recordCalls(rewrite, location, result, laterCommands(locations, results, index));
-    if (result.changesFolder) rewrite.movedScripts.add(location.script);
+    if (result.changesFolder && oneShell) rewrite.movedScripts.add(location.script);
     if (result.changed) edited.push([location, result.edits]);
   }
   let after = text;

@@ -77,10 +77,16 @@ describe("rewriteCommandFile", () => {
       2,
     ],
     [
-      "a cd earlier in its recipe",
+      "a cd on a line it continues",
       "Makefile",
-      "types:\n\t@cd api\n\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
-      4,
+      "types:\n\tcd api && \\\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+      2,
+    ],
+    [
+      "a cd earlier in its recipe, in a Makefile that runs each recipe in one shell",
+      "Makefile",
+      ".ONESHELL: types\ntypes:\n\t@cd api\n\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+      5,
     ],
     [
       "a pushd earlier in its step",
@@ -100,6 +106,19 @@ describe("rewriteCommandFile", () => {
         message:
           "Regenerate the types from this command yourself, because a cd or pushd before it changes the folder it runs in.",
       },
+    ]);
+  });
+
+  it("runs a generator call after a cd on an earlier recipe line from the Makefile's folder, as make does", () => {
+    const result = rewriteCommandFile(
+      "api/Makefile",
+      "types:\n\t@cd spec\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+      GENERATOR_ONLY,
+    );
+
+    expect(result.findings).toEqual([]);
+    expect(result.generatorRuns.map(({ cwd, source }) => ({ cwd, source }))).toEqual([
+      { cwd: "api", source: { file: "api/Makefile", line: 3 } },
     ]);
   });
 
@@ -186,7 +205,7 @@ describe("rewriteCommandFile", () => {
   it("keeps a recipe one script across make's conditionals", () => {
     const moved = rewriteCommandFile(
       "Makefile",
-      "types:\n\tcd api\nifeq ($(CI),1)\n\topenapi-typescript openapi.yaml -o src/api.d.ts\nendif\n",
+      ".ONESHELL:\ntypes:\n\tcd api\nifeq ($(CI),1)\n\topenapi-typescript openapi.yaml -o src/api.d.ts\nendif\n",
       GENERATOR_ONLY,
     );
     const formatted = rewriteCommandFile(
@@ -196,7 +215,7 @@ describe("rewriteCommandFile", () => {
     );
 
     expect(moved.generatorRuns).toEqual([]);
-    expect(moved.findings.map((finding) => finding.line)).toEqual([4]);
+    expect(moved.findings.map((finding) => finding.line)).toEqual([5]);
     expect(formatted.generatorRuns.map((run) => run.chain)).toEqual([
       { commands: ["prettier --write src"], rerun: { kind: "make", target: "types" } },
     ]);
