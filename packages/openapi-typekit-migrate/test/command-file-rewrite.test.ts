@@ -182,4 +182,23 @@ describe("rewriteCommandFile", () => {
     expect(result.generatorRuns.map((run) => run.chain)).toEqual([undefined, undefined]);
     expect(result.generatorRuns[0]).not.toHaveProperty("chain");
   });
+
+  it("keeps a recipe one script across make's conditionals", () => {
+    const moved = rewriteCommandFile(
+      "Makefile",
+      "types:\n\tcd api\nifeq ($(CI),1)\n\topenapi-typescript openapi.yaml -o src/api.d.ts\nendif\n",
+      GENERATOR_ONLY,
+    );
+    const formatted = rewriteCommandFile(
+      "Makefile",
+      "types:\n\topenapi-typescript openapi.yaml -o src/api.d.ts\nifdef FORMAT\n\tprettier --write src\nelse\nendif\n",
+      GENERATOR_ONLY,
+    );
+
+    expect(moved.generatorRuns).toEqual([]);
+    expect(moved.findings.map((finding) => finding.line)).toEqual([4]);
+    expect(formatted.generatorRuns.map((run) => run.chain)).toEqual([
+      { commands: ["prettier --write src"], rerun: { kind: "make", target: "types" } },
+    ]);
+  });
 });

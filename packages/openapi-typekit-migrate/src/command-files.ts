@@ -166,7 +166,7 @@ function location(
 
 /**
  * Recipe lines: tab-led, continued by a trailing backslash, after make's `@`, `-` and `+` prefixes. A recipe runs until
- * the next line that is neither a recipe line, blank, nor a comment, such as the next rule.
+ * the next line that is neither a recipe line, blank, a comment, nor one of make's conditionals, such as the next rule.
  */
 function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLocation[] {
   const locations: CommandLocation[] = [];
@@ -179,7 +179,7 @@ function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLoca
     if (!continued) {
       const prefix = /^\t[\s@+-]*/.exec(content);
       recipe = prefix === null ? undefined : { line: index + 1, start: line.start + prefix[0].length };
-      if (prefix === null && content.trim() !== "" && !content.startsWith("#")) {
+      if (prefix === null && content.trim() !== "" && !content.startsWith("#") && !CONDITIONAL.test(content)) {
         script += 1;
         target = ruleTarget(content);
       }
@@ -195,6 +195,9 @@ function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLoca
   }
   return locations;
 }
+
+/** A line of make's conditionals, which make reads inside a recipe without ending it. */
+const CONDITIONAL = /^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)(?:\s|$)/;
 
 /**
  * The first target a rule line names (`types: openapi.yaml` names `types`), when it is a plain name; undefined for a
