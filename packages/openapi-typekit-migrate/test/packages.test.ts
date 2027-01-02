@@ -6,6 +6,7 @@ import type { UpstreamName } from "../src/model.ts";
 import { NOT_EXPORTED, replaceSpecifier } from "../src/packages.ts";
 import { VERSIONS } from "../src/versions.generated.ts";
 import { exportedNames } from "./support/exported-names.ts";
+import { majorOf, withVersions } from "./support/versions.ts";
 
 const packagesDir = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(import.meta.url);
@@ -43,6 +44,32 @@ describe("versions", () => {
         `src/versions.generated.ts is behind ${name}'s package.json. Run npm run generate:versions -w openapi-typekit-migrate`,
       ).toBe(manifest.version);
     }
+  });
+
+  test("withVersions fills in each package's version and major, and leaves other braces alone", () => {
+    const text = [
+      '"openapi-typekit-fetch": "^{{openapi-typekit-fetch}}"',
+      "npx openapi-typekit@{{openapi-typekit major}} a.yaml",
+      "<p>{{ value }}</p> {{value}} {{openapi}}",
+    ].join("\n");
+
+    expect(withVersions(text)).toBe(
+      [
+        `"openapi-typekit-fetch": "^${VERSIONS["openapi-typekit-fetch"]}"`,
+        `npx openapi-typekit@${majorOf("openapi-typekit")} a.yaml`,
+        "<p>{{ value }}</p> {{value}} {{openapi}}",
+      ].join("\n"),
+    );
+    expect(majorOf("openapi-typekit")).toBe(String(Number.parseInt(VERSIONS["openapi-typekit"], 10)));
+  });
+
+  test("withVersions refuses a placeholder for a package the version table doesn't have", () => {
+    expect(() => withVersions("^{{openapi-typekit-swr}}")).toThrow(
+      "{{openapi-typekit-swr}} names no openapi-typekit package.",
+    );
+    expect(() => withVersions("{{openapi-typekit-swr major}}")).toThrow(
+      "{{openapi-typekit-swr major}} names no openapi-typekit package.",
+    );
   });
 });
 

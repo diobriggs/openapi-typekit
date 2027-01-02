@@ -231,6 +231,31 @@ describe("workflow run values", () => {
     expect(commandLines("x.sh", "npm ci\n")[0]?.workingDirectory).toBeUndefined();
   });
 
+  test("a workflow-level working directory that GitHub fills in leaves every step it reaches unreadable", () => {
+    const text = lf([
+      "defaults:",
+      "  run:",
+      "    working-directory: ${{ inputs.dir }}",
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - run: npx openapi-typescript a.yaml",
+      "      - run: npm test",
+      "        working-directory: web",
+    ]);
+
+    expect(
+      commandLines(workflowFile, text).map(({ line, readable, workingDirectory }) => ({
+        line,
+        readable,
+        workingDirectory,
+      })),
+    ).toEqual([
+      { line: 7, readable: false, workingDirectory: undefined },
+      { line: 8, readable: true, workingDirectory: "web" },
+    ]);
+  });
+
   test("a byte order mark before the first key doesn't hide the workflow", () => {
     const defaultsFirst =
       "\uFEFFdefaults:\n  run:\n    working-directory: web\njobs:\n  a:\n    steps:\n      - run: npm ci\n";

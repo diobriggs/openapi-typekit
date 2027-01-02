@@ -2,7 +2,7 @@ import { chmod, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isIgnored } from "../src/git.ts";
-import { installedManifest, installedVersion, loadProject, owningWorkspace } from "../src/project.ts";
+import { installedManifest, loadProject, owningWorkspace } from "../src/project.ts";
 import { BYTE_ORDER_MARK } from "../src/text-edits.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
@@ -273,7 +273,7 @@ describe("package manager", () => {
   });
 });
 
-describe("installedVersion", () => {
+describe("installed versions", () => {
   it("reads node_modules from the workspace up, then the npm lockfile", async () => {
     const lock = JSON.stringify({
       lockfileVersion: 3,
@@ -291,28 +291,25 @@ describe("installedVersion", () => {
     });
     const project = await loadProject(root);
     const workspace = owningWorkspace(project, "packages/a/x.ts");
-    expect(workspace).toBeDefined();
-    if (workspace === undefined) return;
-    // Found one folder up, in the root node_modules, before the lockfile is asked.
-    expect(installedVersion(project, workspace, "openapi-fetch")).toBe("0.13.5");
-    // Not installed anywhere, so the nested lockfile entry wins over the root one.
-    expect(installedVersion(project, workspace, "openapi-typescript")).toBe("7.9.0");
-    expect(installedVersion(project, workspace, "missing")).toBeUndefined();
     const rootWorkspace = owningWorkspace(project, "package.json");
-    if (rootWorkspace === undefined) return;
-    expect(installedVersion(project, rootWorkspace, "openapi-typescript")).toBe("7.4.0");
+    if (workspace === undefined || rootWorkspace === undefined) throw new Error("workspaces not found");
+    // Found one folder up, in the root node_modules, before the lockfile is asked.
+    expect(workspace.installed["openapi-fetch"]).toBe("0.13.5");
+    // Not installed anywhere, so the nested lockfile entry wins over the root one.
+    expect(workspace.installed["openapi-typescript"]).toBe("7.9.0");
+    expect(workspace.installed).not.toHaveProperty("openapi-react-query");
+    expect(rootWorkspace.installed["openapi-typescript"]).toBe("7.4.0");
   });
 
   it("prefers the workspace's own node_modules", async () => {
     const root = await createProject({
       "package.json": manifest({}),
       "packages/a/package.json": manifest({}),
-      "_node_modules/dep/package.json": manifest({ version: "1.0.0" }),
-      "packages/a/_node_modules/dep/package.json": manifest({ version: "2.0.0" }),
+      "_node_modules/typescript/package.json": manifest({ version: "5.8.0" }),
+      "packages/a/_node_modules/typescript/package.json": manifest({ version: "5.9.3" }),
     });
     const project = await loadProject(root);
-    const workspace = owningWorkspace(project, "packages/a/x.ts");
-    expect(workspace && installedVersion(project, workspace, "dep")).toBe("2.0.0");
+    expect(owningWorkspace(project, "packages/a/x.ts")?.installed.typescript).toBe("5.9.3");
   });
 
   it("reads the pnpm lockfile importer and drops the peer suffix", async () => {
@@ -344,15 +341,11 @@ describe("installedVersion", () => {
     const rootWorkspace = owningWorkspace(project, "package.json");
     const nested = owningWorkspace(project, "packages/a/x.ts");
     if (rootWorkspace === undefined || nested === undefined) throw new Error("workspaces not found");
-    expect(installedVersion(project, rootWorkspace, "openapi-fetch")).toBe("0.13.5");
-    expect(installedVersion(project, nested, "openapi-react-query")).toBe("0.5.1");
-    expect(installedVersion(project, nested, "openapi-typescript")).toBeUndefined();
-    expect(installedVersion(project, nested, "openapi-fetch")).toBeUndefined();
+    expect(rootWorkspace.installed["openapi-fetch"]).toBe("0.13.5");
+    expect(nested.installed).toEqual({ "openapi-react-query": "0.5.1" });
   });
-});
 
-describe("installedVersion in an older pnpm lockfile", () => {
-  it("reads the plain version string and drops the _peer suffix", async () => {
+  it("reads the plain version string of an older pnpm lockfile and drops the _peer suffix", async () => {
     const lock = [
       "lockfileVersion: 5.4",
       "importers:",
@@ -366,9 +359,7 @@ describe("installedVersion in an older pnpm lockfile", () => {
     ].join("\n");
     const root = await createProject({ "package.json": manifest({}), "pnpm-lock.yaml": lock });
     const project = await loadProject(root);
-    const [workspace] = project.workspaces;
-    expect(workspace && installedVersion(project, workspace, "openapi-fetch")).toBe("0.13.5");
-    expect(workspace && installedVersion(project, workspace, "typescript")).toBe("5.9.3");
+    expect(project.workspaces[0]?.installed).toEqual({ "openapi-fetch": "0.13.5", typescript: "5.9.3" });
   });
 });
 
@@ -409,15 +400,15 @@ describe("installedManifest", () => {
     expect(installedManifest(project, workspace, "absent")).toBeUndefined();
   });
 
-  it("counts a manifest without a version as installed, while installedVersion has no version for it", async () => {
+  it("counts a manifest without a version as installed, while the workspace has no version for it", async () => {
     const root = await createProject({
       "package.json": manifest({ name: "root" }),
-      "_node_modules/bare/package.json": manifest({ name: "bare", peerDependencies: { a: "*" } }),
+      "_node_modules/typescript/package.json": manifest({ name: "typescript", peerDependencies: { a: "*" } }),
     });
     const project = await loadProject(root);
     const workspace = project.workspaces[0];
     if (workspace === undefined) throw new Error("missing workspace");
-    expect(installedManifest(project, workspace, "bare")?.peerDependencies).toEqual({ a: "*" });
-    expect(installedVersion(project, workspace, "bare")).toBeUndefined();
+    expect(installedManifest(project, workspace, "typescript")?.peerDependencies).toEqual({ a: "*" });
+    expect(workspace.installed).not.toHaveProperty("typescript");
   });
 });

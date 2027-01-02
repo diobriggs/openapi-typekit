@@ -35,7 +35,7 @@ export function fileProblem(error: unknown): FileProblem | undefined {
 }
 
 /** Whether an error says a file, or a folder on its path, doesn't exist. */
-export function isMissing(error: unknown): boolean {
+function isMissing(error: unknown): boolean {
   const code = fileProblem(error)?.code;
   return code === "ENOENT" || code === "ENOTDIR";
 }

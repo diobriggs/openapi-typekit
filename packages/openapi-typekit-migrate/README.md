@@ -9,7 +9,7 @@ openapi-typescript and its packages went into maintenance mode in September 2026
 From your repository or workspace root:
 
 ```sh
-npx openapi-typekit-migrate            # report what it would change, changing nothing
+npx openapi-typekit-migrate            # report what it would change, changing no file
 npx openapi-typekit-migrate --write    # make the changes, regenerate the types and install
 ```
 
@@ -97,7 +97,7 @@ Progress lines, such as `Regenerating src/api.d.ts`, go to standard error, so yo
 
 ## Safety
 
-- Without `--write` it changes nothing in your project. To compare the types, it does run your openapi-typescript and its own openapi-typekit, writing to temporary files outside the project.
+- Without `--write` it changes no file in your project. To compare the types, it does run your openapi-typescript and its own openapi-typekit, writing to temporary files outside the project. They run the way `npm run generate` would, so they can load the plugins your `redocly.yaml` names and fetch an input given as a URL.
 - `--write` needs a git work tree with no uncommitted changes to tracked files in the folder it migrates. With `--cwd` on a folder inside a larger repository, only that folder has to be clean. `--allow-dirty` goes ahead anyway, and also outside git.
 - Untracked files aren't checked, but the command can still rewrite an untracked source or regenerate an untracked types file, and git can't undo those changes. Commit new files before you run it with `--write`.
 - It reads the files git lists, so `.gitignore` applies. Outside git it walks the folder, skipping `node_modules`, `.git`, `dist`, `build`, `coverage` and `.cache`. It never writes through a symbolic link, or to a file outside the project.

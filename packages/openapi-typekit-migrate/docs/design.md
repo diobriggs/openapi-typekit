@@ -35,7 +35,7 @@ openapi-typekit's packages are successors to openapi-typescript, openapi-fetch, 
 ## The command
 
 ```sh
-npx openapi-typekit-migrate            # report what would change and what needs you; changes nothing
+npx openapi-typekit-migrate            # report what would change and what needs you; changes no file
 npx openapi-typekit-migrate --write    # change the files, regenerate the types, update the lockfile
 ```
 
@@ -46,7 +46,7 @@ The exit code is 0 when nothing is left for the user, 1 on an error or a refused
 ### Safety
 
 - `--write` refuses unless the folder being migrated is in a git work tree with no uncommitted changes to tracked files, so the result is reviewable as one diff. `--allow-dirty` overrides it, also outside git. (The design asked for a clean work tree. The build reads git's status below `--cwd` only, so a workspace root inside a larger repository can be migrated while other folders there have changes.) Untracked files aren't checked, though the command can rewrite an untracked source or regenerate an untracked output, which git can't undo, so the README tells people to commit new files first.
-- Report mode changes nothing in the project. It runs the project's openapi-typescript and its own openapi-typekit, each writing to a temporary file outside the project, to compare their types. (The design said report mode runs nothing, but the defaults report needs both runs.)
+- Report mode changes no file in the project. It runs the project's openapi-typescript and its own openapi-typekit, each writing to a temporary file outside the project, to compare their types. They run the way the project's own generate script would, so they can load the plugins a `redocly.yaml` names and fetch an input given as a URL. (The design said report mode runs nothing, but the defaults report needs both runs.)
 - Files are found with `git ls-files --cached --others --exclude-standard` (so `.gitignore` applies), or, outside git, by walking the tree without `node_modules`, `.git`, `dist`, `build`, `coverage` and `.cache`. Symbolic links are left out, so a rewrite never writes through one.
 - Every change is worked out from the files as they are before any is written, so a problem found on the way leaves the project untouched.
 

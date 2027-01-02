@@ -124,18 +124,6 @@ function readLockfiles(root: string): Lockfiles {
   return { npm: readJson(path.join(root, "package-lock.json")), pnpm };
 }
 
-/** The lockfiles of each project `loadProject` returned, so `installedVersion` never parses them again. */
-const lockfilesByProject = new WeakMap<Project, Lockfiles>();
-
-function lockfilesOf(project: Project): Lockfiles {
-  let lockfiles = lockfilesByProject.get(project);
-  if (lockfiles === undefined) {
-    lockfiles = readLockfiles(project.root);
-    lockfilesByProject.set(project, lockfiles);
-  }
-  return lockfiles;
-}
-
 /** The folders from `dir` up to and including the project root, nearest first. */
 function ancestors(dir: string): string[] {
   if (path.posix.isAbsolute(dir) || dir.split("/").includes("..")) {
@@ -196,6 +184,10 @@ function fromPnpmLockfile(lock: unknown, dir: string, name: string): string | un
   return undefined;
 }
 
+/**
+ * The version of `name` a workspace gets: the nearest `node_modules/<name>/package.json` from the workspace folder up to
+ * the project root, then the npm or pnpm lockfile for a project that isn't installed yet.
+ */
 function resolveInstalled(root: string, lockfiles: Lockfiles, dir: string, name: string): string | undefined {
   return (
     fromNodeModules(root, dir, name) ??
@@ -205,16 +197,8 @@ function resolveInstalled(root: string, lockfiles: Lockfiles, dir: string, name:
 }
 
 /**
- * The version of `name` the workspace gets: the nearest `node_modules/<name>/package.json` from the workspace folder up
- * to the project root, then the npm or pnpm lockfile for a project that isn't installed yet.
- */
-export function installedVersion(project: Project, workspace: Workspace, name: string): string | undefined {
-  return resolveInstalled(project.root, lockfilesOf(project), workspace.dir, name);
-}
-
-/**
- * The `package.json` of `name` as installed for the workspace, found the way `installedVersion` finds it but only on
- * disk, because a lockfile doesn't hold the package's own manifest (its peer dependencies, for one).
+ * The `package.json` of `name` as installed for the workspace, found the way `Workspace.installed` is but only on disk,
+ * because a lockfile doesn't hold the package's own manifest (its peer dependencies, for one).
  */
 export function installedManifest(
   project: Project,
@@ -288,7 +272,7 @@ export async function loadProject(root: string): Promise<Project> {
     else findings.push(entry);
   }
   const detected = detectPackageManager(files);
-  const project: Project = {
+  return {
     root,
     files,
     workspaces,
@@ -296,8 +280,6 @@ export async function loadProject(root: string): Promise<Project> {
     packageManager: detected.packageManager,
     git: { inWorkTree, clean: inWorkTree && (await git.isClean(root)) },
   };
-  lockfilesByProject.set(project, lockfiles);
-  return project;
 }
 
 const workspacesByDir = new WeakMap<Project, ReadonlyMap<string, Workspace>>();

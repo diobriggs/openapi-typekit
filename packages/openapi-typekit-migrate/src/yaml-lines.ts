@@ -118,7 +118,7 @@ function indentation(file: YamlText, line: number): number {
 }
 
 /** A line's text without its line break; empty past the last line. */
-export function lineText(file: YamlText, line: number): string {
+function lineText(file: YamlText, line: number): string {
   const range = file.lines[line];
   return range === undefined ? "" : file.text.slice(range.start, range.end);
 }

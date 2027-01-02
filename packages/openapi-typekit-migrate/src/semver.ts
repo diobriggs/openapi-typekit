@@ -60,9 +60,9 @@ export function isBelow(version: string | undefined, floor: string): boolean {
 
 /**
  * The oldest version a range names, for the forms `engines.node` and dependency ranges use (`>=x`, `^x`, `~x`, `x`,
- * `x.y.x`, and alternatives joined with `||`), with or without a `v` before the version, as npm allows. It reads the first lower-bound comparator of each alternative (so
- * `<25 >=20` gives 20.0.0) and returns the oldest of them. A range with no readable lower bound, such as `*`, gives
- * `undefined`.
+ * `x.y.x`, and alternatives joined with `||`), with or without a `v` before the version, as npm allows. It reads the
+ * first lower-bound comparator of each alternative (so `<25 >=20` gives 20.0.0) and returns the oldest of them. A range
+ * with no readable lower bound, such as `*`, gives `undefined`.
  */
 export function minVersionOfRange(range: string): string | undefined {
   let oldest: string | undefined;

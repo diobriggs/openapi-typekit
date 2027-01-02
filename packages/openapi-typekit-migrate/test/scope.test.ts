@@ -87,6 +87,21 @@ describe("planScope blockers", () => {
     expect(scope.findings).toEqual([]);
   });
 
+  it("the fetch and helpers peer paths don't block each other either", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: ALL_FOUR }),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0", {
+        peerDependencies: { "openapi-typescript-helpers": "^0.1.0", "openapi-typescript": "^7.0.0" },
+      }),
+      "_node_modules/openapi-typescript-helpers/package.json": pkg("openapi-typescript-helpers", "0.1.0", {
+        peerDependencies: { "openapi-fetch": "^0.17.0" },
+      }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.4.0"),
+    });
+    expect(scope.migrating(workspace).size).toBe(4);
+    expect(scope.findings).toEqual([]);
+  });
+
   it("blocks only the workspace that installs the wrapper", async () => {
     const { project, scope } = await scopeOf({
       "package.json": json({ workspaces: ["a", "b"] }),
