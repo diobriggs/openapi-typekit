@@ -147,6 +147,8 @@ node src/cli.ts spec.yaml   # generate types (Node.js 24 runs the TypeScript sou
 
 To compare a document that must stay private, pass `--private <path>` or list paths in `TYPEKIT_PRIVATE_SPECS`. The document is read where it is, and full outputs of differing cases are written to a temporary directory outside the repository. `npm run parity -- --help` lists every option.
 
+`npm run compat` makes the same comparison on 1,820 real-world documents: every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory, and large ones from GitHub, Stripe, OpenAI, Cloudflare, Twilio and Kubernetes with the OpenAPI Initiative's examples, 3.2 included. Each is pinned by its SHA-256 in `parity/compat/manifest.json` and downloaded into `.cache/` on first use. Every document runs with the default flags, each option alone and the options that interact. A case passes only when the outputs are the same bytes, or differ exactly as a reviewed difference did: those are recorded by cause, each pinned by a fingerprint of its output, so any other change to it fails the run. An unexpected difference is type-checked and its exports' types compared, only to label it for triage. A missing or changed document fails the run too. [Compatibility](docs/compatibility.md) has the latest full run. A nightly workflow runs it in 16 shards, and every pull request runs a fixed subset of about 200 documents with the default flags; `npm run compat -- --help` lists the options.
+
 ## Credits
 
 openapi-typekit's behavior is defined by openapi-typescript, by Drew Powers and its contributors (MIT License). It also reproduces parts of Redocly's bundler, change-case and the TypeScript printer; their licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

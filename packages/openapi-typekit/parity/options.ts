@@ -18,8 +18,13 @@ Options:
 
 Documents can also be listed in TYPEKIT_PRIVATE_SPECS, separated by "${path.delimiter}".`;
 
-const DEFAULT_TIMEOUT_SECONDS = 120;
+export const DEFAULT_TIMEOUT_SECONDS = 120;
 const MAX_DEFAULT_JOBS = 4;
+
+/** Cases to run at once unless told otherwise: 4, or fewer on a machine with fewer cores. */
+export function defaultJobs(): number {
+  return Math.min(MAX_DEFAULT_JOBS, os.availableParallelism());
+}
 
 /** A problem with how the harness was started, shown with the usage text. */
 export class UsageError extends Error {
@@ -56,7 +61,7 @@ export function parseCommand(
       candidate: values.candidate === undefined ? defaultCandidate : path.resolve(cwd, values.candidate),
       privateSpecs: [...new Set(privateSpecs)],
       filters: values.filter ?? [],
-      jobs: parseJobs(values.jobs) ?? Math.min(MAX_DEFAULT_JOBS, os.availableParallelism()),
+      jobs: parseJobs(values.jobs) ?? defaultJobs(),
       timeoutMs: (parseTimeoutSeconds(values.timeout) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000,
     },
   };
@@ -82,14 +87,14 @@ function parseFlags(argv: readonly string[]) {
   }
 }
 
-function parseJobs(value: string | undefined): number | undefined {
+export function parseJobs(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const jobs = Number(value);
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError("--jobs must be a whole number of at least 1.");
   return jobs;
 }
 
-function parseTimeoutSeconds(value: string | undefined): number | undefined {
+export function parseTimeoutSeconds(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   const timeout = Number(value);
   if (!Number.isFinite(timeout) || timeout <= 0) {

@@ -82,6 +82,7 @@ async function feedStdin(stdin: Writable, file: string | undefined): Promise<voi
   }
 }
 
-function isErrorWithCode(error: unknown): error is NodeJS.ErrnoException {
+/** Whether a caught value is a Node.js error with a `code`, such as `ENOENT`. */
+export function isErrorWithCode(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error;
 }
