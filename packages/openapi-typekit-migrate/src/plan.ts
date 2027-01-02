@@ -3,6 +3,7 @@ import { rewriteCommandFile } from "./command-file-rewrite.ts";
 import { commandFileKind, otherMentions } from "./command-files.ts";
 import { fileProblem, readSearchable, readText, relativePath, type FileProblem, type FileText } from "./files.ts";
 import { lineMapping } from "./line-map.ts";
+import { MAKEFILE_NAME, makeRuns, type MakeRun } from "./make-includes.ts";
 import { manifestMentions } from "./manifest-mentions.ts";
 import { rewriteManifest } from "./manifests.ts";
 import { mockRename, searchesMentions } from "./mention-files.ts";
@@ -44,6 +45,13 @@ interface Collected {
 /** A file's text, or the problem that kept the tool from reading it. */
 type FileRead = FileText | FileProblem;
 
+/** What planning one file needs besides its text. */
+interface FileContext {
+  readonly migrating: ReadonlySet<UpstreamName>;
+  readonly proseScope: ReadonlySet<UpstreamName>;
+  readonly makeRunOf: (file: string, text: string) => MakeRun;
+}
+
 const GENERATOR: UpstreamName = "openapi-typescript";
 
 /** The settings of a pnpm workspace, which serve all of its packages. */
@@ -67,6 +75,10 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
       : new Map<string, ReadonlySet<string>>();
   const shared = projectScopeOf(project, scope, catalogs);
   const scopes = fileScope(project, scope, shared);
+  const makefiles = await readMakefiles(project);
+  const makeRunOf = makeRuns(
+    new Map([...makefiles].flatMap(([file, read]) => ("text" in read && read.utf8 ? [[file, read.text]] : []))),
+  );
   const manifests = new Map(project.workspaces.map((workspace) => [workspace.manifestPath, workspace]));
   const collected: Collected = { changes: [], findings: [], mentions: [], generatorRuns: [] };
   const generated: string[] = [];
@@ -84,11 +96,13 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
         pnpmWorkspaceResult(file, text, migrating, shared),
       );
     } else if (migrating.size > 0 && isPlanned(file)) {
-      const read = await readOrProblem(project.root, file, isRewritten(file) ? readText : readSearchable);
+      const read =
+        makefiles.get(file) ?? (await readOrProblem(project.root, file, isRewritten(file) ? readText : readSearchable));
       if (read !== undefined && "text" in read && migrating.has(GENERATOR) && isGeneratedTypes(read.text)) {
         generated.push(file);
       }
-      planFile(collected, file, migrating, read, (text) => fileResult(file, text, migrating, scopes.proseOf(file)));
+      const context = { migrating, proseScope: scopes.proseOf(file), makeRunOf };
+      planFile(collected, file, migrating, read, (text) => fileResult(file, text, context));
     }
   }
   const reported = new Set(collected.findings.map(lineKey));
@@ -122,6 +136,20 @@ function staleOutputs(root: string, generated: readonly string[], collected: Col
       file,
       message: `${file} still holds openapi-typescript's output. Regenerate it with openapi-typekit.`,
     }));
+}
+
+/**
+ * The project's Makefiles, read once before the plan, since a `*.mk` file's recipes run from the folder of the Makefile
+ * that includes it (see `makeRuns`); the plan reads each of them from here too.
+ */
+async function readMakefiles(project: Project): Promise<ReadonlyMap<string, FileRead>> {
+  const makefiles = new Map<string, FileRead>();
+  for (const file of project.files) {
+    if (!MAKEFILE_NAME.test(path.posix.basename(file))) continue;
+    const read = await readOrProblem(project.root, file, readText);
+    if (read !== undefined) makefiles.set(file, read);
+  }
+  return makefiles;
 }
 
 /** Whether the tool rewrites a file of this kind: a command file or a source. */
@@ -205,17 +233,14 @@ function manifestResult(
 
 /**
  * Rewrites or searches a command file, a source file or another file that may name a package, by its kind. A source
- * reports the mentions it leaves itself, with the comments in it following the prose rule (`proseScope`). Generated
- * types are regenerated, so their text isn't searched.
+ * reports the mentions it leaves itself, with the comments in it following the prose rule (`proseScope`). A makefile
+ * runs its recipes where make runs them (`makeRunOf`). Generated types are regenerated, so their text isn't searched.
  */
-function fileResult(
-  file: string,
-  text: string,
-  migrating: ReadonlySet<UpstreamName>,
-  proseScope: ReadonlySet<UpstreamName>,
-): FileResult {
-  if (commandFileKind(file) !== undefined) {
-    return { ...rewriteCommandFile(file, text, migrating), mentions: otherMentions(file, text, migrating) };
+function fileResult(file: string, text: string, { migrating, proseScope, makeRunOf }: FileContext): FileResult {
+  const kind = commandFileKind(file);
+  if (kind !== undefined) {
+    const make = kind === "makefile" ? makeRunOf(file, text) : undefined;
+    return { ...rewriteCommandFile(file, text, migrating, make), mentions: otherMentions(file, text, migrating) };
   }
   if (isSourceFile(file)) {
     return { ...rewriteSource(file, text, migrating, proseScope), generatorRuns: [], mentions: [] };

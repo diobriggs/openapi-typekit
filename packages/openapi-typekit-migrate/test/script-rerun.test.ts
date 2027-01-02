@@ -53,9 +53,9 @@ describe("chainedMessage", () => {
       "The recipe also runs `prettier --write src` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `make types` in api.",
     ],
     [
-      "a recipe in an included makefile",
-      chained("build/types.mk", 2, "build", { kind: "make", target: "types", dir: "build" }, ["touch stamp"]),
-      "The recipe also runs `touch stamp` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `make types`, from the Makefile that includes build/types.mk.",
+      "a recipe in an included makefile, from the folder of the Makefile that includes it",
+      chained("build/types.mk", 2, ".", { kind: "make", target: "types", dir: "." }, ["touch stamp"]),
+      "The recipe also runs `touch stamp` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `make types`.",
     ],
     [
       "a recipe whose target the tool can't name",

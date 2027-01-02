@@ -3,6 +3,7 @@ import { applyCommandEdits, commandFileKind, commandLines, type CommandLocation 
 import { chainOf, generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { attachedOutputFlag } from "./generator-args.ts";
 import { listOf, mentions } from "./mentions.ts";
+import type { MakeRun } from "./make-includes.ts";
 import type { Finding, GeneratorRun, ScriptRerun, UpstreamName } from "./model.ts";
 import type { TextEdit } from "./text-edits.ts";
 
@@ -27,34 +28,41 @@ interface Rewrite {
    * them: a workflow step's `run` runs in one shell, and a Makefile recipe only under `.ONESHELL:`.
    */
   readonly movedScripts: Set<number>;
+  /** How make runs the file's recipes, for a makefile; undefined for other files. */
+  readonly make: MakeRun | undefined;
 }
 
-/** Where a command runs: a folder in the project, outside it, or somewhere the tool can't place. */
+/**
+ * Where a command runs: a folder in the project, outside it, somewhere the tool can't place, or, for an included
+ * makefile, a folder it can't tell because it can't tell which Makefile includes the file.
+ */
 type RunFolder =
-  { readonly kind: "inside"; readonly folder: string } | { readonly kind: "outside" } | { readonly kind: "unknown" };
+  | { readonly kind: "inside"; readonly folder: string }
+  | { readonly kind: "outside" }
+  | { readonly kind: "unknown" }
+  | { readonly kind: "unincluded" };
 
 const GENERATOR: UpstreamName = "openapi-typescript";
-/** The special target that makes make run each recipe in one shell, instead of each line in its own. */
-const ONE_SHELL = /^\.ONESHELL[ \t]*:/m;
 
 /**
  * Rewrites the command lines of a Makefile, shell script or GitHub workflow for the upstream packages the file moves
- * (`migrating`), and lists the generator calls the tool can run. A Makefile's commands run in the file's folder, as
- * make runs them, and a workflow step's in the folder its `working-directory` names, or the root. A shell script's run
- * in whatever folder its caller is in, and a call after a `cd` or `pushd` in a folder the tool doesn't follow, so
- * those are renamed and left for the person to run. A `cd` reaches the rest of its line, the later lines of a workflow
- * step's `run`, and the later lines of a Makefile recipe only under `.ONESHELL:`, since make otherwise runs each
- * recipe line in a shell of its own. Each command's edits land on its own bytes, the last
- * command's first, so the places of the ones before stay put. A command the tool can't read is reported when it names
- * a package the file moves.
+ * (`migrating`), and lists the generator calls the tool can run. A makefile's commands run where make runs them
+ * (`make`, see `makeRuns`), and a workflow step's in the folder its `working-directory` names, or the root. A shell
+ * script's run in whatever folder its caller is in, and a call after a `cd` or `pushd` in a folder the tool doesn't
+ * follow, so those are renamed and left for the person to run. A `cd` reaches the rest of its line, the later lines
+ * of a workflow step's `run`, and the later lines of a Makefile recipe only under `.ONESHELL:`, since make otherwise
+ * runs each recipe line in a shell of its own. Each command's edits land on its own bytes, the last command's first,
+ * so the places of the ones before stay put. A command the tool can't read is reported when it names a package the
+ * file moves.
  */
 export function rewriteCommandFile(
   file: string,
   text: string,
   migrating: ReadonlySet<UpstreamName>,
+  make: MakeRun | undefined,
 ): CommandFileResult {
-  const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [], movedScripts: new Set() };
-  const oneShell = commandFileKind(file) !== "makefile" || ONE_SHELL.test(text);
+  const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [], movedScripts: new Set(), make };
+  const oneShell = commandFileKind(file) !== "makefile" || make?.oneShell === true;
   const edited: (readonly [CommandLocation, readonly TextEdit[]])[] = [];
   const locations = commandLines(file, text);
   const results = locations.map((location) =>
@@ -110,7 +118,7 @@ function recordCalls(
   later: readonly string[],
 ): void {
   if (result.generatorCalls.length > 0) {
-    recordRuns(rewrite, location, result.generatorCalls, runFolder(rewrite.file, location), later);
+    recordRuns(rewrite, location, result.generatorCalls, runFolder(rewrite, location), later);
   }
   if (!result.readable) {
     const names = listOf(namedPackages(rewrite, location));
@@ -135,10 +143,10 @@ function recordRuns(
 ): void {
   const written = location.workingDirectory ?? ".";
   const movedBefore = rewrite.movedScripts.has(location.script);
-  const rerun: ScriptRerun =
+  const rerun = (folder: string): ScriptRerun =>
     commandFileKind(rewrite.file) === "workflow"
       ? { kind: "workflow" }
-      : { kind: "make", target: location.target, dir: path.posix.dirname(rewrite.file) };
+      : { kind: "make", target: location.target, dir: folder };
   for (const call of calls) {
     const attached = attachedOutputFlag(call.args);
     if (attached !== undefined) {
@@ -171,9 +179,15 @@ function recordRuns(
         location,
         `The tool can't tell which folder ${written} is, so it didn't run this step's command. Regenerate its types yourself.`,
       );
+    } else if (place.kind === "unincluded") {
+      report(
+        rewrite,
+        location,
+        "Regenerate the types from this command yourself, because the tool can't tell which Makefile includes this file, so it can't tell the folder make runs its recipes from.",
+      );
     } else {
       const source = { file: rewrite.file, line: location.line };
-      const chain = chainOf([...call.followedBy, ...later], [], rerun);
+      const chain = chainOf([...call.followedBy, ...later], [], rerun(place.folder));
       rewrite.generatorRuns.push(generatorRun(call, place.folder, source, chain));
     }
   }
@@ -197,13 +211,17 @@ function namedPackages(rewrite: Rewrite, location: CommandLocation): UpstreamNam
 }
 
 /**
- * The folder a command runs in, relative to the project root. A workflow runs from the root of the checkout, which the
- * project root is taken to be. A `working-directory` written as an absolute path, in either the POSIX or the Windows
+ * The folder a command runs in, relative to the project root. A makefile's recipes run where make runs them (see
+ * `makeRuns`), and a shell script's lines in its own folder here, though the tool runs none of them. A workflow runs
+ * from the root of the checkout, which the project root is taken to be. A `working-directory` written as an absolute path, in either the POSIX or the Windows
  * form, or one that climbs out of the root, is outside the project. One that starts at the home folder (`~`), or at a
  * drive's current folder on Windows (`C:work`), depends on the runner, so the tool can't place it.
  */
-function runFolder(file: string, location: CommandLocation): RunFolder {
-  if (commandFileKind(file) !== "workflow") return { kind: "inside", folder: path.posix.dirname(file) };
+function runFolder({ file, make }: Rewrite, location: CommandLocation): RunFolder {
+  const kind = commandFileKind(file);
+  if (kind === "makefile")
+    return make?.folder === undefined ? { kind: "unincluded" } : { kind: "inside", folder: make.folder };
+  if (kind !== "workflow") return { kind: "inside", folder: path.posix.dirname(file) };
   const written = location.workingDirectory ?? ".";
   if (written.startsWith("~") || /^[A-Za-z]:(?![\\/])/.test(written)) return { kind: "unknown" };
   if (path.posix.isAbsolute(written) || path.win32.isAbsolute(written)) return { kind: "outside" };

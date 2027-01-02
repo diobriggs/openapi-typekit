@@ -1,10 +1,6 @@
-import path from "node:path";
 import { scriptCommand, type PackageManager } from "./install.ts";
 import { listOf } from "./mentions.ts";
 import type { GeneratorRun, ScriptChain, ScriptRerun } from "./model.ts";
-
-/** The names make reads a Makefile by; any other makefile (`*.mk`) is read where another one includes it. */
-const MAKEFILE_NAME = /^(?:GNU)?[Mm]akefile$/;
 
 /**
  * The finding's message for a generator call whose script runs more commands after it: what else the script runs,
@@ -42,10 +38,10 @@ function rerunWith(run: GeneratorRun, rerun: ScriptRerun, manager: PackageManage
     case "script":
       return `with \`${scriptCommand(manager, rerun.name)}\`${inFolder(rerun.dir)}`;
     case "make":
-      if (rerun.target === undefined) return "by running the make target this recipe belongs to";
-      return MAKEFILE_NAME.test(path.posix.basename(file))
-        ? `with \`make ${rerun.target}\`${inFolder(rerun.dir)}`
-        : `with \`make ${rerun.target}\`, from the Makefile that includes ${file}`;
+      // The folder is the one make runs the recipe from, the including Makefile's for a `*.mk` (see `makeRuns`).
+      return rerun.target === undefined
+        ? "by running the make target this recipe belongs to"
+        : `with \`make ${rerun.target}\`${inFolder(rerun.dir)}`;
     case "workflow":
       return `by running the workflow step at ${file}:${String(line)}`;
   }
