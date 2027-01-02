@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import type { GeneratorRun } from "../src/model.ts";
+import type { GeneratorRun, ScriptRerun } from "../src/model.ts";
 import { defaultTypekitCli } from "../src/generator-scripts.ts";
 import { regenerate, type RegenerationResult } from "../src/regenerate.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
@@ -558,25 +558,47 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(result).toMatchObject({ sources: [kept.source, RUN.source], comparison: DEFAULTS_COMPARISON });
     });
 
-    it("lets a command whose script runs more after the generator speak for the commands that match it", async () => {
-      const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
-      const make: GeneratorRun = {
+    it("writes a group's output when one of its commands runs the generator alone", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
+      const workflow: GeneratorRun = {
         ...RUN,
-        source: { file: "Makefile", line: 2 },
-        chain: { commands: ["prettier -w src"], scripts: [], rerun: { kind: "make", target: "types", dir: "." } },
+        source: { file: ".github/workflows/ci.yml", line: 9 },
+        chain: { commands: ["git diff --exit-code"], scripts: [], rerun: { kind: "workflow" } },
       };
 
-      const [result] = await regenerate(root, [RUN, make], { write: true, typekitCli: TYPEKIT_CLI });
+      const [result] = await regenerate(root, [workflow, RUN], { write: true, typekitCli: TYPEKIT_CLI });
 
-      expect(result).toMatchObject({ run: make, sources: [RUN.source, make.source], written: false });
+      expect(result).toMatchObject({ run: RUN, sources: [workflow.source, RUN.source], written: true, findings: [] });
+      expect(result?.run).not.toHaveProperty("chain");
+    });
+
+    it("leaves the output of a group whose every command runs more after the generator, naming its script first", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
+      const chained = (file: string, rerun: ScriptRerun): GeneratorRun => ({
+        ...RUN,
+        source: { file, line: 2 },
+        chain: { commands: ["prettier -w src"], scripts: [], rerun },
+      });
+      const runs = [
+        chained(".github/workflows/ci.yml", { kind: "workflow" }),
+        chained("Makefile", { kind: "make", target: "types", dir: "." }),
+        chained("package.json", { kind: "script", name: "generate", dir: "." }),
+      ];
+
+      const [result] = await regenerate(root, runs, { write: true, typekitCli: TYPEKIT_CLI });
+      const [withoutScript] = await regenerate(root, runs.slice(0, 2), { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ run: runs[2], sources: runs.map(({ source }) => source), written: false });
       expect(result?.findings).toEqual([
         {
-          file: "Makefile",
+          file: "package.json",
           line: 2,
           message:
-            "The recipe also runs `prettier -w src` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `make types`.",
+            'The "generate" script also runs `prettier -w src` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `npm run generate`.',
         },
       ]);
+      expect(withoutScript?.findings.map(({ file }) => file)).toEqual(["Makefile"]);
+      expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// formatted\n");
     });
 
     it("runs a command whose Redocly config lists no APIs", async () => {

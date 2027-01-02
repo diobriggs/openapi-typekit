@@ -2,7 +2,7 @@ import path from "node:path";
 import { relativePath } from "./files.ts";
 import { callMeaning } from "./generator-args.ts";
 import { listOf } from "./mentions.ts";
-import type { Finding, GeneratorRun } from "./model.ts";
+import type { Finding, GeneratorRun, ScriptRerun } from "./model.ts";
 import { redoclyConfigFile } from "./redocly-config.ts";
 
 /** The flag openapi-typekit removed, in which the openapi-typescript runs of one group may differ. */
@@ -61,9 +61,21 @@ async function groupOf(root: string, runs: readonly [GeneratorRun, ...GeneratorR
   // openapi-typescript's default, which names every property that may have become optional.
   const compared = runs.find((run) => callMeaning(run.baselineArgs ?? run.args)?.booleans.get(REMOVED_FLAG) !== false);
   const executor = compared ?? runs[0];
-  // A command whose script runs more after the generator decides that the file isn't written, so it speaks for all.
-  const speaker = runs.find((each) => each.chain !== undefined) ?? runs[0];
-  return { kind: "run", run: speaking(executor, speaker), sources: runs.map(({ source }) => source) };
+  return { kind: "run", run: speaking(executor, speakerOf(runs)), sources: runs.map(({ source }) => source) };
+}
+
+/**
+ * The command whose place the group's findings name. A command that runs the generator alone is one way the project
+ * makes the file, so the first such command speaks, and the file is written. Only when every command runs more after
+ * the generator does the chain of one of them speak, so the file is compared but not written: a package.json script's
+ * first, since the person reruns it most easily, then a Makefile target's, then a workflow step's.
+ */
+function speakerOf(runs: readonly [GeneratorRun, ...GeneratorRun[]]): GeneratorRun {
+  const alone = runs.find((run) => run.chain === undefined);
+  if (alone !== undefined) return alone;
+  const byKind = (kind: ScriptRerun["kind"]): GeneratorRun | undefined =>
+    runs.find((run) => run.chain?.rerun.kind === kind);
+  return byKind("script") ?? byKind("make") ?? byKind("workflow") ?? runs[0];
 }
 
 /**

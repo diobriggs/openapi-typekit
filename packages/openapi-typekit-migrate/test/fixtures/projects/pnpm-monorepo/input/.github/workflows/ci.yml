@@ -12,6 +12,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check the generated types are current
         working-directory: packages/api
-        run: pnpm exec openapi-typescript ./openapi.yaml -o ./src/schema.d.ts
-      - run: git diff --exit-code
+        run: pnpm exec openapi-typescript ./openapi.yaml -o ./src/schema.d.ts && git diff --exit-code
       - run: pnpm typecheck
