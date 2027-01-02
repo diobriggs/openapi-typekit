@@ -1,0 +1,285 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { exitCodeFor, migrate, MigrateError, type MigrateOptions, type MigrationOutcome } from "../src/migrate.ts";
+import { renderReport } from "../src/report.ts";
+import {
+  expectedFiles,
+  expectedReport,
+  fixtureProject,
+  HAS_REFERENCE,
+  storedFiles,
+  TYPEKIT_CLI,
+} from "./support/fixture-project.ts";
+import { createProject, removeProjects } from "./support/temp-project.ts";
+
+afterEach(removeProjects);
+
+const DIRTY = "Commit your changes first, so the migration is one diff you can review, or pass --allow-dirty.";
+/** Each fixture runs both generators at least once per mode, which takes a few seconds on a slow machine. */
+const SLOW = { timeout: 60_000 };
+
+const json = (value: Readonly<Record<string, unknown>>): string => `${JSON.stringify(value, null, 2)}\n`;
+
+function options(root: string, overrides: Partial<MigrateOptions> = {}): MigrateOptions {
+  return {
+    root,
+    write: false,
+    install: false,
+    allowDirty: false,
+    typekitCli: TYPEKIT_CLI,
+    nodeVersion: "24.11.0",
+    ...overrides,
+  };
+}
+
+interface Fixture {
+  readonly name: string;
+  /** The folders that get a `node_modules` link to the reference install of openapi-typescript 7.13.0. */
+  readonly reference: readonly string[];
+  /** Whether `--write` leaves nothing for the person, so a second run has nothing to say. */
+  readonly complete: boolean;
+}
+
+const FIXTURES: readonly Fixture[] = [
+  { name: "npm-basic", reference: ["."], complete: true },
+  { name: "pnpm-monorepo", reference: ["packages/api"], complete: true },
+  { name: "vue-app", reference: [], complete: true },
+  { name: "node-api", reference: ["."], complete: true },
+  { name: "wrapped", reference: [], complete: false },
+  { name: "generator-6", reference: [], complete: false },
+];
+
+/** A fixture that compares with a fresh openapi-typescript run needs the reference install. */
+const runnable = (fixture: Fixture): boolean => fixture.reference.length === 0 || HAS_REFERENCE;
+const title = (fixture: Fixture, name: string): string =>
+  runnable(fixture) ? name : `${name}, skipped until npm run reference:install -w openapi-typekit runs`;
+
+/** What `migrate` throws, or undefined when it doesn't. */
+async function refusal(run: Promise<MigrationOutcome>): Promise<unknown> {
+  return run.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+describe.each(FIXTURES)("the $name fixture", (fixture) => {
+  it.skipIf(!runnable(fixture))(
+    title(fixture, "report mode changes nothing and prints the expected report"),
+    SLOW,
+    async () => {
+      const root = await fixtureProject(fixture.name, fixture.reference);
+      const before = await storedFiles(root);
+
+      const outcome = await migrate(options(root));
+
+      expect(renderReport(outcome, false)).toBe(await expectedReport(fixture.name));
+      expect(await storedFiles(root)).toEqual(before);
+    },
+  );
+
+  it.skipIf(!runnable(fixture))(title(fixture, "write produces the expected files"), SLOW, async () => {
+    const root = await fixtureProject(fixture.name, fixture.reference);
+
+    await migrate(options(root, { write: true }));
+
+    expect(await storedFiles(root)).toEqual(await expectedFiles(fixture.name));
+  });
+});
+
+describe.each(FIXTURES.filter((fixture) => fixture.complete))("a second run after write, $name", (fixture) => {
+  it.skipIf(!runnable(fixture))(title(fixture, "has nothing to change and exits 0"), SLOW, async () => {
+    const root = await fixtureProject(fixture.name, fixture.reference);
+    await migrate(options(root, { write: true }));
+
+    const again = await migrate(options(root));
+
+    expect(again).toMatchObject({ changes: [], regenerated: [], findings: [], notes: [], install: undefined });
+    expect(exitCodeFor(again)).toBe(0);
+    expect(renderReport(again, false)).toBe("Nothing to change.\n");
+  });
+});
+
+describe("write safety", () => {
+  const FILES = {
+    "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+    "src/api.ts": 'import createClient from "openapi-fetch";\n',
+  };
+
+  it("refuses write in a dirty tree", async () => {
+    const root = await createProject(FILES, { git: true, commit: true });
+    await writeFile(path.join(root, "src", "api.ts"), `${FILES["src/api.ts"]}// edited\n`);
+
+    const error = await refusal(migrate(options(root, { write: true })));
+
+    expect(error).toBeInstanceOf(MigrateError);
+    expect(error).toHaveProperty("message", DIRTY);
+    expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(FILES["package.json"]);
+  });
+
+  it("refuses write outside git", async () => {
+    const root = await createProject(FILES);
+
+    const error = await refusal(migrate(options(root, { write: true })));
+
+    expect(error).toBeInstanceOf(MigrateError);
+    expect(error).toHaveProperty("message", DIRTY);
+  });
+
+  it.each([
+    ["in a dirty tree", { git: true, commit: true }],
+    ["outside git", {}],
+  ])("allow-dirty writes anyway, %s", async (_, git) => {
+    const root = await createProject(FILES, git);
+    await writeFile(path.join(root, "README.md"), "Not committed.\n");
+
+    await migrate(options(root, { write: true, allowDirty: true }));
+
+    expect(await readFile(path.join(root, "src", "api.ts"), "utf8")).toBe(
+      'import { createClient } from "openapi-typekit-fetch";\n',
+    );
+  });
+
+  it("refuses a folder that doesn't exist", async () => {
+    const root = path.join(await createProject({}), "missing");
+
+    const error = await refusal(migrate(options(root)));
+
+    expect(error).toBeInstanceOf(MigrateError);
+    expect(error).toHaveProperty("message", `There is no folder at ${root}.`);
+  });
+});
+
+describe("migrate", () => {
+  it("moves a workspace git doesn't track yet, in a monorepo whose root uses none of the old packages", async () => {
+    const root = await createProject(
+      {
+        "package.json": json({ private: true, workspaces: ["packages/*"] }),
+        "packages/a/package.json": json({ name: "a", dependencies: { "openapi-fetch": "^0.17.0" } }),
+      },
+      { git: true, commit: true },
+    );
+    await mkdir(path.join(root, "packages", "b", "src"), { recursive: true });
+    await writeFile(
+      path.join(root, "packages", "b", "package.json"),
+      json({ name: "b", dependencies: { "openapi-react-query": "^0.5.4" } }),
+    );
+    await writeFile(
+      path.join(root, "packages", "b", "src", "query.ts"),
+      'import createClient from "openapi-react-query";\n',
+    );
+
+    const outcome = await migrate(options(root, { write: true }));
+
+    expect(outcome.changes.map((change) => change.file)).toEqual([
+      "packages/a/package.json",
+      "packages/b/package.json",
+      "packages/b/src/query.ts",
+    ]);
+    expect(await readFile(path.join(root, "packages", "b", "src", "query.ts"), "utf8")).toBe(
+      'import { createClient } from "openapi-typekit-react-query";\n',
+    );
+  });
+
+  it("names a finding's line in the file as it is without write, and as rewritten with write", async () => {
+    const manifest = [
+      "{",
+      '  "devDependencies": {',
+      '    "openapi-typescript-helpers": "^0.1.0",',
+      '    "openapi-fetch": "^0.17.0"',
+      "  },",
+      '  "peerDependencies": {',
+      '    "openapi-fetch": "*"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const root = await createProject({ "package.json": manifest }, { git: true, commit: true });
+    const keptRange = (outcome: MigrationOutcome): (number | undefined)[] =>
+      outcome.findings.filter((finding) => finding.message.startsWith('Kept "*"')).map((finding) => finding.line);
+
+    expect(keptRange(await migrate(options(root)))).toEqual([7]);
+    expect(keptRange(await migrate(options(root, { write: true })))).toEqual([6]);
+  });
+
+  it("reports an override a workspace keeps once, not again as a line that names the package", async () => {
+    const root = await createProject({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "pnpm-workspace.yaml": "packages:\n  - a\n\noverrides:\n  openapi-fetch: 0.17.0\n",
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "a/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0", wrapper: "1.0.0" } }),
+      "_node_modules/openapi-fetch/package.json": json({ name: "openapi-fetch", version: "0.17.0" }),
+      "_node_modules/wrapper/package.json": json({
+        name: "wrapper",
+        version: "1.0.0",
+        peerDependencies: { "openapi-fetch": "*" },
+      }),
+    });
+
+    const outcome = await migrate(options(root));
+
+    expect(outcome.findings.filter((finding) => finding.file === "pnpm-workspace.yaml")).toEqual([
+      {
+        file: "pnpm-workspace.yaml",
+        line: 5,
+        message:
+          'Kept "openapi-fetch" in overrides, because a workspace still uses openapi-fetch. Remove it once none does.',
+      },
+    ]);
+  });
+
+  it("reports a file that isn't UTF-8 and leaves it as it is", async () => {
+    const latin1 = Buffer.from('import createClient from "openapi-fetch"; // caf\xe9\n', "latin1");
+    const root = await createProject({ "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }) });
+    await writeFile(path.join(root, "api.ts"), latin1);
+
+    const outcome = await migrate(options(root, { write: true, allowDirty: true }));
+
+    expect(outcome.findings).toContainEqual({
+      file: "api.ts",
+      message:
+        "The tool couldn't read this file as UTF-8 text, so it left it as it is. Change what it says about openapi-fetch by hand.",
+    });
+    expect(await readFile(path.join(root, "api.ts"))).toEqual(latin1);
+  });
+
+  it("skips the install without a lockfile", async () => {
+    const root = await createProject(
+      { "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }) },
+      { git: true, commit: true },
+    );
+
+    expect((await migrate(options(root, { write: true, install: true }))).install).toEqual({ kind: "no-lockfile" });
+  });
+
+  it("skips the install when asked, and without write", async () => {
+    const files = {
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    };
+    const root = await createProject(files, { git: true, commit: true });
+
+    expect((await migrate(options(root, { install: true }))).install).toBeUndefined();
+    expect((await migrate(options(root, { write: true, install: false }))).install).toEqual({
+      kind: "skipped",
+      command: "pnpm install",
+    });
+  });
+
+  it("exits 2 while findings remain or the install failed, and 0 otherwise", () => {
+    const outcome: MigrationOutcome = {
+      changes: [],
+      regenerated: [],
+      findings: [],
+      notes: ["A note needs nothing from the person."],
+      install: undefined,
+      nextStep: "npm run typecheck",
+    };
+
+    expect(exitCodeFor(outcome)).toBe(0);
+    expect(exitCodeFor({ ...outcome, findings: [{ file: "package.json", message: "Change it." }] })).toBe(2);
+    expect(exitCodeFor({ ...outcome, install: { kind: "failed", command: "npm install", reason: "It failed." } })).toBe(
+      2,
+    );
+  });
+});

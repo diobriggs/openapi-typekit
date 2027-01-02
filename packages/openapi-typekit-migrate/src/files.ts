@@ -40,6 +40,30 @@ export function isMissing(error: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+/** A file's text, and whether its bytes are UTF-8. */
+export interface FileText {
+  readonly text: string;
+  readonly utf8: boolean;
+}
+
+/** Decoders that keep a byte order mark in the text, for the rewrites to keep; the strict one refuses other bytes. */
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const LENIENT_UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
+
+/**
+ * The file's text, and whether its bytes are UTF-8. Bytes that aren't are replaced in the text, so it can still be
+ * searched, but writing it back would change more than a rewrite did.
+ */
+export async function readText(file: string): Promise<FileText> {
+  const bytes = await readFile(file);
+  try {
+    return { text: STRICT_UTF8.decode(bytes), utf8: true };
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return { text: LENIENT_UTF8.decode(bytes), utf8: false };
+  }
+}
+
 /** The file's text, or undefined when it doesn't exist. */
 export async function readIfPresent(file: string): Promise<string | undefined> {
   try {

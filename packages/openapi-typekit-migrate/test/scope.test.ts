@@ -122,7 +122,7 @@ describe("planScope blockers", () => {
     expect(scope.migrating(workspace).size).toBe(0);
     expect(scope.findings.map((finding) => finding.message)).toEqual([
       "wrapper wraps openapi-typescript, so openapi-typescript stays as it is in this workspace.",
-      "other wraps openapi-fetch, so openapi-fetch, openapi-react-query, openapi-typescript-helpers stay as they are in this workspace.",
+      "other wraps openapi-fetch, so openapi-fetch, openapi-react-query, and openapi-typescript-helpers stay as they are in this workspace.",
     ]);
   });
 

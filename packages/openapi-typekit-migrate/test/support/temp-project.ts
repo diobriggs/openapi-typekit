@@ -19,6 +19,11 @@ function realName(segment: string): string {
   return STORED_NAMES[segment] ?? segment;
 }
 
+/** The name a fixture stores for one path segment of a real project, the reverse of `realName`. */
+export function storedName(segment: string): string {
+  return Object.entries(STORED_NAMES).find(([, real]) => real === segment)?.[0] ?? segment;
+}
+
 /** Runs git in a project with no system or user configuration, so the developer's own settings never leak in. */
 async function git(cwd: string, args: readonly string[]): Promise<void> {
   await execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {

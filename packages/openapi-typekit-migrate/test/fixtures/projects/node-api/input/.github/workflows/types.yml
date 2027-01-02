@@ -1,0 +1,18 @@
+name: Types
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save openapi-typescript@7 typescript
+      - name: Generate the types
+        run: |
+          npx openapi-typescript@7.13.0 ./openapi.yaml \
+            --output ./src/api.d.ts \
+            --default-non-nullable false
+      - run: git diff --exit-code

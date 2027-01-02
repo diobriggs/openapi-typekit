@@ -70,13 +70,17 @@ const FETCH_DIFFERENCES =
 const REACT_QUERY_DIFFERENCES =
   "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-react-query/docs/differences.md";
 const GENERATOR_README = "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md";
+const GENERATOR_DIFFERENCES =
+  "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md";
 
-/** Links that findings name. */
+/** Links that findings and the report name. */
 export const DOCS = {
   fetchDifferences: FETCH_DIFFERENCES,
   reactQueryDifferences: REACT_QUERY_DIFFERENCES,
   generatorNodeApi: `${GENERATOR_README}#node-api`,
   generatorHooks: `${GENERATOR_README}#hooks`,
+  generatorDifferences: GENERATOR_DIFFERENCES,
+  generatorDefaults: `${GENERATOR_DIFFERENCES}#defaults-dont-make-properties-required`,
 } as const satisfies Readonly<Record<string, string>>;
 
 /** The guide that lists how each upstream package's replacement differs from it. */

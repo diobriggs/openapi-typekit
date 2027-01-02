@@ -1,0 +1,7 @@
+{
+  "name": "admin",
+  "private": true,
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  }
+}

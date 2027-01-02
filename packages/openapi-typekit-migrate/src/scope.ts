@@ -1,6 +1,14 @@
-import type { Finding, UpstreamName } from "./model.ts";
+import { listOf } from "./mentions.ts";
+import type { Finding, ProjectScope, UpstreamName } from "./model.ts";
 import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
-import { DEPENDENCY_SECTIONS, installedManifest, isRecord, type Project, type Workspace } from "./project.ts";
+import {
+  DEPENDENCY_SECTIONS,
+  installedManifest,
+  isRecord,
+  owningWorkspace,
+  type Project,
+  type Workspace,
+} from "./project.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 
 /** What the tool may change, workspace by workspace, and what it found or wants to say about that. */
@@ -162,7 +170,7 @@ export function planScope(project: Project, nodeVersion: string): Scope {
       for (const name of kept) migrating.delete(name);
       findings.push({
         file,
-        message: `${wrapper} wraps ${blocked.join(" and ")}, so ${kept.join(", ")} stay${kept.length === 1 ? "s" : ""} as ${kept.length === 1 ? "it is" : "they are"} in this workspace.`,
+        message: `${wrapper} wraps ${listOf(blocked)}, so ${listOf(kept)} stay${kept.length === 1 ? "s" : ""} as ${kept.length === 1 ? "it is" : "they are"} in this workspace.`,
       });
     }
     migrations.set(workspace, migrating);
@@ -198,5 +206,44 @@ export function planScope(project: Project, nodeVersion: string): Scope {
     migrating: (workspace) => migrations.get(workspace) ?? new Set(),
     findings,
     notes: notesFor(migrations),
+  };
+}
+
+/** What the project's workspaces do with each upstream package, for the settings they share. */
+export function projectScopeOf(project: Project, scope: Scope): ProjectScope {
+  const migratingAnywhere = new Set<UpstreamName>();
+  const keptAnywhere = new Set<UpstreamName>();
+  for (const workspace of project.workspaces) {
+    const migrating = scope.migrating(workspace);
+    for (const name of workspace.declared) (migrating.has(name) ? migratingAnywhere : keptAnywhere).add(name);
+  }
+  return { migratingAnywhere, keptAnywhere };
+}
+
+/**
+ * The upstream packages the tool moves in each file. A file follows its workspace (the nearest package.json above it),
+ * so a package that workspace keeps stays as it is in its files. A package the workspace doesn't declare reaches the
+ * file through another workspace's install, as a hoisted package or a root workflow's step into a workspace does, so it
+ * moves when the project moves it: some workspace moves it and none keeps it. A file below no package.json moves every
+ * package no workspace keeps, since nothing in the project installs it for that file.
+ */
+export function fileScope(
+  project: Project,
+  scope: Scope,
+  shared: ProjectScope,
+): (file: string) => ReadonlySet<UpstreamName> {
+  const unowned: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES.filter((name) => !shared.keptAnywhere.has(name)));
+  const movedByProject = [...shared.migratingAnywhere].filter((name) => !shared.keptAnywhere.has(name));
+  const byWorkspace = new Map<Workspace, ReadonlySet<UpstreamName>>();
+  return (file) => {
+    const workspace = owningWorkspace(project, file);
+    if (workspace === undefined) return unowned;
+    let migrating = byWorkspace.get(workspace);
+    if (migrating === undefined) {
+      const undeclared = movedByProject.filter((name) => !workspace.declared.has(name));
+      migrating = new Set([...scope.migrating(workspace), ...undeclared]);
+      byWorkspace.set(workspace, migrating);
+    }
+    return migrating;
   };
 }

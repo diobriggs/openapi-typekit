@@ -1,7 +1,6 @@
-import path from "node:path";
 import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { describeChange, keptRangeMessage, planDependencies, type DependencyChange } from "./dependency-rules.ts";
-import { attachedOutputFlag, generatorOutput } from "./generator-args.ts";
+import { attachedOutputFlag, runOutput } from "./generator-args.ts";
 import {
   applyJsonChanges,
   jsonValueOf,
@@ -227,7 +226,7 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
     rewrite.generatorRuns.push({
       cwd: workspace.dir,
       ...call,
-      output: outputOf(workspace.dir, call.args),
+      output: runOutput(workspace.dir, call.args),
       source: { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) },
     });
   }
@@ -251,16 +250,6 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
     rewrite.changes.strings.set(command, result.edits);
     rewrite.reasons.push(`Rewrote the ${script} for the openapi-typekit packages.`);
   }
-}
-
-/**
- * The output file a generator call names, relative to the project root. A path the platform reads as absolute stays as
- * it is, so `C:\gen\api.ts` on Windows is later found to be outside the project instead of joined onto it.
- */
-function outputOf(dir: string, args: readonly string[]): string | undefined {
-  const output = generatorOutput(args);
-  if (output === undefined) return undefined;
-  return path.isAbsolute(output) ? output : path.posix.join(dir, output);
 }
 
 /**

@@ -84,11 +84,7 @@ export function applyCommandEdits(fileText: string, location: CommandLocation, e
  * command lines (a Makefile variable, a workflow's `env:`, a comment).
  */
 export function otherMentions(file: string, text: string, migrating: ReadonlySet<UpstreamName>): readonly Finding[] {
-  const name = file.slice(file.lastIndexOf("/") + 1);
-  const listed = MENTION_FILES.some((pattern) => pattern.test(name));
-  if (commandFileKind(file) === undefined && (!listed || UNREPORTED_FILES.some((pattern) => pattern.test(name)))) {
-    return [];
-  }
+  if (!readsMentions(file)) return [];
   const lines = physicalLines(text);
   const covered = new Set<number>();
   for (const location of commandLines(file, text)) {
@@ -107,6 +103,13 @@ export function otherMentions(file: string, text: string, migrating: ReadonlySet
   }));
 }
 
+/** Whether `otherMentions` reads a file: a command file, or one of the kinds in `MENTION_FILES` it doesn't leave out. */
+export function readsMentions(file: string): boolean {
+  if (commandFileKind(file) !== undefined) return true;
+  const name = file.slice(file.lastIndexOf("/") + 1);
+  return MENTION_FILES.some((pattern) => pattern.test(name)) && !UNREPORTED_FILES.some((pattern) => pattern.test(name));
+}
+
 /** Where an offset into a location's text is in the file. An offset inside a folded break is at the break's start. */
 function fileOffset(location: CommandLocation, offset: number): number {
   const segment = location.segments.findLast((each) => each.textStart <= offset);
@@ -115,7 +118,8 @@ function fileOffset(location: CommandLocation, offset: number): number {
     : segment.fileStart + Math.min(offset - segment.textStart, segment.length);
 }
 
-function commandFileKind(file: string): "makefile" | "shell" | "workflow" | undefined {
+/** The kind of command file `file` is, a Makefile, a shell script or a GitHub workflow, or undefined for any other. */
+export function commandFileKind(file: string): "makefile" | "shell" | "workflow" | undefined {
   const name = file.slice(file.lastIndexOf("/") + 1);
   if (/^(?:GNU)?[Mm]akefile$/.test(name) || name.endsWith(".mk")) return "makefile";
   if (/\.(?:sh|bash|zsh)$/.test(name)) return "shell";

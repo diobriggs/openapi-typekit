@@ -1,0 +1,19 @@
+{
+  "name": "@acme/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acme/api": "workspace:*",
+    "@tanstack/react-query": "^5.90.0",
+    "openapi-fetch": "catalog:",
+    "openapi-react-query": "^0.5.4",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

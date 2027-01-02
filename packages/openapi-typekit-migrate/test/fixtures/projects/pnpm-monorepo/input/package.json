@@ -1,0 +1,7 @@
+{
+  "name": "pnpm-monorepo",
+  "private": true,
+  "scripts": {
+    "typecheck": "pnpm -r typecheck"
+  }
+}

@@ -47,6 +47,15 @@ const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))
 /** The fence that opens an Astro component's frontmatter, which has to come first in the file. */
 const FRONTMATTER_OPEN = /^\s*---[^\S\r\n]*\r?\n/;
 
+/** The components whose code sits in blocks of the file. */
+const COMPONENT_EXTENSIONS: ReadonlySet<string> = new Set([".vue", ".svelte", ".astro"]);
+
+/** Whether a file can hold code the parser reads: a script, or a component with script blocks. */
+export function isSourceFile(file: string): boolean {
+  const extension = path.posix.extname(file).toLowerCase();
+  return LANG_BY_EXTENSION.has(extension) || COMPONENT_EXTENSIONS.has(extension);
+}
+
 /**
  * Where a file's code is. A `.vue` or `.svelte` component has it in `<script>` blocks, each in the language its `lang`
  * attribute names (JavaScript without one); a block in another language, or whose `type` says it holds data, is

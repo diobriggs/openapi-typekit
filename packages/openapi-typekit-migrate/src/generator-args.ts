@@ -2,6 +2,7 @@
  * A generator call's arguments, read the way both openapi-typescript 7 and openapi-typekit read them where they agree.
  * The tool only runs calls it reads fully, so each reader returns nothing for a form it isn't sure of.
  */
+import path from "node:path";
 
 /** A string flag's value and where it is written: the word at `index`, after `prefix` (`-o=`) in that word. */
 interface FlagValue {
@@ -46,6 +47,17 @@ function flagValue(args: readonly string[], long: string, short: string): FlagVa
  */
 export function generatorOutput(args: readonly string[]): string | undefined {
   return flagValue(args, "--output", "-o")?.value;
+}
+
+/**
+ * The output file a generator call that runs in `cwd` (relative to the project root) names, relative to the project
+ * root. A path the platform reads as absolute stays as it is, so `C:\gen\api.ts` on Windows is later found to be outside
+ * the project instead of joined onto it.
+ */
+export function runOutput(cwd: string, args: readonly string[]): string | undefined {
+  const output = generatorOutput(args);
+  if (output === undefined) return undefined;
+  return path.isAbsolute(output) ? output : path.posix.join(cwd, output);
 }
 
 /** The arguments with the output file `generatorOutput` reads replaced by `output`, in the same form. */

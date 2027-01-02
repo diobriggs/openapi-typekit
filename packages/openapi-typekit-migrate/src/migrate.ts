@@ -1,0 +1,178 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileProblem, isDirectory } from "./files.ts";
+import { installCommand, runInstall } from "./install.ts";
+import { lineMapping } from "./line-map.ts";
+import type { FileChange, Finding } from "./model.ts";
+import { planMigration } from "./plan.ts";
+import { isRecord, loadProject, type Project } from "./project.ts";
+import { defaultTypekitCli, regenerate, type RegenerationResult } from "./regenerate.ts";
+import { planScope } from "./scope.ts";
+
+export interface MigrateOptions {
+  /** The project's root folder: the repository's, or the workspace root's. */
+  readonly root: string;
+  /** Whether to change the files, write the regenerated types and install; otherwise only report. */
+  readonly write: boolean;
+  /** Whether `write` runs the package manager's install once it changed something. */
+  readonly install: boolean;
+  /** Whether `write` goes ahead with uncommitted changes to tracked files, or outside git. */
+  readonly allowDirty: boolean;
+  /** The openapi-typekit command-line script that regenerates the types; by default the one this package installs. */
+  readonly typekitCli?: string;
+  /** The Node version checked against openapi-typekit's; by default the one running this. */
+  readonly nodeVersion?: string;
+}
+
+/** What happened to the package manager's install after `write` changed something. */
+export type InstallOutcome =
+  | { readonly kind: "installed"; readonly command: string }
+  | { readonly kind: "failed"; readonly command: string; readonly reason: string }
+  /** `install` was false. */
+  | { readonly kind: "skipped"; readonly command: string }
+  /** No lockfile says which package manager to run. */
+  | { readonly kind: "no-lockfile" };
+
+export interface MigrationOutcome {
+  readonly changes: readonly FileChange[];
+  readonly regenerated: readonly RegenerationResult[];
+  /** Everything left for the person, the regenerations' findings included, each once. */
+  readonly findings: readonly Finding[];
+  /** Sentences about the new packages, printed once. */
+  readonly notes: readonly string[];
+  /** Undefined without `write`, or when nothing changed. */
+  readonly install: InstallOutcome | undefined;
+  /** The command that type-checks the project, which shows the code the changes break. */
+  readonly nextStep: string;
+}
+
+/** A refusal or a problem that stops the migration, which explains itself without a stack trace. */
+export class MigrateError extends Error {
+  override readonly name = "MigrateError";
+}
+
+const DIRTY = "Commit your changes first, so the migration is one diff you can review, or pass --allow-dirty.";
+
+/**
+ * Moves the project at `options.root` to the openapi-typekit packages, or with `write` false reports what that would
+ * change. Every change is worked out from the files as they are before any is written, so a problem found on the way
+ * leaves the project untouched. With `write`, the changes are written, then the types are regenerated over their
+ * output files, then the package manager installs once at the root. Without it, the generators write only to
+ * temporary files and nothing in the project changes. Findings name lines in the files as they are when the report
+ * is read: as they were without `write`, as rewritten with it.
+ */
+export async function migrate(options: MigrateOptions): Promise<MigrationOutcome> {
+  const root = path.resolve(options.root);
+  if (!(await isDirectory(root))) throw new MigrateError(`There is no folder at ${root}.`);
+  const project = await loadProject(root);
+  if (options.write && !options.allowDirty && !(project.git.inWorkTree && project.git.clean)) {
+    throw new MigrateError(DIRTY);
+  }
+  const scope = planScope(project, options.nodeVersion ?? process.versions.node);
+  const plan = await planMigration(project, scope);
+  if (options.write) await writeChanges(root, plan.changes);
+  const regenerated =
+    plan.generatorRuns.length === 0
+      ? []
+      : await regenerate(root, plan.generatorRuns, {
+          write: options.write,
+          typekitCli: options.typekitCli ?? defaultTypekitCli(),
+        });
+  const install = options.write && plan.changes.length > 0 ? await installAfter(project, options.install) : undefined;
+  const findings = distinct([
+    ...project.findings,
+    ...scope.findings,
+    ...plan.findings,
+    ...regenerated.flatMap((result) => result.findings),
+  ]);
+  const lineNow = options.write ? lineRenumbering(plan.changes) : undefined;
+  return {
+    changes: plan.changes,
+    regenerated: lineNow === undefined ? regenerated : regenerated.map((result) => renumberRun(result, lineNow)),
+    findings: lineNow === undefined ? findings : findings.map((finding) => renumber(finding, lineNow)),
+    notes: scope.notes,
+    install,
+    nextStep: typeCheckCommand(project),
+  };
+}
+
+/** The exit code for an outcome: 2 while something is left for the person, a finding or a failed install, else 0. */
+export function exitCodeFor(outcome: MigrationOutcome): 0 | 2 {
+  return outcome.findings.length > 0 || outcome.install?.kind === "failed" ? 2 : 0;
+}
+
+/**
+ * Writes each change. A file that can't be written stops the migration, saying how far it got, since the files after
+ * it would be changed against a project that is already half moved.
+ */
+async function writeChanges(root: string, changes: readonly FileChange[]): Promise<void> {
+  for (const [index, change] of changes.entries()) {
+    try {
+      await writeFile(path.join(root, change.file), change.after);
+    } catch (error) {
+      const problem = fileProblem(error);
+      if (problem === undefined) throw error;
+      throw new MigrateError(
+        `The tool couldn't write ${change.file} (${problem.code}), so it stopped after changing ${String(index)} of ${String(changes.length)} files. Fix that, then run this again with --allow-dirty, or undo the changes with git first.`,
+      );
+    }
+  }
+}
+
+/** Runs the install with the package manager the lockfile names, unless `install` is false or there is no lockfile. */
+async function installAfter(project: Project, install: boolean): Promise<InstallOutcome> {
+  const manager = project.packageManager;
+  if (manager === undefined) return { kind: "no-lockfile" };
+  const [word, args] = installCommand(manager);
+  const command = [word, ...args].join(" ");
+  if (!install) return { kind: "skipped", command };
+  const reason = await runInstall(project.root, manager);
+  return reason === undefined ? { kind: "installed", command } : { kind: "failed", command, reason };
+}
+
+/** The project's own type check when its root manifest has a `typecheck` script, otherwise the compiler's. */
+function typeCheckCommand(project: Project): string {
+  const scripts = project.workspaces.find((workspace) => workspace.dir === ".")?.manifest.scripts;
+  const hasScript = isRecord(scripts) && typeof scripts.typecheck === "string";
+  return hasScript ? `${project.packageManager ?? "npm"} run typecheck` : "npx tsc --noEmit";
+}
+
+/** The findings without repeats, which two steps can give for the same line. */
+function distinct(findings: readonly Finding[]): Finding[] {
+  const seen = new Set<string>();
+  return findings.filter((finding) => {
+    const key = JSON.stringify([finding.file, finding.line, finding.message, finding.docs]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Where a line of a file the changes rewrote is now; each changed file is diffed once, when a finding names it. */
+function lineRenumbering(changes: readonly FileChange[]): (file: string, line: number) => number {
+  const byFile = new Map(changes.map((change) => [change.file, change]));
+  const mappings = new Map<string, (line: number) => number>();
+  return (file, line) => {
+    const change = byFile.get(file);
+    if (change === undefined) return line;
+    let mapping = mappings.get(file);
+    if (mapping === undefined) {
+      mapping = lineMapping(change.before, change.after);
+      mappings.set(file, mapping);
+    }
+    return mapping(line);
+  };
+}
+
+function renumber(finding: Finding, lineNow: (file: string, line: number) => number): Finding {
+  return finding.line === undefined ? finding : { ...finding, line: lineNow(finding.file, finding.line) };
+}
+
+function renumberRun(result: RegenerationResult, lineNow: (file: string, line: number) => number): RegenerationResult {
+  const { source } = result.run;
+  return {
+    ...result,
+    run: { ...result.run, source: { ...source, line: lineNow(source.file, source.line) } },
+    findings: result.findings.map((finding) => renumber(finding, lineNow)),
+  };
+}

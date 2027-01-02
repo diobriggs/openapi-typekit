@@ -1,0 +1,16 @@
+{
+  "name": "generator-6",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typescript ./openapi.yaml --output ./src/api.d.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^6.7.6",
+    "typescript": "^5.9.3"
+  }
+}

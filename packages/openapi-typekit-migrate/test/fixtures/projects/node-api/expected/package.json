@@ -1,0 +1,13 @@
+{
+  "name": "node-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typekit": "^2.0.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "web",
+  "private": true,
+  "dependencies": {
+    "openapi-fetch": "^0.17.0",
+    "openapi-typescript-helpers": "^0.1.0",
+    "swr-openapi": "^5.1.0"
+  }
+}

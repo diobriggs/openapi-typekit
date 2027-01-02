@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  pull_request:
+
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Check the generated types are current
+        working-directory: packages/api
+        run: pnpm exec openapi-typescript ./openapi.yaml -o ./src/schema.d.ts --default-non-nullable false && git diff --exit-code
+      - run: pnpm typecheck
