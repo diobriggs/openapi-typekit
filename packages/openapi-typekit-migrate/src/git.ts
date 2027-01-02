@@ -30,11 +30,19 @@ export async function inWorkTree(root: string): Promise<boolean> {
   return result.code === 0 && result.stdout.trim() === "true";
 }
 
-/** The files under `root` that git tracks or would track, not the ignored ones, relative to `root`. */
+/** The files under `root` that git tracks or would track and that exist on disk, relative to `root`. */
 export async function listFiles(root: string): Promise<string[]> {
-  const result = await runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
-  if (result.code !== 0) throw new Error(`git ls-files failed in ${root}`);
-  return result.stdout.split("\0").filter((file) => file !== "");
+  const [listed, deleted] = await Promise.all([
+    runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]),
+    runGit(root, ["ls-files", "--deleted", "-z"]),
+  ]);
+  if (listed.code !== 0 || deleted.code !== 0) throw new Error(`git ls-files failed in ${root}`);
+  const gone = new Set(splitNul(deleted.stdout));
+  return splitNul(listed.stdout).filter((file) => !gone.has(file));
+}
+
+function splitNul(output: string): string[] {
+  return output.split("\0").filter((file) => file !== "");
 }
 
 /** Whether nothing tracked under `root` has changed. Untracked files don't count, because the tool never rewrites them. */

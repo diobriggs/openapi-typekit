@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isIgnored } from "../src/git.ts";
@@ -98,9 +98,34 @@ describe("workspaces", () => {
     expect(workspace?.installed["openapi-typescript"]).toBeUndefined();
   });
 
-  it("names a manifest that is not valid JSON", async () => {
-    const root = await createProject({ "package.json": "{ nope" });
-    await expect(loadProject(root)).rejects.toThrow(/package\.json/);
+  it("leaves out a manifest that is not valid JSON and records a finding", async () => {
+    const root = await createProject({
+      "package.json": manifest({ name: "root" }),
+      "test/fixture/package.json": "{ nope",
+      "test/array/package.json": "[]",
+    });
+    const project = await loadProject(root);
+    expect(project.workspaces.map((workspace) => workspace.dir)).toEqual(["."]);
+    expect(project.findings.map((finding) => finding.file)).toEqual([
+      "test/array/package.json",
+      "test/fixture/package.json",
+    ]);
+    for (const finding of project.findings) {
+      expect(finding.message).toMatch(/^couldn't read this package\.json, so it was left out: .+/);
+    }
+  });
+
+  it("does not list a tracked file deleted from disk, so a deleted manifest is no workspace", async () => {
+    const root = await createProject(
+      { "package.json": manifest({}), "packages/a/package.json": manifest({}), "packages/a/x.ts": "" },
+      { git: true, commit: true },
+    );
+    await rm(path.join(root, "packages/a/package.json"));
+    const project = await loadProject(root);
+    expect(project.files).not.toContain("packages/a/package.json");
+    expect(project.files).toContain("packages/a/x.ts");
+    expect(project.workspaces.map((workspace) => workspace.dir)).toEqual(["."]);
+    expect(project.findings).toEqual([]);
   });
 
   it("picks the nearest owning workspace", async () => {

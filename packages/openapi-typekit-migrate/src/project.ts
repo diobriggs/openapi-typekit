@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { load } from "js-yaml";
 import * as git from "./git.ts";
-import type { UpstreamName } from "./model.ts";
+import type { Finding, UpstreamName } from "./model.ts";
 import { REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
 
 /** One `package.json` and what the project knows about the packages around it. */
@@ -24,6 +24,8 @@ export interface Project {
   /** Every file the tool may read or rewrite, relative to the root and written with `/` separators. */
   readonly files: readonly string[];
   readonly workspaces: readonly Workspace[];
+  /** Manifests that could not be read and were left out, for the report. */
+  readonly findings: readonly Finding[];
   readonly packageManager: "npm" | "pnpm" | "yarn" | "bun" | undefined;
   readonly git: { readonly inWorkTree: boolean; readonly clean: boolean };
 }
@@ -163,15 +165,16 @@ export function installedVersion(project: Project, workspace: Workspace, name: s
   return resolveInstalled(project.root, workspace.dir, name);
 }
 
-async function readWorkspace(root: string, manifestPath: string): Promise<Workspace> {
+/** Reads one manifest, or says why it was left out. */
+async function readWorkspace(root: string, manifestPath: string): Promise<Workspace | Finding> {
   const manifestText = await readFile(path.join(root, manifestPath), "utf8");
   let parsed: unknown;
   try {
     parsed = JSON.parse(manifestText);
   } catch (error) {
-    throw new Error(`${manifestPath} is not valid JSON.`, { cause: error });
+    return unreadable(manifestPath, error instanceof Error ? error.message : String(error));
   }
-  if (!isRecord(parsed)) throw new Error(`${manifestPath} is not a JSON object.`);
+  if (!isRecord(parsed)) return unreadable(manifestPath, "the file does not hold a JSON object");
   const dir = path.posix.dirname(manifestPath);
   const installed: Partial<Record<string, string>> = {};
   for (const name of CHECKED_PACKAGES) {
@@ -181,17 +184,28 @@ async function readWorkspace(root: string, manifestPath: string): Promise<Worksp
   return { dir, manifestPath, manifestText, manifest: parsed, declared: declaredUpstream(parsed), installed };
 }
 
+function unreadable(file: string, reason: string): Finding {
+  return { file, message: `couldn't read this package.json, so it was left out: ${reason}` };
+}
+
 /** Reads the project at `root`: its files, workspaces, package manager and git state. */
 export async function loadProject(root: string): Promise<Project> {
   const inWorkTree = await git.inWorkTree(root);
   const listed = inWorkTree ? await git.listFiles(root) : await walk(root);
   const files = listed.toSorted();
-  const workspaces = await Promise.all(files.filter(isManifestPath).map((file) => readWorkspace(root, file)));
+  const read = await Promise.all(files.filter(isManifestPath).map((file) => readWorkspace(root, file)));
+  const workspaces: Workspace[] = [];
+  const findings: Finding[] = [];
+  for (const entry of read) {
+    if ("dir" in entry) workspaces.push(entry);
+    else findings.push(entry);
+  }
   const packageManager = LOCKFILES.find(([lockfile]) => files.includes(lockfile))?.[1];
   return {
     root,
     files,
     workspaces,
+    findings,
     packageManager,
     git: { inWorkTree, clean: inWorkTree && (await git.isClean(root)) },
   };
