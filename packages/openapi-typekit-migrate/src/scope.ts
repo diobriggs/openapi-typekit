@@ -25,7 +25,9 @@ const FLOORS = {
   queryNotes: "0.5.0",
 } as const;
 
-const GENERATOR_NODE_RANGE = "^22.20.0 || >=24.8.0";
+/** The Node versions openapi-typekit runs on, `^22.20.0 || >=24.8.0`, written once for the check and the message. */
+const GENERATOR_NODE = { twentyTwo: "22.20.0", nextMajor: "23.0.0", twentyFour: "24.8.0" } as const;
+const GENERATOR_NODE_RANGE = `^${GENERATOR_NODE.twentyTwo} || >=${GENERATOR_NODE.twentyFour}`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -33,8 +35,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Whether a Node version is outside what openapi-typekit runs on (`^22.20.0 || >=24.8.0`). */
 function belowGeneratorFloor(version: string): boolean {
-  const inTwentyTwo = !isBelow(version, "22.20.0") && isBelow(version, "23.0.0");
-  return !(inTwentyTwo || !isBelow(version, "24.8.0"));
+  const inTwentyTwo = !isBelow(version, GENERATOR_NODE.twentyTwo) && isBelow(version, GENERATOR_NODE.nextMajor);
+  return !(inTwentyTwo || !isBelow(version, GENERATOR_NODE.twentyFour));
+}
+
+/**
+ * The openapi-typescript version the workspace gets. With none installed and none in a lockfile it is the lowest
+ * version the declared range allows, so `^6.7.0` counts as 6. A range that names no version (`latest`) gives
+ * `undefined`.
+ */
+function generatorVersion(workspace: Workspace): string | undefined {
+  const installed = workspace.installed["openapi-typescript"];
+  if (installed !== undefined) return installed;
+  for (const section of DEPENDENCY_SECTIONS) {
+    const entries = workspace.manifest[section];
+    const range = isRecord(entries) ? entries["openapi-typescript"] : undefined;
+    if (typeof range === "string") return minVersionOfRange(range);
+  }
+  return undefined;
 }
 
 function dependencyNames(workspace: Workspace): string[] {
@@ -99,7 +117,7 @@ function enginesRequirement(workspace: Workspace): string | undefined {
   return `openapi-typekit needs Node ${GENERATOR_NODE_RANGE}, and engines.node in this package.json allows Node ${lowest}.`;
 }
 
-function notesFor(project: Project, migrations: ReadonlyMap<Workspace, ReadonlySet<UpstreamName>>): string[] {
+function notesFor(migrations: ReadonlyMap<Workspace, ReadonlySet<UpstreamName>>): string[] {
   const notes: string[] = [];
   const movers = (name: UpstreamName): Workspace[] =>
     [...migrations].filter(([, names]) => names.has(name)).map(([workspace]) => workspace);
@@ -138,7 +156,7 @@ export function planScope(project: Project, nodeVersion: string): Scope {
   for (const workspace of relevant) {
     const migrating = new Set(workspace.declared);
     const file = workspace.manifestPath;
-    if (migrating.has("openapi-typescript") && isBelow(workspace.installed["openapi-typescript"], "7.0.0")) {
+    if (migrating.has("openapi-typescript") && isBelow(generatorVersion(workspace), "7.0.0")) {
       migrating.delete("openapi-typescript");
       findings.push({ file, message: "Upgrade to openapi-typescript 7 first, then run this again." });
     }
@@ -185,6 +203,6 @@ export function planScope(project: Project, nodeVersion: string): Scope {
   return {
     migrating: (workspace) => migrations.get(workspace) ?? new Set(),
     findings,
-    notes: notesFor(project, migrations),
+    notes: notesFor(migrations),
   };
 }

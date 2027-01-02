@@ -396,4 +396,16 @@ describe("installedManifest", () => {
     expect(installedManifest(project, workspace, "locked")).toBeUndefined();
     expect(installedManifest(project, workspace, "absent")).toBeUndefined();
   });
+
+  it("counts a manifest without a version as installed, while installedVersion has no version for it", async () => {
+    const root = await createProject({
+      "package.json": manifest({ name: "root" }),
+      "_node_modules/bare/package.json": manifest({ name: "bare", peerDependencies: { a: "*" } }),
+    });
+    const project = await loadProject(root);
+    const workspace = project.workspaces[0];
+    if (workspace === undefined) throw new Error("missing workspace");
+    expect(installedManifest(project, workspace, "bare")?.peerDependencies).toEqual({ a: "*" });
+    expect(installedVersion(project, workspace, "bare")).toBeUndefined();
+  });
 });

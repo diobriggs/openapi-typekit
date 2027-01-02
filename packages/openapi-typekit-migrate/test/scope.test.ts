@@ -78,6 +78,64 @@ describe("planScope blockers", () => {
     ]);
   });
 
+  it("leaves a declared openapi-typescript 6 range alone when nothing is installed, and migrates an unreadable range", async () => {
+    const six = await scopeOf({ "package.json": json({ dependencies: { "openapi-typescript": "^6.7.0" } }) });
+    expect(six.scope.migrating(six.workspace).size).toBe(0);
+    expect(six.scope.findings.map((finding) => finding.message)).toContain(
+      "Upgrade to openapi-typescript 7 first, then run this again.",
+    );
+    const tagged = await scopeOf({ "package.json": json({ dependencies: { "openapi-typescript": "latest" } }) });
+    expect([...tagged.scope.migrating(tagged.workspace)]).toEqual(["openapi-typescript"]);
+  });
+
+  it("doesn't treat a release candidate of openapi-typescript 7 as version 6", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { "openapi-typescript": "7.0.0-rc.1" } }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.0.0-rc.1"),
+    });
+    expect([...scope.migrating(workspace)]).toEqual(["openapi-typescript"]);
+  });
+
+  it("the four upstream packages never block each other", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: ALL_FOUR }),
+      "_node_modules/openapi-react-query/package.json": pkg("openapi-react-query", "0.5.4", {
+        peerDependencies: { "openapi-fetch": "^0.17.0", "@tanstack/react-query": "^5.80.0" },
+      }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.4.0"),
+    });
+    expect(scope.migrating(workspace).size).toBe(4);
+    expect(scope.findings).toEqual([]);
+  });
+
+  it("a wrapper that peers on openapi-typescript blocks the generator, and the message is plural for several", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { ...ALL_FOUR, wrapper: "1.0.0", other: "1.0.0" } }),
+      "_node_modules/wrapper/package.json": pkg("wrapper", "1.0.0", {
+        peerDependencies: { "openapi-typescript": "^7.0.0" },
+      }),
+      "_node_modules/other/package.json": pkg("other", "1.0.0", {
+        peerDependencies: { "openapi-fetch": "*" },
+      }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.4.0"),
+    });
+    expect(scope.migrating(workspace).size).toBe(0);
+    expect(scope.findings.map((finding) => finding.message)).toEqual([
+      "wrapper wraps openapi-typescript, so openapi-typescript stays as it is in this workspace.",
+      "other wraps openapi-fetch, so openapi-fetch, openapi-react-query, openapi-typescript-helpers stay as they are in this workspace.",
+    ]);
+  });
+
+  it("reports a missing install per workspace when only some workspaces lack it", async () => {
+    const { scope } = await scopeOf({
+      "package.json": json({ workspaces: ["a", "b"] }),
+      "a/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "b/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "a/_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0"),
+    });
+    expect(scope.findings.map((finding) => finding.file)).toEqual(["b/package.json"]);
+  });
+
   it("says when node_modules is missing", async () => {
     const { workspace, scope } = await scopeOf({
       "package.json": json({ dependencies: { "openapi-fetch": "^0.13.0", wrapper: "1.0.0" } }),

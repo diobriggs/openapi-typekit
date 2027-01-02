@@ -151,7 +151,7 @@ function manifestFromNodeModules(
 ): Readonly<Record<string, unknown>> | undefined {
   for (const folder of ancestors(dir)) {
     const manifest = readJson(path.join(root, folder, "node_modules", name, "package.json"));
-    if (isRecord(manifest) && versionOf(manifest) !== undefined) return manifest;
+    if (isRecord(manifest)) return manifest;
   }
   return undefined;
 }

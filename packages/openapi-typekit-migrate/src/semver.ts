@@ -48,30 +48,35 @@ export function compareVersions(a: string, b: string): number {
   return Math.sign(compareParsed(parse(a) ?? zero, parse(b) ?? zero));
 }
 
-/** Whether `version` is older than `floor`. A missing version, or one that isn't a version, is not below anything. */
+/**
+ * Whether `version` is older than `floor`, by `major.minor.patch` alone: a prerelease of the floor (`7.0.0-rc.1`) is
+ * not below it, because a project on it has already moved to that line. A missing version, or one that isn't a version,
+ * is not below anything.
+ */
 export function isBelow(version: string | undefined, floor: string): boolean {
-  if (version === undefined) return false;
-  const parsed = parse(version);
-  const parsedFloor = parse(floor);
-  return parsed !== undefined && parsedFloor !== undefined && compareParsed(parsed, parsedFloor) < 0;
+  const parsed = version === undefined ? undefined : parse(version);
+  return parsed !== undefined && compareVersions(parsed.numbers.join("."), floor) < 0;
 }
 
 /**
- * The oldest version a range names, for the forms `engines.node` uses (`>=x`, `^x`, `~x`, `x`, and alternatives joined
- * with `||`). It reads the first comparator of each alternative, so `>=20 <25` gives 20.0.0. A range it can't read, such
- * as `*`, gives `undefined`.
+ * The oldest version a range names, for the forms `engines.node` and dependency ranges use (`>=x`, `^x`, `~x`, `x`,
+ * `x.y.x`, and alternatives joined with `||`). It reads the first lower-bound comparator of each alternative (so
+ * `<25 >=20` gives 20.0.0) and returns the oldest of them. A range with no readable lower bound, such as `*`, gives
+ * `undefined`.
  */
 export function minVersionOfRange(range: string): string | undefined {
-  let oldest: { readonly text: string; readonly parsed: ParsedVersion } | undefined;
+  let oldest: string | undefined;
   for (const alternative of range.split("||")) {
-    const comparator = alternative.trim().split(/\s+/)[0] ?? "";
-    const bare = comparator.replace(/^(?:>=|<=|>|<|\^|~|=)+/, "");
-    if (!/^\d/.test(bare)) continue;
-    const parsed = parse(bare);
+    const comparators = alternative
+      .replace(/(>=|<=|>|<|\^|~|=)\s+/g, "$1")
+      .trim()
+      .split(/\s+/);
+    const lower = comparators.find((comparator) => !comparator.startsWith("<"));
+    const bare = lower?.replace(/^(?:>=|>|\^|~|=)+/, "");
+    const parsed = bare !== undefined && /^\d/.test(bare) ? parse(bare) : undefined;
     if (parsed === undefined) continue;
-    if (oldest === undefined || compareParsed(parsed, oldest.parsed) < 0) {
-      oldest = { text: parsed.numbers.join("."), parsed };
-    }
+    const text = parsed.numbers.join(".");
+    if (oldest === undefined || compareVersions(text, oldest) < 0) oldest = text;
   }
-  return oldest?.text;
+  return oldest;
 }

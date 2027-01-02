@@ -21,6 +21,12 @@ describe("isBelow", () => {
     expect(isBelow("workspace:*", "5.2.0")).toBe(false);
     expect(isBelow("5.1.6", "5.2.0")).toBe(true);
   });
+
+  it("compares a prerelease by its numbers, so it is not below its own release", () => {
+    expect(isBelow("7.0.0-rc.1", "7.0.0")).toBe(false);
+    expect(isBelow("5.4.0-beta.1", "5.4.0")).toBe(false);
+    expect(isBelow("5.3.9-beta.1", "5.4.0")).toBe(true);
+  });
 });
 
 describe("minVersionOfRange", () => {
@@ -31,6 +37,12 @@ describe("minVersionOfRange", () => {
     [">=22", "22.0.0"],
     ["~18.2.0", "18.2.0"],
     [">=20.0.0 <25", "20.0.0"],
+    ["<25 >=20", "20.0.0"],
+    [">= 22", "22.0.0"],
+    ["22.x", "22.0.0"],
+    [">=20 <23", "20.0.0"],
+    ["^22.12.0 || >=24", "22.12.0"],
+    ["<25", undefined],
     ["*", undefined],
     ["latest", undefined],
   ])("reads %s", (range, expected) => {
