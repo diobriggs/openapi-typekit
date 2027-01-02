@@ -44,6 +44,11 @@ export interface SimpleCommand {
   readonly words: readonly WordToken[];
   /** Whether the command redirects input or output, so its words aren't all the program is given. */
   readonly redirected: boolean;
+  /**
+   * The control operator just before the command (`&&`, `||`, `;`, `|`, `(`, a line break), which says when it runs;
+   * undefined for the first command.
+   */
+  readonly after: string | undefined;
 }
 
 /** Longest first, so `&&` is read before `&` and `<<<` (a here-string, no body) before `<<`. */
@@ -251,6 +256,7 @@ export function simpleCommands(tokens: readonly ShellToken[]): SimpleCommand[] {
   let words: WordToken[] = [];
   let redirected = false;
   let target = false;
+  let after: string | undefined;
   for (const token of tokens) {
     if (token.kind === "word" && target) {
       target = false;
@@ -263,12 +269,13 @@ export function simpleCommands(tokens: readonly ShellToken[]): SimpleCommand[] {
       redirected = true;
       target = true;
     } else if (token.kind === "operator") {
-      if (words.length > 0) commands.push({ words, redirected });
+      if (words.length > 0) commands.push({ words, redirected, after });
       words = [];
       redirected = false;
       target = false;
+      after = token.value;
     }
   }
-  if (words.length > 0) commands.push({ words, redirected });
+  if (words.length > 0) commands.push({ words, redirected, after });
   return commands;
 }

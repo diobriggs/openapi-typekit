@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rewriteCommandFile } from "../src/command-file-rewrite.ts";
-import type { UpstreamName } from "../src/model.ts";
+import type { GeneratorRun, UpstreamName } from "../src/model.ts";
 
 const GENERATOR_ONLY: ReadonlySet<UpstreamName> = new Set(["openapi-typescript"]);
 const WORKFLOW = ".github/workflows/types.yml";
@@ -134,5 +134,52 @@ describe("rewriteCommandFile", () => {
           "Regenerate the types from this command yourself, because the folder a shell script runs in depends on where it's called from.",
       },
     ]);
+  });
+
+  it.each<[string, string, string, number, GeneratorRun["chain"]]>([
+    [
+      "a command after the generator on its line",
+      WORKFLOW,
+      "jobs:\n  a:\n    steps:\n      - run: npx openapi-typescript openapi.yaml -o src/api.d.ts && npx prettier --write src\n",
+      4,
+      { commands: ["npx prettier --write src"], rerun: { kind: "workflow" } },
+    ],
+    [
+      "a later line of its recipe",
+      "Makefile",
+      "types: openapi.yaml\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n\n\tprettier --write src/api.d.ts\nlint:\n\teslint .\n",
+      2,
+      { commands: ["prettier --write src/api.d.ts"], rerun: { kind: "make", target: "types" } },
+    ],
+    [
+      "a later line of its step",
+      WORKFLOW,
+      "jobs:\n  a:\n    steps:\n      - run: |\n          npm ci\n          npx openapi-typescript openapi.yaml -o src/api.d.ts\n          git diff --exit-code\n      - run: npm test\n",
+      6,
+      { commands: ["git diff --exit-code"], rerun: { kind: "workflow" } },
+    ],
+    [
+      "a recipe whose target the tool can't name",
+      "Makefile",
+      "$(OUT): openapi.yaml\n\topenapi-typescript openapi.yaml -o src/api.d.ts && touch $@\n",
+      2,
+      { commands: ["touch $@"], rerun: { kind: "make", target: undefined } },
+    ],
+  ])("says what else its script runs after the generator: %s", (_, file, text, line, chain) => {
+    const [run, ...others] = rewriteCommandFile(file, text, GENERATOR_ONLY).generatorRuns;
+
+    expect(others).toEqual([]);
+    expect(run).toMatchObject({ source: { file, line }, chain });
+  });
+
+  it("doesn't count another generator call, or a command in another recipe, as more of the script", () => {
+    const result = rewriteCommandFile(
+      "Makefile",
+      "types:\n\topenapi-typescript a.yaml -o a.d.ts\n\topenapi-typescript b.yaml -o b.d.ts\nlint:\n\teslint .\n",
+      GENERATOR_ONLY,
+    );
+
+    expect(result.generatorRuns.map((run) => run.chain)).toEqual([undefined, undefined]);
+    expect(result.generatorRuns[0]).not.toHaveProperty("chain");
   });
 });

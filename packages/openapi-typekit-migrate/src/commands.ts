@@ -1,7 +1,7 @@
 import { commandRun, type PackageArgument } from "./command-invocation.ts";
 import { runOutput } from "./generator-args.ts";
 import { mentions } from "./mentions.ts";
-import type { GeneratorRun, UpstreamName } from "./model.ts";
+import type { GeneratorRun, ScriptRerun, UpstreamName } from "./model.ts";
 import {
   FIRST_MIGRATED_GENERATOR,
   HELPERS,
@@ -19,7 +19,12 @@ import { VERSIONS } from "./versions.generated.ts";
 export interface GeneratorCall extends Pick<GeneratorRun, "args" | "baselineArgs"> {
   /** Whether a `cd` or `pushd` earlier on the line moves the call to a folder the tool doesn't follow. */
   readonly afterFolderChange: boolean;
+  /** The other commands that run after the call on its line when it succeeds, as written (see `commandsAfter`). */
+  readonly followedBy: readonly string[];
 }
+
+/** Where a generator call sits on its line. */
+type CallPlace = Pick<GeneratorCall, "afterFolderChange" | "followedBy">;
 
 /** What rewriting one command line gives. */
 export interface CommandLineResult {
@@ -48,6 +53,11 @@ export interface CommandLineResult {
    * the later lines of a script that runs in one shell.
    */
   readonly changesFolder: boolean;
+  /**
+   * What the line runs besides generator calls, as written, whether or not it is `readable`: what else a script does
+   * after a generator call on an earlier line.
+   */
+  readonly otherCommands: readonly string[];
 }
 
 /** The edits, the words the rules read (so a name in them isn't a stray mention), and the generator calls found. */
@@ -77,17 +87,22 @@ const MAJORS = new Map(
 export function rewriteCommandLine(line: string, migrating: ReadonlySet<UpstreamName>): CommandLineResult {
   const tokens = shellTokens(line);
   const rewrite: Rewrite = { edits: [], handled: [], generatorCalls: [], generatorCount: 0 };
+  const commands = simpleCommands(tokens);
   let changesFolder = false;
-  for (const command of simpleCommands(tokens)) {
+  for (const [index, command] of commands.entries()) {
     const { start, program, packages, script } = commandRun(line, command.words);
     if (script !== undefined) rewrite.handled.push(script);
     rewritePackages(line, tokens, packages, migrating, rewrite);
     const value = program === undefined ? undefined : command.words[program]?.value;
     if (program !== undefined && value !== undefined && migrating.has(GENERATOR) && isGenerator(value)) {
-      rewriteGenerator(line, tokens, command, program, rewrite, changesFolder);
+      const followedBy = commandsAfter(line, commands, index);
+      rewriteGenerator(line, tokens, command, program, rewrite, { afterFolderChange: changesFolder, followedBy });
     }
     changesFolder ||= FOLDER_CHANGES.has(command.words[start]?.value ?? "");
   }
+  const otherCommands = commands
+    .filter((command) => !runsGenerator(line, command))
+    .map((command) => textOf(line, command));
   const found = mentions(line, migrating);
   const readable = found.every((mention) =>
     rewrite.handled.some((range) => range.start <= mention.start && mention.end <= range.end),
@@ -101,6 +116,7 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
       generatorCalls: [],
       manualGeneratorCalls: found.filter((mention) => mention.name === GENERATOR).length,
       changesFolder,
+      otherCommands,
     };
   }
   const edits = [...rewrite.edits].sort((a, b) => a.start - b.start);
@@ -113,17 +129,67 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
     generatorCalls: rewrite.generatorCalls,
     manualGeneratorCalls: rewrite.generatorCount - rewrite.generatorCalls.length,
     changesFolder,
+    otherCommands,
   };
 }
 
-/** The run of a generator call from `cwd` (relative to the project root), for the command written at `source`. */
-export function generatorRun(call: GeneratorCall, cwd: string, source: GeneratorRun["source"]): GeneratorRun {
+/**
+ * The run of a generator call from `cwd` (relative to the project root), for the command written at `source`, with the
+ * `commands` its script runs after it and how the person reruns that script.
+ */
+export function generatorRun(
+  call: GeneratorCall,
+  cwd: string,
+  source: GeneratorRun["source"],
+  commands: readonly string[],
+  rerun: ScriptRerun,
+): GeneratorRun {
   const { args, baselineArgs } = call;
-  return { cwd, args, ...(baselineArgs === undefined ? {} : { baselineArgs }), output: runOutput(cwd, args), source };
+  return {
+    cwd,
+    args,
+    ...(baselineArgs === undefined ? {} : { baselineArgs }),
+    output: runOutput(cwd, args),
+    source,
+    ...(commands.length === 0 ? {} : { chain: { commands, rerun } }),
+  };
 }
 
 function isGenerator(value: string): boolean {
   return value === GENERATOR || value.startsWith(`${GENERATOR}@`) || GENERATOR_PATH.test(value);
+}
+
+function runsGenerator(line: string, command: SimpleCommand): boolean {
+  const { program } = commandRun(line, command.words);
+  const value = program === undefined ? undefined : command.words[program]?.value;
+  return value !== undefined && isGenerator(value);
+}
+
+/**
+ * The commands after the one at `index` that run when it succeeds, as written, other than generator calls, which write
+ * files of their own. A command after `||` runs only when the one before it failed, which the shell knows for the call
+ * itself until another command has run; every other operator runs what follows.
+ */
+function commandsAfter(line: string, commands: readonly SimpleCommand[], index: number): string[] {
+  const after: string[] = [];
+  let succeeded = true;
+  for (const command of commands.slice(index + 1)) {
+    if (succeeded && command.after === "||") continue;
+    succeeded = false;
+    if (!runsGenerator(line, command)) after.push(textOf(line, command));
+  }
+  return after;
+}
+
+/** A command's words as written, with line continuations and runs of blanks read as one space, for a message. */
+function textOf(line: string, command: SimpleCommand): string {
+  const first = command.words[0];
+  const last = command.words.at(-1);
+  if (first === undefined || last === undefined) return "";
+  return line
+    .slice(first.start, last.end)
+    .replace(/\\\r?\n/g, " ")
+    .replace(/\s+/g, " ");
 }
 
 function rewriteGenerator(
@@ -132,7 +198,7 @@ function rewriteGenerator(
   command: SimpleCommand,
   program: number,
   rewrite: Rewrite,
-  afterFolderChange: boolean,
+  place: CallPlace,
 ): void {
   const words = command.words;
   const word = words[program];
@@ -160,7 +226,7 @@ function rewriteGenerator(
   if (command.redirected || !words.every((each) => each.plain)) return;
   const written = words.slice(program + 1).map((arg) => arg.value);
   rewrite.generatorCalls.push(
-    written.length === args.length ? { args, afterFolderChange } : { args, baselineArgs: written, afterFolderChange },
+    written.length === args.length ? { args, ...place } : { args, baselineArgs: written, ...place },
   );
 }
 

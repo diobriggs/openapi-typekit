@@ -499,6 +499,7 @@ describe("rewriteManifest", () => {
         baselineArgs: ["./openapi.yaml", "-o", "./src/api.d.ts", "--default-non-nullable", "false"],
         output: "packages/api/src/api.d.ts",
         source: { file, line: 3 },
+        chain: { commands: ["prettier --write src"], rerun: { kind: "script", name: "generate" } },
       },
       {
         cwd: "packages/api",

@@ -3,7 +3,7 @@ import { applyCommandEdits, commandFileKind, commandLines, type CommandLocation 
 import { generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { attachedOutputFlag } from "./generator-args.ts";
 import { listOf, mentions } from "./mentions.ts";
-import type { Finding, GeneratorRun, UpstreamName } from "./model.ts";
+import type { Finding, GeneratorRun, ScriptRerun, UpstreamName } from "./model.ts";
 import type { TextEdit } from "./text-edits.ts";
 
 /** What rewriting one Makefile, shell script or GitHub workflow gives. */
@@ -48,13 +48,17 @@ export function rewriteCommandFile(
 ): CommandFileResult {
   const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [], movedScripts: new Set() };
   const edited: (readonly [CommandLocation, readonly TextEdit[]])[] = [];
-  for (const location of commandLines(file, text)) {
-    if (!location.readable) {
+  const locations = commandLines(file, text);
+  const results = locations.map((location) =>
+    location.readable ? rewriteCommandLine(location.text, migrating) : undefined,
+  );
+  for (const [index, location] of locations.entries()) {
+    const result = results[index];
+    if (result === undefined) {
       reportUnreadable(rewrite, location);
       continue;
     }
-    const result = rewriteCommandLine(location.text, migrating);
-    recordCalls(rewrite, location, result);
+    recordCalls(rewrite, location, result, laterCommands(locations, results, index));
     if (result.changesFolder) rewrite.movedScripts.add(location.script);
     if (result.changed) edited.push([location, result.edits]);
   }
@@ -72,10 +76,33 @@ export function rewriteCommandFile(
   };
 }
 
-/** Lists the generator calls of a command the tool read, and reports the ones it leaves to the person. */
-function recordCalls(rewrite: Rewrite, location: CommandLocation, result: CommandLineResult): void {
+/**
+ * What the script of the command at `index` runs on its later lines (see `CommandLocation.script`), which runs after
+ * a generator call on that command's line.
+ */
+function laterCommands(
+  locations: readonly CommandLocation[],
+  results: readonly (CommandLineResult | undefined)[],
+  index: number,
+): string[] {
+  const script = locations[index]?.script;
+  return locations.flatMap((location, later) =>
+    later > index && location.script === script ? (results[later]?.otherCommands ?? []) : [],
+  );
+}
+
+/**
+ * Lists the generator calls of a command the tool read, with what the rest of its script runs after them (`later`),
+ * and reports the ones it leaves to the person.
+ */
+function recordCalls(
+  rewrite: Rewrite,
+  location: CommandLocation,
+  result: CommandLineResult,
+  later: readonly string[],
+): void {
   if (result.generatorCalls.length > 0) {
-    recordRuns(rewrite, location, result.generatorCalls, runFolder(rewrite.file, location));
+    recordRuns(rewrite, location, result.generatorCalls, runFolder(rewrite.file, location), later);
   }
   if (!result.readable) {
     const names = listOf(namedPackages(rewrite, location));
@@ -96,9 +123,12 @@ function recordRuns(
   location: CommandLocation,
   calls: CommandLineResult["generatorCalls"],
   place: RunFolder,
+  later: readonly string[],
 ): void {
   const written = location.workingDirectory ?? ".";
   const movedBefore = rewrite.movedScripts.has(location.script);
+  const rerun: ScriptRerun =
+    commandFileKind(rewrite.file) === "workflow" ? { kind: "workflow" } : { kind: "make", target: location.target };
   for (const call of calls) {
     const attached = attachedOutputFlag(call.args);
     if (attached !== undefined) {
@@ -132,7 +162,8 @@ function recordRuns(
         `The tool can't tell which folder ${written} is, so it didn't run this step's command. Regenerate its types yourself.`,
       );
     } else {
-      rewrite.generatorRuns.push(generatorRun(call, place.folder, { file: rewrite.file, line: location.line }));
+      const source = { file: rewrite.file, line: location.line };
+      rewrite.generatorRuns.push(generatorRun(call, place.folder, source, [...call.followedBy, ...later], rerun));
     }
   }
 }

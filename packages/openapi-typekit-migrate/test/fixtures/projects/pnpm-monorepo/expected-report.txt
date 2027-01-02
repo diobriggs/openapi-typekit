@@ -29,6 +29,8 @@ Regenerated
     See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required.
 
 Needs you
+  .github/workflows/ci.yml:15
+    The workflow step also runs `git diff --exit-code` after the generator, so the tool leaves packages/api/src/schema.d.ts as it is. Regenerate it by running the workflow step at .github/workflows/ci.yml:15.
   packages/api/src/index.ts:1
     openapi-typekit-fetch/helpers doesn't export GetValueWithDefault. Use FilterKeys.
     See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.

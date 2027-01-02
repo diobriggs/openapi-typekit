@@ -318,6 +318,33 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await readFile(output, "utf8")).toBe(await typesFrom(TYPEKIT_CLI, root, ["openapi.yaml"]));
     });
 
+    it("compares a command that runs more after the generator, but leaves its output as it is", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
+      const run: GeneratorRun = {
+        ...RUN,
+        chain: { commands: ["prettier --write src/api.d.ts"], rerun: { kind: "script", name: "generate" } },
+      };
+
+      const [result] = await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI, packageManager: "yarn" });
+
+      expect(result).toEqual({
+        run,
+        ran: true,
+        baseline: "fresh",
+        comparison: DEFAULTS_COMPARISON,
+        written: false,
+        findings: [
+          {
+            file: "package.json",
+            line: 3,
+            message:
+              'The "generate" script also runs `prettier --write src/api.d.ts` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `yarn run generate`.',
+          },
+        ],
+      });
+      expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// formatted\n");
+    });
+
     it("falls back to the file on disk without openapi-typescript", async () => {
       const root = await projectWith({}, { upstream: false });
       await mkdir(path.join(root, "src"));

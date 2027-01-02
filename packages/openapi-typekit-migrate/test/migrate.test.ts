@@ -296,6 +296,33 @@ describe("migrate", () => {
     expect(await readFile(path.join(root, "src", "lib", "api", "schema.d.ts"), "utf8")).toBe("// the root's own\n");
   });
 
+  it("leaves the types of a script that formats them after the generator to the script", async () => {
+    const files = {
+      ...GENERATING,
+      "package.json": json({
+        scripts: { generate: "openapi-typescript openapi.yaml -o src/api.d.ts && prettier --write src/api.d.ts" },
+        devDependencies: { "openapi-typescript": "^7.13.0" },
+      }),
+      "src/api.d.ts": "// formatted by prettier\n",
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+    };
+    const root = await createProject(files, { git: true, commit: true });
+
+    const outcome = await migrate(options(root, { write: true }));
+
+    expect(outcome.regenerated.map((result) => result.written)).toEqual([false]);
+    expect(outcome.findings).toContainEqual({
+      file: "package.json",
+      line: 3,
+      message:
+        'The "generate" script also runs `prettier --write src/api.d.ts` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `pnpm run generate`.',
+    });
+    expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// formatted by prettier\n");
+    expect(await readFile(path.join(root, "package.json"), "utf8")).toContain(
+      '"generate": "openapi-typekit openapi.yaml -o src/api.d.ts && prettier --write src/api.d.ts"',
+    );
+  });
+
   it("names a finding's line in the file as it is without write, and as rewritten with write", async () => {
     const manifest = [
       "{",

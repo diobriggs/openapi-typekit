@@ -150,6 +150,7 @@ describe("rewriteCommandLine", () => {
         generatorCalls: [],
         manualGeneratorCalls: 0,
         changesFolder: false,
+        otherCommands: [line],
       });
     }
   });
@@ -165,8 +166,9 @@ describe("rewriteCommandLine", () => {
         args: ["./my api.yaml", "-o", "src/api.d.ts", "--alphabetize"],
         baselineArgs: ["./my api.yaml", "-o", "src/api.d.ts", "--default-non-nullable", "false", "--alphabetize"],
         afterFolderChange: false,
+        followedBy: [],
       },
-      { args: ["b.yaml", "-o", "b.ts"], afterFolderChange: false },
+      { args: ["b.yaml", "-o", "b.ts"], afterFolderChange: false, followedBy: [] },
     ]);
     expect(result.generatorCalls[1]).not.toHaveProperty("baselineArgs");
   });
@@ -225,6 +227,7 @@ describe("rewriteCommandLine", () => {
       generatorCalls: [],
       manualGeneratorCalls: 1,
       changesFolder: false,
+      otherCommands: ["echo openapi-fetch"],
     });
   });
 
@@ -250,7 +253,7 @@ describe("rewriteCommandLine", () => {
 
     expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && openapi-typescript $B -o b.ts", ALL)).toMatchObject(
       {
-        generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"], afterFolderChange: false }],
+        generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"], afterFolderChange: false, followedBy: [] }],
         manualGeneratorCalls: 1,
       },
     );
@@ -290,10 +293,12 @@ describe("rewriteCommandLine", () => {
           args: ["a.yaml", "-o", "b.ts"],
           baselineArgs: ["a.yaml", "-o", "b.ts", "--default-non-nullable"],
           afterFolderChange: false,
+          followedBy: [],
         },
       ],
       manualGeneratorCalls: 0,
       changesFolder: false,
+      otherCommands: [],
     });
   });
 
@@ -316,6 +321,40 @@ describe("rewriteCommandLine", () => {
       generatorCalls: [],
       manualGeneratorCalls: 0,
       changesFolder: false,
+      otherCommands: ["npm i openapi-fetch openapi-typescript"],
     });
+  });
+
+  test("followedBy lists the commands that run after a generator call when it succeeds, other than generator calls", () => {
+    const followers = (line: string): readonly (readonly string[])[] =>
+      rewriteCommandLine(line, ALL).generatorCalls.map((call) => call.followedBy);
+
+    expect(followers("openapi-typescript a.yaml -o a.ts && prettier --write a.ts")).toEqual([
+      ["prettier --write a.ts"],
+    ]);
+    expect(followers("openapi-typescript a.yaml -o a.ts | tee log.txt")).toEqual([["tee log.txt"]]);
+    expect(followers("openapi-typescript a.yaml -o a.ts && \\\n  prettier   --write a.ts")).toEqual([
+      ["prettier --write a.ts"],
+    ]);
+    // After `||`, a command runs only when the one before failed, until another command has run.
+    expect(followers("openapi-typescript a.yaml -o a.ts || exit 1")).toEqual([[]]);
+    expect(followers("openapi-typescript a.yaml -o a.ts || echo failed; eslint --fix a.ts")).toEqual([
+      ["eslint --fix a.ts"],
+    ]);
+    expect(followers("openapi-typescript a.yaml -o a.ts && echo ok || echo failed")).toEqual([
+      ["echo ok", "echo failed"],
+    ]);
+    // Another generator call writes its own file, so it isn't what else the command runs.
+    expect(followers("openapi-typescript a.yaml -o a.ts && npx openapi-typescript b.yaml -o b.ts")).toEqual([[], []]);
+    expect(followers("npm ci && openapi-typescript a.yaml -o a.ts")).toEqual([[]]);
+  });
+
+  test("otherCommands lists what the line runs besides generator calls, also on a line it can't read", () => {
+    expect(
+      rewriteCommandLine("npm ci && openapi-typescript a.yaml -o a.ts && prettier --write a.ts", ALL).otherCommands,
+    ).toEqual(["npm ci", "prettier --write a.ts"]);
+    expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts; echo openapi-fetch > x", ALL).otherCommands).toEqual([
+      "echo openapi-fetch",
+    ]);
   });
 });

@@ -189,8 +189,8 @@ function fromPnpmLockfile(lock: unknown, dir: string, name: string): string | un
 }
 
 /**
- * The version of `name` a workspace gets: the nearest `node_modules/<name>/package.json` from the workspace folder up to
- * the project root, then the npm or pnpm lockfile for a project that isn't installed yet.
+ * The version of `name` a workspace gets: the nearest `node_modules/<name>/package.json` from the workspace folder up
+ * to the project root, then the npm or pnpm lockfile for a project that isn't installed yet.
  */
 function resolveInstalled(root: string, lockfiles: Lockfiles, dir: string, name: string): string | undefined {
   return (

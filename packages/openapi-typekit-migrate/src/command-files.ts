@@ -35,10 +35,12 @@ export interface CommandLocation {
    */
   readonly workingDirectory: string | undefined;
   /**
-   * The script the command is part of, numbered in the file: one Makefile recipe, one workflow step's `run`, or the whole
-   * of a shell script. What a command does to the shell, such as a `cd`, can reach the commands after it in its script.
+   * The script the command is part of, numbered in the file: one Makefile recipe, one workflow step's `run`, or the
+   * whole of a shell script. What a command does, such as a `cd`, can reach the commands after it in its script.
    */
   readonly script: number;
+  /** For a Makefile recipe, the first target of its rule when it is written plainly, which `make <target>` runs. */
+  readonly target: string | undefined;
 }
 
 /** The files whose every line is reported when it names a migrating package, matched on the file name. */
@@ -192,6 +194,7 @@ function location(
     readable: true,
     workingDirectory: undefined,
     script,
+    target: undefined,
   };
 }
 
@@ -204,22 +207,38 @@ function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLoca
   let recipe: { readonly line: number; readonly start: number } | undefined;
   let continued = false;
   let script = 0;
+  let target: string | undefined;
   for (const [index, line] of lines.entries()) {
     const content = text.slice(line.start, line.end);
     if (!continued) {
       const prefix = /^\t[\s@+-]*/.exec(content);
       recipe = prefix === null ? undefined : { line: index + 1, start: line.start + prefix[0].length };
-      if (prefix === null && content.trim() !== "" && !content.startsWith("#")) script += 1;
+      if (prefix === null && content.trim() !== "" && !content.startsWith("#")) {
+        script += 1;
+        target = ruleTarget(content);
+      }
     }
     continued = /(?<!\\)(?:\\\\)*\\$/.test(content);
     if (recipe !== undefined && (!continued || index === lines.length - 1)) {
       if (recipe.start < line.end && text.charAt(recipe.start) !== "#") {
-        locations.push(location(text, recipe.line, { start: recipe.start, end: line.end }, [], script));
+        const found = location(text, recipe.line, { start: recipe.start, end: line.end }, [], script);
+        locations.push({ ...found, target });
       }
       recipe = undefined;
     }
   }
   return locations;
+}
+
+/**
+ * The first target a rule line names (`types: openapi.yaml` names `types`), when it is a plain name; undefined for a
+ * variable assignment (`SPEC := …`), a target built from variables or a pattern (`$(OUT):`, `%.d.ts:`), and any other
+ * line.
+ */
+function ruleTarget(line: string): string | undefined {
+  const targets = /^([^:#=\s][^:#=]*?)\s*::?(?!=)/.exec(line)?.[1];
+  const first = targets?.split(/\s+/)[0];
+  return first === undefined || /[$%]/.test(first) ? undefined : first;
 }
 
 /**

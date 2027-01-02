@@ -35,7 +35,27 @@ export interface GeneratorRun {
   readonly output: string | undefined;
   /** Where the command is written. */
   readonly source: { readonly file: string; readonly line: number };
+  /**
+   * The other commands its script runs after the generator, when there are any. The generator's output alone isn't
+   * what the script leaves (a formatter may run on it), so the tool compares it but doesn't write it.
+   */
+  readonly chain?: ScriptChain;
 }
+
+/** The commands a script runs after a generator call, as written, and how the person reruns the whole script. */
+export interface ScriptChain {
+  readonly commands: readonly string[];
+  readonly rerun: ScriptRerun;
+}
+
+/**
+ * How the person reruns the script a generator call is in: a package.json script, from the run's folder; a Makefile
+ * recipe, by its rule's first target when it is written plainly; or a workflow step.
+ */
+export type ScriptRerun =
+  | { readonly kind: "script"; readonly name: string }
+  | { readonly kind: "make"; readonly target: string | undefined }
+  | { readonly kind: "workflow" };
 
 /** What a project's workspaces do with each upstream package, for the settings they share (overrides, catalogs). */
 export interface ProjectScope {

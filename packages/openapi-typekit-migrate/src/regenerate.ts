@@ -7,9 +7,11 @@ import { compareGenerated, type GeneratedComparison } from "./generated-diff.ts"
 import { generatorChecks, generatorInput } from "./generator-args.ts";
 import { generate } from "./generator-process.ts";
 import { isIgnored } from "./git.ts";
+import type { PackageManager } from "./install.ts";
 import type { Finding, GeneratorRun } from "./model.ts";
 import { isRecord } from "./project.ts";
 import { blockingConfig } from "./redocly-config.ts";
+import { chainedMessage } from "./script-rerun.ts";
 
 /** What regenerating the types of one generator command gave. */
 export interface RegenerationResult {
@@ -37,6 +39,11 @@ export interface RegenerateOptions {
   readonly timeoutMs?: number;
   /** Called with a command's output file just before its generators run, so a caller can show progress. */
   readonly onRegenerate?: (output: string) => void;
+  /**
+   * The package manager whose `run` a finding names for rerunning a package.json script; npm when the project has no
+   * lockfile.
+   */
+  readonly packageManager?: PackageManager | undefined;
 }
 
 /** What is taken for one command before anything is written. */
@@ -75,11 +82,12 @@ export function defaultTypekitCli(): string {
 /**
  * Regenerates the types of each command with openapi-typekit and compares them with openapi-typescript's, in the
  * order the commands come. Each generator writes to a temporary file outside the project; with `write`,
- * openapi-typekit's output then replaces the command's output file, unless git ignores that file or it doesn't exist
- * yet, since a file the project never had may belong somewhere else (a command whose folder the tool got wrong). A command that can't
- * be pointed at a temporary file, or that writes outside the project or through a link, isn't run. A generator that
- * fails is reported with the first lines it printed, and a file the tool can't read or write is reported on its
- * command, so one command's problem never stops the others.
+ * openapi-typekit's output then replaces the command's output file, unless git ignores that file, it doesn't exist yet
+ * (a file the project never had may belong in another folder), or the command's script runs more after the generator
+ * (a formatter, say), whose work the raw output would undo. A command that can't be pointed at a temporary file, or
+ * that writes outside the project or through a link, isn't run. A generator that fails is reported with the first
+ * lines it printed, and a file the tool can't read or write is reported on its command, so one command's problem
+ * never stops the others.
  */
 export async function regenerate(
   root: string,
@@ -232,8 +240,10 @@ async function finish(
     findings.push(
       findingAt(run, `${output} doesn't exist yet, so the tool doesn't create it. Regenerate it yourself.`),
     );
+  } else if (run.chain !== undefined) {
+    findings.push(findingAt(run, chainedMessage(run, run.chain, output, options.packageManager)));
   }
-  const writes = options.write && !ignored && !missing;
+  const writes = options.write && !ignored && !missing && run.chain === undefined;
   const problem = writes ? await writeOutput(target, candidate.types) : undefined;
   if (problem !== undefined) {
     findings.push(findingAt(run, `The tool couldn't write ${output} (${problem.code}), so the file stays as it is.`));

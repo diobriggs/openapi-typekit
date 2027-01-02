@@ -68,11 +68,11 @@ const DEPENDENCY_FILES: ReadonlySet<string> = new Set(["package.json", "pnpm-wor
 /**
  * Moves the project at `options.root` to the openapi-typekit packages, or with `write` false reports what that would
  * change. A folder that is part of a larger project (see `enclosingProject`) is refused, since migrating part of it
- * would leave the rest on the old packages with the install they share. Every change is worked out from the files as they are before any is written, so a problem found on the way
- * leaves the project untouched. With `write`, the changes are written, then the types are regenerated over their
- * output files, then the package manager installs once at the root. Without it, the generators write only to
- * temporary files and nothing in the project changes. Findings name lines in the files as they are when the report
- * is read: as they were without `write`, as rewritten with it.
+ * would leave the rest on the old packages with the install they share. Every change is worked out from the files as
+ * they are before any is written, so a problem found on the way leaves the project untouched. With `write`, the
+ * changes are written, then the types are regenerated over their output files, then the package manager installs once
+ * at the root. Without it, the generators write only to temporary files and nothing in the project changes. Findings
+ * name lines in the files as they are when the report is read: as they were without `write`, as rewritten with it.
  */
 export async function migrate(options: MigrateOptions): Promise<MigrationOutcome> {
   const root = path.resolve(options.root);
@@ -95,6 +95,7 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
       : await regenerate(root, plan.generatorRuns, {
           write: options.write,
           typekitCli,
+          packageManager: project.packageManager,
           onRegenerate: (output) => options.onProgress?.(`Regenerating ${output}`),
         });
   const install = options.write && plan.changes.length > 0 ? await installAfter(project, options) : undefined;

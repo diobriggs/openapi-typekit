@@ -3,6 +3,7 @@ import { attachedOutputFlag } from "./generator-args.ts";
 import { valueAt, type JsonMember, type JsonString } from "./json-edit.ts";
 import { report, touchesDuplicate, type ManifestRewrite } from "./manifest-rewrite.ts";
 import { listOf, mentions } from "./mentions.ts";
+import type { ScriptRerun } from "./model.ts";
 import { lineAt } from "./text-edits.ts";
 
 /** A script and what rewriting its command gives. */
@@ -48,7 +49,8 @@ function recordScript(rewrite: ManifestRewrite, { member, command, result }: Scr
       continue;
     }
     const source = { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) };
-    rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source));
+    const rerun: ScriptRerun = { kind: "script", name: member.key.value };
+    rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source, call.followedBy, rerun));
   }
   if (!result.readable) {
     const names = [...new Set(mentions(command.value, migrating).map((mention) => mention.name))];
