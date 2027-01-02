@@ -1,5 +1,7 @@
 # openapi-typekit
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/diobriggs/openapi-typekit/badge)](https://scorecard.dev/viewer/?uri=github.com/diobriggs/openapi-typekit)
+
 Maintained TypeScript tooling for OpenAPI documents.
 
 | Package                                                             | What it does                                                                                                                                                             |
