@@ -1,6 +1,7 @@
 /**
  * Splits shell text into words and operators the way a POSIX shell does, keeping each token's exact place in the
- * text, so a rewrite can replace just the words it changes and leave every other character as it was.
+ * text, so a rewrite can replace just the words it changes and leave every other character as it was, and groups the
+ * words into simple commands.
  *
  * It reads quotes, backslash escapes, line continuations, comments and here-documents, and expands nothing. A word
  * the shell would change before passing it on is marked as not plain, and `$(…)`, `${…}` and backticks are skipped
@@ -38,6 +39,13 @@ interface SpanToken {
 
 export type ShellToken = WordToken | OperatorToken | SpanToken;
 
+/** A simple command: the words between control operators, without redirections and their targets. */
+export interface SimpleCommand {
+  readonly words: readonly WordToken[];
+  /** Whether the command redirects input or output, so its words aren't all the program is given. */
+  readonly redirected: boolean;
+}
+
 /** Longest first, so `&&` is read before `&` and `<<<` (a here-string, no body) before `<<`. */
 const OPERATORS = "<<< <<- &>> && || ;; |& &> << <> <& >> >& >| ; | & ( ) < >".split(" ");
 const WORD_ENDS = new Set([" ", "\t", ";", "&", "|", "<", ">", "(", ")"]);
@@ -45,8 +53,8 @@ const GLOBS = new Set(["*", "?", "["]);
 /** The characters a backslash escapes inside double quotes; before anything else it stays. */
 const DOUBLE_QUOTE_ESCAPES = new Set(["$", "`", '"', "\\"]);
 
-/** Whether an operator redirects input or output, which makes the command's words differ from what it is given. */
-export function isRedirection(operator: string): boolean {
+/** Whether an operator redirects input or output. */
+function isRedirection(operator: string): boolean {
   return operator.startsWith("<") || operator.startsWith(">") || operator.startsWith("&>");
 }
 
@@ -235,4 +243,32 @@ function closingBacktick(text: string, start: number, to: number): number {
     index += char === "\\" ? 2 : 1;
   }
   return to;
+}
+
+/** The simple commands of a command line, in order. */
+export function simpleCommands(tokens: readonly ShellToken[]): SimpleCommand[] {
+  const commands: SimpleCommand[] = [];
+  let words: WordToken[] = [];
+  let redirected = false;
+  let target = false;
+  for (const token of tokens) {
+    if (token.kind === "word" && target) {
+      target = false;
+    } else if (token.kind === "word") {
+      words.push(token);
+    } else if (token.kind === "operator" && isRedirection(token.value)) {
+      // A file descriptor number written against the operator, as in `2>`, belongs to the redirection.
+      const last = words.at(-1);
+      if (last?.end === token.start && /^\d+$/.test(last.value)) words.pop();
+      redirected = true;
+      target = true;
+    } else if (token.kind === "operator") {
+      if (words.length > 0) commands.push({ words, redirected });
+      words = [];
+      redirected = false;
+      target = false;
+    }
+  }
+  if (words.length > 0) commands.push({ words, redirected });
+  return commands;
 }

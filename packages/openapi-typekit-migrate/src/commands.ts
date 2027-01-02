@@ -1,12 +1,18 @@
-import type { Finding, UpstreamName } from "./model.ts";
+import type { UpstreamName } from "./model.ts";
 import { REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
-import { isRedirection, shellTokens, type ShellToken, type WordToken } from "./shell-words.ts";
+import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
+import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
 import { VERSIONS } from "./versions.generated.ts";
 
 /** What rewriting one command line gives. */
 export interface CommandLineResult {
   /** The rewritten line, or the line as it was when it isn't `readable`. */
   readonly text: string;
+  /**
+   * The changes that make `text`, as ranges of the input line, so a caller can apply them where the line sits in a
+   * file without moving anything else. Empty when the line isn't `readable`.
+   */
+  readonly edits: readonly TextEdit[];
   readonly changed: boolean;
   /** False when a migrating package is named somewhere the rules don't read, so the line is left for the person. */
   readonly readable: boolean;
@@ -15,41 +21,24 @@ export interface CommandLineResult {
    * openapi-typekit removed. A call with shell features (`$`, backticks, globs, redirections) is renamed, not listed.
    */
   readonly generatorArgs: readonly (readonly string[])[];
-}
-
-/** A command line in a file, with the range it takes up, so a rewrite replaces exactly that range. */
-export interface CommandLocation {
-  /** The 1-based line the command starts on. */
-  readonly line: number;
-  readonly start: number;
-  readonly end: number;
   /**
-   * What the shell runs, one character for each in the range: the file's text, except that line breaks YAML folds
-   * into spaces (in a `>` block, or a plain value over several lines) are spaces.
+   * The generator calls found that the tool won't run, so the person regenerates their output: each call with shell
+   * features, and every call on a line that isn't `readable`.
    */
-  readonly text: string;
+  readonly manualGeneratorCalls: number;
 }
 
-interface Range {
-  readonly start: number;
-  readonly end: number;
-}
-
-interface Edit extends Range {
-  readonly text: string;
+/** A place where text names a migrating package. */
+export interface Mention extends TextRange {
+  readonly name: UpstreamName;
 }
 
 /** The edits, the words the rules read (so a name in them isn't a stray mention), and the generator calls found. */
 interface Rewrite {
-  readonly edits: Edit[];
-  readonly handled: Range[];
+  readonly edits: TextEdit[];
+  readonly handled: TextRange[];
   readonly generatorArgs: string[][];
-}
-
-/** A simple command: the words between control operators, without redirections and their targets. */
-interface SimpleCommand {
-  readonly words: readonly WordToken[];
-  readonly redirected: boolean;
+  generatorCalls: number;
 }
 
 /** A package an install command names, which is `-p`'s value in `npx -p <package>`. */
@@ -107,26 +96,13 @@ const MAJORS = new Map(
   Object.entries(VERSIONS).map(([name, version]) => [name, Number.parseInt(version, 10).toString()]),
 );
 
-/** The files whose every line is reported when it names a migrating package, matched on the file name. */
-const MENTION_FILES = [
-  /^Dockerfile/,
-  /^tsconfig.*\.json$/,
-  /^jsconfig\.json$/,
-  /^\.?justfile$/i,
-  /\.(?:ya?ml|ps1|cmd|bat|nix|toml)$/,
-];
-/** YAML files another step rewrites, or that only record what is installed. */
-const UNREPORTED_FILES = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml"]);
-
-const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
-
 /**
  * Rewrites the generator and install commands on one command line, for the upstream packages in `migrating`. Only the
  * words that change are replaced; everything else stays character for character.
  */
 export function rewriteCommandLine(line: string, migrating: ReadonlySet<UpstreamName>): CommandLineResult {
   const tokens = shellTokens(line);
-  const rewrite: Rewrite = { edits: [], handled: [], generatorArgs: [] };
+  const rewrite: Rewrite = { edits: [], handled: [], generatorArgs: [], generatorCalls: 0 };
   for (const command of simpleCommands(tokens)) {
     const start = commandStart(line, command.words);
     const { program, packages, script } = invocation(command.words, start);
@@ -140,80 +116,47 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
   const readable = mentions(line, migrating).every((mention) =>
     rewrite.handled.some((range) => range.start <= mention.start && mention.end <= range.end),
   );
-  if (!readable) return { text: line, changed: false, readable, generatorArgs: [] };
-  const text = applyEdits(line, rewrite.edits);
-  return { text, changed: text !== line, readable, generatorArgs: rewrite.generatorArgs };
-}
-
-/** The command lines in a Makefile, shell script or GitHub workflow; none for any other file. */
-export function commandLines(file: string, text: string): readonly CommandLocation[] {
-  const lines = physicalLines(text);
-  switch (commandFileKind(file)) {
-    case "makefile":
-      return makefileRecipes(text, lines);
-    case "shell":
-      return scriptLines(text, lines, text.startsWith("\uFEFF") ? 1 : 0, text.length);
-    case "workflow":
-      return workflowRuns(text, lines);
-    case undefined:
-      return [];
+  if (!readable) {
+    return {
+      text: line,
+      edits: [],
+      changed: false,
+      readable,
+      generatorArgs: [],
+      manualGeneratorCalls: rewrite.generatorCalls,
+    };
   }
+  const edits = [...rewrite.edits].sort((a, b) => a.start - b.start);
+  const text = applyEdits(line, edits);
+  return {
+    text,
+    edits,
+    changed: text !== line,
+    readable,
+    generatorArgs: rewrite.generatorArgs,
+    manualGeneratorCalls: rewrite.generatorCalls - rewrite.generatorArgs.length,
+  };
 }
 
 /**
- * Each line that names a migrating package as a whole word, for the files the tool doesn't rewrite (Dockerfiles, YAML,
- * tsconfig files and the other kinds listed in `MENTION_FILES`), and for the lines of command files that aren't
- * command lines (a Makefile variable, a workflow's `env:`, a comment).
+ * Where the text names each migrating package as a whole word. `-`, `/`, `.` and `@` count as part of a name, so
+ * `openapi-typescript-helpers`, `docs/openapi-typescript/x` and `@acme/openapi-typescript` don't name
+ * openapi-typescript. Two things still do, because the person has to change each by hand: a name with a version
+ * after it (`openapi-typescript@7`), and a path into `node_modules` (`node_modules/openapi-typescript/bin/cli.js`).
+ * A full stop may also follow a name, as at the end of a sentence.
  */
-export function otherMentions(file: string, text: string, migrating: ReadonlySet<UpstreamName>): readonly Finding[] {
-  const name = file.slice(file.lastIndexOf("/") + 1);
-  const kind = commandFileKind(file);
-  if (kind === undefined && (UNREPORTED_FILES.has(name) || !MENTION_FILES.some((pattern) => pattern.test(name)))) {
-    return [];
-  }
-  const lines = physicalLines(text);
-  const covered = new Set<number>();
-  for (const location of commandLines(file, text)) {
-    for (let line = location.line; line <= lineAt(lines, location.end); line += 1) covered.add(line);
-  }
-  const named = new Map<number, UpstreamName[]>();
-  for (const mention of mentions(text, migrating)) {
-    const line = lineAt(lines, mention.start);
-    const names = named.get(line) ?? [];
-    if (!covered.has(line) && !names.includes(mention.name)) named.set(line, [...names, mention.name]);
-  }
-  return [...named].map(([line, names]) => ({
-    file,
-    line,
-    message: `This line names ${LIST.format(names)}. Change it by hand.`,
-  }));
-}
-
-function simpleCommands(tokens: readonly ShellToken[]): SimpleCommand[] {
-  const commands: SimpleCommand[] = [];
-  let words: WordToken[] = [];
-  let redirected = false;
-  let target = false;
-  for (const token of tokens) {
-    if (token.kind === "word" && target) {
-      target = false;
-    } else if (token.kind === "word") {
-      words.push(token);
-    } else if (token.kind === "operator" && isRedirection(token.value)) {
-      // A file descriptor number written against the operator, as in `2>`, belongs to the redirection.
-      const last = words.at(-1);
-      if (last?.end === token.start && /^\d+$/.test(last.value)) words.pop();
-      redirected = true;
-      target = true;
-    } else if (token.kind === "operator") {
-      if (words.length > 0) commands.push({ words, redirected });
-      words = [];
-      redirected = false;
-      target = false;
-    }
-  }
-  if (words.length > 0) commands.push({ words, redirected });
-  return commands;
+export function mentions(text: string, migrating: ReadonlySet<UpstreamName>): Mention[] {
+  const names = UPSTREAM_NAMES.filter((name) => migrating.has(name));
+  if (names.length === 0) return [];
+  const name = `(?:${names.join("|")})`;
+  const pattern = new RegExp(
+    String.raw`(?<![\w./@-])${name}(?![\w/-]|\.[\w./@-])|(?<=node_modules/(?:\.bin/)?)${name}(?![\w-])`,
+    "g",
+  );
+  return [...text.matchAll(pattern)].flatMap((match) => {
+    const found = names.find((candidate) => candidate === match[0]);
+    return found === undefined ? [] : [{ name: found, start: match.index, end: match.index + found.length }];
+  });
 }
 
 /** The index of the command's first word after reserved words (`if`, `then`, `!`) and `NAME=value` assignments. */
@@ -285,6 +228,7 @@ function rewriteGenerator(
   const words = command.words;
   const word = words[program];
   if (word === undefined) return;
+  rewrite.generatorCalls += 1;
   const typekit = newPackage(GENERATOR);
   const versioned = word.value.startsWith(`${GENERATOR}@`);
   replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
@@ -361,7 +305,10 @@ function replaceValue(line: string, word: WordToken, offset: number, replacement
   rewrite.handled.push(word);
 }
 
-/** The end of the last token before `offset`, so removing from there takes the blanks before a word too. */
+/**
+ * The end of the last token before `offset`, so removing from there takes the blanks before a word too, with any line
+ * continuation among them: a removed flag on a line of its own leaves no empty line behind.
+ */
 function endBefore(tokens: readonly ShellToken[], offset: number): number {
   let end = 0;
   for (const token of tokens) {
@@ -369,179 +316,4 @@ function endBefore(tokens: readonly ShellToken[], offset: number): number {
     end = token.end;
   }
   return end;
-}
-
-function applyEdits(text: string, edits: readonly Edit[]): string {
-  let result = "";
-  let position = 0;
-  for (const edit of [...edits].sort((a, b) => a.start - b.start)) {
-    result += text.slice(position, edit.start) + edit.text;
-    position = edit.end;
-  }
-  return result + text.slice(position);
-}
-
-/**
- * Where the text names each migrating package. `-`, `/`, `.` and `@` count as part of a name, so
- * `openapi-typescript-helpers`, `docs/openapi-typescript/x` and `@acme/openapi-typescript` don't name
- * openapi-typescript, except that a version (`openapi-typescript@7`) or a full stop may follow a name. A path into
- * `node_modules` always names the package.
- */
-function mentions(text: string, migrating: ReadonlySet<UpstreamName>): (Range & { readonly name: UpstreamName })[] {
-  const names = UPSTREAM_NAMES.filter((name) => migrating.has(name));
-  if (names.length === 0) return [];
-  const name = `(?:${names.join("|")})`;
-  const pattern = new RegExp(
-    String.raw`(?<![\w./@-])${name}(?![\w/-]|\.[\w./@-])|(?<=node_modules/(?:\.bin/)?)${name}(?![\w-])`,
-    "g",
-  );
-  return [...text.matchAll(pattern)].flatMap((match) => {
-    const found = names.find((candidate) => candidate === match[0]);
-    return found === undefined ? [] : [{ name: found, start: match.index, end: match.index + found.length }];
-  });
-}
-
-function commandFileKind(file: string): "makefile" | "shell" | "workflow" | undefined {
-  const name = file.slice(file.lastIndexOf("/") + 1);
-  if (/^(?:GNU)?[Mm]akefile$/.test(name) || name.endsWith(".mk")) return "makefile";
-  if (/\.(?:sh|bash|zsh)$/.test(name)) return "shell";
-  if (/(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) return "workflow";
-  return undefined;
-}
-
-/** Each line's range, without its line break. */
-function physicalLines(text: string): Range[] {
-  const lines: Range[] = [];
-  let start = 0;
-  for (;;) {
-    const lineBreak = text.indexOf("\n", start);
-    const stop = lineBreak < 0 ? text.length : lineBreak;
-    lines.push({ start, end: stop > start && text.charAt(stop - 1) === "\r" ? stop - 1 : stop });
-    if (lineBreak < 0) return lines;
-    start = lineBreak + 1;
-  }
-}
-
-/** The 1-based number of the line holding `offset`. */
-function lineAt(lines: readonly Range[], offset: number): number {
-  return lines.findLastIndex((line) => line.start <= offset) + 1;
-}
-
-function isBlank(text: string, line: Range): boolean {
-  return text.slice(line.start, line.end).trim() === "";
-}
-
-function indentation(text: string, line: Range): number {
-  return /^ */.exec(text.slice(line.start, line.end))?.[0].length ?? 0;
-}
-
-/** The command lines in shell text between `from` and `to`: one per unquoted line break, with continuations joined. */
-function scriptLines(view: string, lines: readonly Range[], from: number, to: number): CommandLocation[] {
-  const groups: ShellToken[][] = [[]];
-  for (const token of shellTokens(view, from, to)) {
-    if (token.kind === "operator" && token.value === "\n") groups.push([]);
-    else groups.at(-1)?.push(token);
-  }
-  return groups.flatMap((group) => {
-    const first = group[0];
-    const last = group.at(-1);
-    // A comment runs to the end of its line, so a line that starts with one holds no command.
-    if (first === undefined || last === undefined || first.kind === "comment") return [];
-    return [
-      { line: lineAt(lines, first.start), start: first.start, end: last.end, text: view.slice(first.start, last.end) },
-    ];
-  });
-}
-
-/** Recipe lines: tab-led, continued by a trailing backslash, after make's `@`, `-` and `+` prefixes. */
-function makefileRecipes(text: string, lines: readonly Range[]): CommandLocation[] {
-  const locations: CommandLocation[] = [];
-  let recipe: { readonly line: number; readonly start: number } | undefined;
-  let continued = false;
-  for (const [index, line] of lines.entries()) {
-    const content = text.slice(line.start, line.end);
-    if (!continued) {
-      const prefix = /^\t[\s@+-]*/.exec(content);
-      recipe = prefix === null ? undefined : { line: index + 1, start: line.start + prefix[0].length };
-    }
-    continued = /(?<!\\)(?:\\\\)*\\$/.test(content);
-    if (recipe !== undefined && (!continued || index === lines.length - 1)) {
-      if (recipe.start < line.end && text.charAt(recipe.start) !== "#") {
-        locations.push({
-          line: recipe.line,
-          start: recipe.start,
-          end: line.end,
-          text: text.slice(recipe.start, line.end),
-        });
-      }
-      recipe = undefined;
-    }
-  }
-  return locations;
-}
-
-const RUN_KEY = /^( *)(- +)?run:(?=[ \t]|$)[ \t]*/;
-const BLOCK_INDICATOR = /^[|>][0-9+-]*(?:[ \t]+#.*)?$/;
-const QUOTED = /^(["'])(.*?)\1[ \t]*(?:#.*)?$/;
-
-/** The `run:` values of a GitHub workflow: one-line values, literal `|` blocks and folded `>` blocks. */
-function workflowRuns(text: string, lines: readonly Range[]): CommandLocation[] {
-  const values: Range[] = [];
-  const folds: Range[] = [];
-  let next = 0;
-  for (const [index, line] of lines.entries()) {
-    const key = index < next ? null : RUN_KEY.exec(text.slice(line.start, line.end));
-    if (key === null) continue;
-    const start = line.start + key[0].length;
-    const value = text.slice(start, line.end);
-    const nested = nestedLines(text, lines, index, (key[1]?.length ?? 0) + (key[2]?.length ?? 0));
-    const first = nested[0];
-    const last = nested.at(-1);
-    const quoted = QUOTED.exec(value);
-    next = index + 1 + nested.length;
-    if (BLOCK_INDICATOR.test(value)) {
-      if (first === undefined || last === undefined) continue;
-      values.push({ start: first.start, end: last.end });
-      if (value.startsWith(">")) folds.push(...foldedBreaks(text, nested, indentation(text, first)));
-    } else if (quoted !== null) {
-      const [, quote = "", inner = ""] = quoted;
-      const exact = !inner.includes(quote === '"' ? "\\" : "''");
-      // A value with escapes is read with its quotes, so a name in it makes the line unreadable, never misread.
-      values.push(exact ? { start: start + 1, end: start + 1 + inner.length } : { start, end: line.end });
-    } else if (value === "" || value.startsWith("#")) {
-      // No value on the line: a mapping such as `defaults.run` follows, not a command.
-      continue;
-    } else if (last === undefined) {
-      values.push({ start, end: start + value.replace(/[ \t]+#.*$/, "").trimEnd().length });
-    } else {
-      values.push({ start, end: last.end });
-      folds.push(...foldedBreaks(text, [{ start, end: line.end }, ...nested], undefined));
-    }
-  }
-  const view = applyEdits(
-    text,
-    folds.map((range) => ({ ...range, text: " ".repeat(range.end - range.start) })),
-  );
-  return values.flatMap((range) => scriptLines(view, lines, range.start, range.end));
-}
-
-/** The lines after `index` that belong to its value: indented deeper than `column`, with blank lines among them. */
-function nestedLines(text: string, lines: readonly Range[], index: number, column: number): Range[] {
-  const following = lines.slice(index + 1);
-  const end = following.findIndex((line) => !isBlank(text, line) && indentation(text, line) <= column);
-  const nested = end < 0 ? following : following.slice(0, end);
-  return nested.slice(0, nested.findLastIndex((line) => !isBlank(text, line)) + 1);
-}
-
-/**
- * The line breaks YAML folds into spaces: between two non-blank lines, neither indented deeper than the block's own
- * indentation (`base`; a plain value has none).
- */
-function foldedBreaks(text: string, lines: readonly Range[], base: number | undefined): Range[] {
-  const folds = (line: Range | undefined): line is Range =>
-    line !== undefined && !isBlank(text, line) && (base === undefined || indentation(text, line) === base);
-  return lines.flatMap((line, index) => {
-    const next = lines[index + 1];
-    return folds(line) && folds(next) ? [{ start: line.end, end: next.start }] : [];
-  });
 }

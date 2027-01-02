@@ -1,31 +1,10 @@
 import { describe, expect, it, test } from "vitest";
-import { commandLines, otherMentions, rewriteCommandLine } from "../src/commands.ts";
+import { rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
 
 const ALL: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES);
 const GENERATOR_ONLY: ReadonlySet<UpstreamName> = new Set(["openapi-typescript"]);
-
-/** Applies each command line's rewrite to the file, the way the command does. */
-function rewriteFile(file: string, text: string): string {
-  let result = text;
-  for (const location of [...commandLines(file, text)].reverse()) {
-    const rewritten = rewriteCommandLine(location.text, ALL).text;
-    result = result.slice(0, location.start) + rewritten + result.slice(location.end);
-  }
-  return result;
-}
-
-/** The line and text of each command the file holds, after checking each location covers its text exactly. */
-function located(file: string, text: string): { line: number; text: string }[] {
-  return commandLines(file, text).map((location) => {
-    expect(location.end - location.start).toBe(location.text.length);
-    return { line: location.line, text: location.text };
-  });
-}
-
-const lf = (lines: readonly string[]): string => `${lines.join("\n")}\n`;
-const crlf = (lines: readonly string[]): string => `${lines.join("\r\n")}\r\n`;
 
 describe("rewriteCommandLine", () => {
   it.each<[string, string, boolean]>([
@@ -129,9 +108,11 @@ describe("rewriteCommandLine", () => {
     ]) {
       expect(rewriteCommandLine(line, GENERATOR_ONLY), line).toEqual({
         text: line,
+        edits: [],
         changed: false,
         readable: true,
         generatorArgs: [],
+        manualGeneratorCalls: 0,
       });
     }
   });
@@ -159,27 +140,68 @@ describe("rewriteCommandLine", () => {
       "openapi-typescript a.yaml -o a.ts 2>/dev/null",
       "SPEC=$URL openapi-typescript a.yaml -o a.ts",
     ]) {
-      expect(rewriteCommandLine(line, ALL), line).toMatchObject({ changed: true, readable: true, generatorArgs: [] });
+      expect(rewriteCommandLine(line, ALL), line).toMatchObject({
+        changed: true,
+        readable: true,
+        generatorArgs: [],
+        manualGeneratorCalls: 1,
+      });
     }
   });
 
-  test("generatorArgs is empty for a line it can't read", () => {
+  test("a line it can't read is left whole, with its generator call for the person to run", () => {
     expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && echo openapi-fetch", ALL)).toEqual({
       text: "openapi-typescript a.yaml -o a.ts && echo openapi-fetch",
+      edits: [],
       changed: false,
       readable: false,
       generatorArgs: [],
+      manualGeneratorCalls: 1,
     });
   });
 
-  test("follows line continuations", () => {
-    const result = rewriteCommandLine("openapi-typescript a.yaml \\\n  -o b.ts \\\n  --default-non-nullable", ALL);
+  test("manualGeneratorCalls counts the generator calls it won't run", () => {
+    const clients: ReadonlySet<UpstreamName> = new Set(["openapi-fetch"]);
 
-    expect(result).toEqual({
+    expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && openapi-typescript $B -o b.ts", ALL)).toMatchObject(
+      {
+        generatorArgs: [["a.yaml", "-o", "a.ts"]],
+        manualGeneratorCalls: 1,
+      },
+    );
+    expect(rewriteCommandLine("openapi-typescript a.yaml > a.ts; openapi-typescript `b` -o b.ts", ALL)).toMatchObject({
+      generatorArgs: [],
+      manualGeneratorCalls: 2,
+    });
+    expect(rewriteCommandLine("openapi-typescript $SPEC -o a.ts", clients).manualGeneratorCalls).toBe(0);
+    expect(rewriteCommandLine("npm i openapi-fetch && $GEN a.yaml", ALL).manualGeneratorCalls).toBe(0);
+  });
+
+  test("edits are ranges of the input line, inside any quotes", () => {
+    const line = "npm i 'openapi-fetch@^0.17.0' && npx openapi-typescript a.yaml --default-non-nullable";
+    const fetchAt = line.indexOf("openapi-fetch");
+    const generatorAt = line.indexOf("openapi-typescript");
+
+    expect(rewriteCommandLine(line, ALL).edits).toEqual([
+      { start: fetchAt, end: fetchAt + "openapi-fetch@^0.17.0".length, text: "openapi-typekit-fetch@1" },
+      { start: generatorAt, end: generatorAt + "openapi-typescript".length, text: "openapi-typekit" },
+      { start: line.indexOf(" --default-non-nullable"), end: line.length, text: "" },
+    ]);
+  });
+
+  test("follows line continuations", () => {
+    const line = "openapi-typescript a.yaml \\\n  -o b.ts \\\n  --default-non-nullable";
+
+    expect(rewriteCommandLine(line, ALL)).toEqual({
       text: "openapi-typekit a.yaml \\\n  -o b.ts",
+      edits: [
+        { start: 0, end: "openapi-typescript".length, text: "openapi-typekit" },
+        { start: line.indexOf(" \\\n  --default-non-nullable"), end: line.length, text: "" },
+      ],
       changed: true,
       readable: true,
       generatorArgs: [["a.yaml", "-o", "b.ts"]],
+      manualGeneratorCalls: 0,
     });
   });
 
@@ -190,190 +212,17 @@ describe("rewriteCommandLine", () => {
       "openapi-typescript-helpers",
     ]);
 
-    expect(
-      rewriteCommandLine(
-        "npx openapi-typescript a.yaml -o b.ts --default-non-nullable && npm i openapi-fetch openapi-typescript",
-        clients,
-      ),
-    ).toEqual({
+    const line =
+      "npx openapi-typescript a.yaml -o b.ts --default-non-nullable && npm i openapi-fetch openapi-typescript";
+    const fetchAt = line.indexOf("openapi-fetch");
+
+    expect(rewriteCommandLine(line, clients)).toEqual({
       text: "npx openapi-typescript a.yaml -o b.ts --default-non-nullable && npm i openapi-typekit-fetch openapi-typescript",
+      edits: [{ start: fetchAt, end: fetchAt + "openapi-fetch".length, text: "openapi-typekit-fetch" }],
       changed: true,
       readable: true,
       generatorArgs: [],
+      manualGeneratorCalls: 0,
     });
-  });
-});
-
-describe("commandLines", () => {
-  const makefile = [
-    "SPEC = api.yaml",
-    "OUT = src/api.d.ts \\",
-    "\tsrc/other.d.ts",
-    "",
-    "types:",
-    "\t@openapi-typescript $(SPEC) \\",
-    "\t\t-o $(OUT)",
-    "\t# a comment the shell skips",
-    "\t-prettier --write src/api.d.ts",
-  ];
-  const script = [
-    "#!/bin/sh",
-    "set -e",
-    "# regenerate the types \\",
-    "npx openapi-typescript api.yaml \\",
-    "  -o src/api.d.ts # the output",
-    "cat <<EOF",
-    "it's openapi-typescript",
-    "EOF",
-    "echo 'multi",
-    "line'",
-  ];
-  const workflow = [
-    "jobs:",
-    "  types:",
-    "    runs-on: ubuntu-latest",
-    "    steps:",
-    "      - run: npx openapi-typescript api.yaml -o a.ts # generate",
-    "      - name: Generate",
-    "        run: |",
-    "          npm ci",
-    "",
-    "          npx openapi-typescript b.yaml \\",
-    "            -o b.ts",
-    "      - run: >",
-    "          npx openapi-typescript c.yaml",
-    "          -o c.ts",
-    '      - run: "npx openapi-typescript d.yaml"',
-    "      - run: 'npx openapi-typescript e.yaml'",
-    "        working-directory: web",
-  ];
-
-  test("commandLines finds Makefile recipes, shell continuations and workflow run blocks", () => {
-    expect(located("Makefile", lf(makefile))).toEqual([
-      { line: 6, text: "openapi-typescript $(SPEC) \\\n\t\t-o $(OUT)" },
-      { line: 9, text: "prettier --write src/api.d.ts" },
-    ]);
-    expect(located("scripts/types.sh", lf(script))).toEqual([
-      { line: 2, text: "set -e" },
-      { line: 4, text: "npx openapi-typescript api.yaml \\\n  -o src/api.d.ts # the output" },
-      { line: 6, text: "cat <<EOF\nit's openapi-typescript\nEOF" },
-      { line: 9, text: "echo 'multi\nline'" },
-    ]);
-    expect(located(".github/workflows/types.yml", lf(workflow))).toEqual([
-      { line: 5, text: "npx openapi-typescript api.yaml -o a.ts" },
-      { line: 8, text: "npm ci" },
-      { line: 10, text: "npx openapi-typescript b.yaml \\\n            -o b.ts" },
-      // YAML folds the line break of a `>` block into a space, so the shell runs one command.
-      { line: 13, text: "npx openapi-typescript c.yaml           -o c.ts" },
-      { line: 15, text: "npx openapi-typescript d.yaml" },
-      { line: 16, text: "npx openapi-typescript e.yaml" },
-    ]);
-  });
-
-  test("commandLines reads other names of the same kinds of files", () => {
-    expect(located("tools/gen.mk", "types:\n\topenapi-typescript a.yaml\n")).toEqual([
-      { line: 2, text: "openapi-typescript a.yaml" },
-    ]);
-    expect(located("x.zsh", "openapi-typescript a.yaml\n")).toHaveLength(1);
-    expect(located("x.bash", "openapi-typescript a.yaml\n")).toHaveLength(1);
-    expect(located(".github/workflows/ci.yaml", "steps:\n  - run: openapi-typescript a.yaml\n")).toHaveLength(1);
-    // `defaults.run` is a mapping, not a command.
-    expect(located(".github/workflows/ci.yml", "defaults:\n  run:\n    shell: bash\n")).toEqual([]);
-    expect(located("x.sh", "﻿openapi-typescript a.yaml\n")).toEqual([{ line: 1, text: "openapi-typescript a.yaml" }]);
-    expect(located("README.md", "openapi-typescript a.yaml\n")).toEqual([]);
-    expect(located("config/ci.yml", "steps:\n  - run: openapi-typescript a.yaml\n")).toEqual([]);
-  });
-
-  test("commandLines keeps CRLF line endings", () => {
-    expect(rewriteFile("Makefile", crlf(makefile))).toBe(
-      crlf([...makefile.slice(0, 5), "\t@openapi-typekit $(SPEC) \\", "\t\t-o $(OUT)", ...makefile.slice(7)]),
-    );
-    expect(rewriteFile("types.sh", crlf(["npx openapi-typescript a.yaml \\", "  -o b.ts", "echo done"]))).toBe(
-      crlf(["npx openapi-typekit a.yaml \\", "  -o b.ts", "echo done"]),
-    );
-    expect(
-      rewriteFile(
-        ".github/workflows/types.yml",
-        crlf(["steps:", "  - run: |", "      npx openapi-typescript a.yaml \\", "        -o b.ts", "  - run: npm ci"]),
-      ),
-    ).toBe(crlf(["steps:", "  - run: |", "      npx openapi-typekit a.yaml \\", "        -o b.ts", "  - run: npm ci"]));
-    expect(located("Makefile", crlf(makefile))).toEqual([
-      { line: 6, text: "openapi-typescript $(SPEC) \\\r\n\t\t-o $(OUT)" },
-      { line: 9, text: "prettier --write src/api.d.ts" },
-    ]);
-  });
-});
-
-describe("otherMentions", () => {
-  const dockerfile = [
-    "FROM node:24",
-    "RUN npm i -g openapi-typescript@7.13.0",
-    "COPY . .",
-    "RUN npx openapi-typescript api.yaml -o src/api.d.ts && echo openapi-fetch",
-    "# openapi-typescript-helpers is a different package",
-  ];
-
-  test("otherMentions reports a Dockerfile line", () => {
-    expect(otherMentions("Dockerfile", lf(dockerfile), GENERATOR_ONLY)).toEqual([
-      { file: "Dockerfile", line: 2, message: "This line names openapi-typescript. Change it by hand." },
-      { file: "Dockerfile", line: 4, message: "This line names openapi-typescript. Change it by hand." },
-    ]);
-    expect(otherMentions("docker/Dockerfile.dev", crlf(dockerfile), ALL)).toEqual([
-      { file: "docker/Dockerfile.dev", line: 2, message: "This line names openapi-typescript. Change it by hand." },
-      {
-        file: "docker/Dockerfile.dev",
-        line: 4,
-        message: "This line names openapi-typescript and openapi-fetch. Change it by hand.",
-      },
-      {
-        file: "docker/Dockerfile.dev",
-        line: 5,
-        message: "This line names openapi-typescript-helpers. Change it by hand.",
-      },
-    ]);
-  });
-
-  test("otherMentions reads the listed kinds of files and no others", () => {
-    const text = "openapi-typescript\n";
-    for (const file of [
-      "docker-compose.yml",
-      ".github/dependabot.yml",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "jsconfig.json",
-      "justfile",
-      "Taskfile.dist.yml",
-      "scripts/gen.ps1",
-      "gen.cmd",
-      "gen.bat",
-      "flake.nix",
-      "netlify.toml",
-    ]) {
-      expect(otherMentions(file, text, ALL), file).toHaveLength(1);
-    }
-    for (const file of ["README.md", "src/index.ts", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
-      expect(otherMentions(file, text, ALL), file).toEqual([]);
-    }
-  });
-
-  test("otherMentions reports the lines of a command file that no command line covers", () => {
-    const workflow = lf([
-      "name: openapi-typescript types",
-      "env:",
-      "  GENERATOR: openapi-typescript",
-      "jobs:",
-      "  types:",
-      "    steps:",
-      "      - run: |",
-      "          # openapi-typescript runs here",
-      "          npx openapi-typescript a.yaml",
-    ]);
-
-    expect(otherMentions(".github/workflows/types.yml", workflow, ALL).map((finding) => finding.line)).toEqual([
-      1, 3, 8,
-    ]);
-    expect(
-      otherMentions("Makefile", lf(["GEN = npx openapi-typescript", "types:", "\topenapi-typescript a.yaml"]), ALL),
-    ).toEqual([{ file: "Makefile", line: 1, message: "This line names openapi-typescript. Change it by hand." }]);
   });
 });
