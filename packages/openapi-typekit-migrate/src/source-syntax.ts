@@ -1,5 +1,13 @@
 import { parse, type ParserOptions, type ParserPlugin } from "@babel/parser";
-import type { CallExpression, Function as FunctionNode, Identifier, Node, Program, StringLiteral } from "@babel/types";
+import type {
+  CallExpression,
+  Comment,
+  Function as FunctionNode,
+  Identifier,
+  Node,
+  Program,
+  StringLiteral,
+} from "@babel/types";
 import type { UpstreamName } from "./model.ts";
 import { replaceSpecifier, upstreamOf } from "./packages.ts";
 import type { ScriptLang } from "./script-blocks.ts";
@@ -16,10 +24,17 @@ export interface ParseSettings {
   readonly declaration: boolean;
 }
 
-/** A parsed block, or why the parser stopped and where, as an offset in the file. */
+/** A parsed block with its comments, or why the parser stopped and where, as an offset in the file. */
 export type ParsedScript =
-  | { readonly ok: true; readonly program: Program }
+  | { readonly ok: true; readonly program: Program; readonly comments: readonly Comment[] }
   | { readonly ok: false; readonly reason: string; readonly offset: number | undefined };
+
+/** A node or a comment, which both carry their range in the file once parsed. */
+interface Positioned {
+  readonly type: string;
+  readonly start?: number | null | undefined;
+  readonly end?: number | null | undefined;
+}
 
 /** A migrating package that a specifier names by its bare name, and the specifier that takes its place. */
 export interface Target {
@@ -84,7 +99,8 @@ export function parseScript(code: string, settings: ParseSettings): ParsedScript
 
 function attempt(code: string, settings: ParseSettings, decorators: ParserPlugin): ParsedScript {
   try {
-    return { ok: true, program: parse(code, parserOptions(settings, decorators)).program };
+    const { program, comments } = parse(code, parserOptions(settings, decorators));
+    return { ok: true, program, comments: comments ?? [] };
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     return { ok: false, reason: reasonOf(error.message), offset: offsetOf(error) };
@@ -105,8 +121,8 @@ function parserOptions(settings: ParseSettings, decorators: ParserPlugin): Parse
     startIndex: settings.startIndex,
     // A file that doesn't parse is left alone, so the parser must stop at the first error, not guess past it.
     errorRecovery: false,
-    // The rules read code, not comments. Attaching them costs time on every node, and without them every object
-    // with a `type` that a node holds is a node, which is what the walk relies on.
+    // The rules read code and the file's comment list, not comments attached to nodes. Attaching them costs time on
+    // every node, and without them every object with a `type` that a node holds is a node, which the walk relies on.
     attachComment: false,
   };
 }
@@ -155,8 +171,8 @@ export function walk(
   enter(node);
 }
 
-/** Where a parsed node is in the file. The parser gives every node its range; only built nodes lack one. */
-export function rangeOf(node: Node): TextRange {
+/** Where a parsed node or comment is in the file. The parser gives each its range; only built nodes lack one. */
+export function rangeOf(node: Positioned): TextRange {
   const { start, end } = node;
   if (start === null || start === undefined || end === null || end === undefined) {
     throw new Error(`The parser gave a ${node.type} node without its range.`);
@@ -173,10 +189,14 @@ export function staticString(node: Node): string | undefined {
   return undefined;
 }
 
-/** The migrating package a specifier names by its bare name, with its replacement. */
+/** The migrating package a specifier node names by its bare name, with its replacement. */
 export function targetOf(node: Node, migrating: ReadonlySet<UpstreamName>): Target | undefined {
   const specifier = staticString(node);
-  if (specifier === undefined) return undefined;
+  return specifier === undefined ? undefined : targetOfSpecifier(specifier, migrating);
+}
+
+/** The migrating package a specifier names by its bare name, with its replacement. */
+export function targetOfSpecifier(specifier: string, migrating: ReadonlySet<UpstreamName>): Target | undefined {
   const name = upstreamOf(specifier);
   const replacement = replaceSpecifier(specifier);
   return name !== undefined && replacement !== undefined && migrating.has(name) ? { name, replacement } : undefined;

@@ -79,6 +79,14 @@ export const DOCS = {
   generatorHooks: `${GENERATOR_README}#hooks`,
 } as const satisfies Readonly<Record<string, string>>;
 
+/** The guide that lists how each upstream package's replacement differs from it. */
+export const DIFFERENCES: Readonly<Record<UpstreamName, string>> = {
+  "openapi-typescript": DOCS.generatorNodeApi,
+  "openapi-fetch": DOCS.fetchDifferences,
+  "openapi-react-query": DOCS.reactQueryDifferences,
+  "openapi-typescript-helpers": DOCS.fetchDifferences,
+};
+
 /** Pairs each name with the same hint. */
 function sameHint(names: readonly string[], hint: string): [string, string][] {
   return names.map((name) => [name, hint]);

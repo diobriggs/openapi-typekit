@@ -20,20 +20,53 @@ export function clientBinding(local: string): string {
 }
 
 /**
- * Turns the default import `X` or `X, { … }` into `{ createClient as X }` or `{ createClient as X, … }`. Everything
- * inside the braces stays as written, comments and `type` modifiers included, and the spacing or line break after the
- * `{` is repeated after the new name, so the braces keep their layout.
+ * Turns the default import `X` or `X, { … }` into `{ createClient as X }` or `{ createClient as X, … }`. Only the name
+ * and the braces move: every other character of the clause stays where it was, so comments before or after the
+ * comma, around the `{` and inside the braces all survive, as do `type` modifiers. The spacing or line break after
+ * the `{` is repeated after the new name, so the braces keep their layout.
  */
-export function defaultImportEdit(text: string, specifier: ImportDefaultSpecifier): TextEdit {
+export function defaultImportEdits(text: string, specifier: ImportDefaultSpecifier): TextEdit[] {
   const { start, end } = rangeOf(specifier);
   const clause = clientBinding(specifier.local.name);
   const comma = skipTrivia(text, end);
-  if (text.charAt(comma) !== ",") return { start, end, text: `{ ${clause} }` };
+  if (text.charAt(comma) !== ",") return [{ start, end, text: `{ ${clause} }` }];
   const open = skipTrivia(text, comma + 1);
-  const inside = skipTrivia(text, open + 1);
-  if (text.charAt(inside) === "}") return { start, end: inside + 1, text: `{ ${clause} }` };
-  const gap = text.slice(open + 1, skip(/\s*/y, text, open + 1));
-  return { start, end: open + 1 + gap.length, text: `{${gap}${clause},${gap === "" ? " " : gap}` };
+  const gapEnd = skip(/\s*/y, text, open + 1);
+  if (text.charAt(skipTrivia(text, open + 1)) === "}") {
+    // Empty braces: the comma and the `{` go, and what lay between them ends up inside the new braces.
+    const space = /\s/.test(text.charAt(open - 1)) ? "" : " ";
+    return [
+      { start, end, text: `{ ${clause}` },
+      { start: comma, end: comma + 1, text: "" },
+      { start: open, end: gapEnd, text: space },
+    ];
+  }
+  const gap = text.slice(open + 1, gapEnd);
+  const kept = endOfComments(text, end, open);
+  // After a line comment its line break is kept, so only the indentation of the gap follows it.
+  const afterLineComment = text.charAt(kept - 1) === "\n";
+  const spaced = gap === "" ? " " : gap;
+  const separator = afterLineComment ? gap.replace(/^\r?\n/, "") : spaced;
+  return [
+    { start, end, text: `{${gap}${clause}` },
+    { start: kept, end: gapEnd, text: separator },
+  ];
+}
+
+/**
+ * Where the comma and the comments between `from` and `to` end, leaving out the whitespace after them; a line
+ * comment ends after its line break.
+ */
+function endOfComments(text: string, from: number, to: number): number {
+  const token = /\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r?\n)?|,/y;
+  token.lastIndex = from;
+  let kept = from;
+  while (token.lastIndex < to) {
+    const match = token.exec(text);
+    if (match === null) break;
+    if (!/^\s/.test(match[0])) kept = token.lastIndex;
+  }
+  return kept;
 }
 
 /**

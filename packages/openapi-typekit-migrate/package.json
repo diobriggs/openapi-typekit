@@ -43,6 +43,7 @@
     "openapi-typekit": "^2.0.1"
   },
   "devDependencies": {
+    "@babel/types": "8.1.8",
     "openapi-fetch": "0.17.0",
     "openapi-react-query": "0.5.4",
     "openapi-typescript-helpers": "0.1.0"

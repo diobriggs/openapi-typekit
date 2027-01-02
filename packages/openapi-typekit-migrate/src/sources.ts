@@ -11,7 +11,7 @@ import {
   CLIENT_FACTORY,
   clientBinding,
   clientKeyEdit,
-  defaultImportEdit,
+  defaultImportEdits,
   defaultSpecifierEdit,
   mockedExports,
   propertyNamed,
@@ -20,6 +20,7 @@ import { listOf } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import {
   DEFAULT_EXPORT_PACKAGES,
+  DIFFERENCES,
   HELPERS,
   HELPERS_HOME,
   packageReplacing,
@@ -28,7 +29,7 @@ import {
   upstreamOf,
 } from "./packages.ts";
 import { scriptBlocks } from "./script-blocks.ts";
-import { DIFFERENCES, reportSourceFindings } from "./source-findings.ts";
+import { reportSourceFindings } from "./source-findings.ts";
 import {
   nameOf,
   parseScript,
@@ -36,10 +37,12 @@ import {
   specifierCall,
   staticString,
   targetOf,
+  targetOfSpecifier,
   walk,
   type Target,
 } from "./source-syntax.ts";
 import { applyEdits, lineAt, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
+import { typeReferences } from "./type-references.ts";
 
 /** What rewriting one source file gives. */
 export interface SourceResult {
@@ -109,9 +112,14 @@ export function rewriteSource(file: string, text: string, migrating: ReadonlySet
       const message = `The tool couldn't parse this file (${parsed.reason}), so it left it as it is. Change its imports of ${listOf(named)} by hand.`;
       return { after: text, reasons: [], findings: [{ file, ...line, message }] };
     }
+    for (const { specifier, range } of typeReferences(parsed.program, parsed.comments)) {
+      const target = targetOfSpecifier(specifier, migrating);
+      if (target === undefined) reportPath(rewrite, specifier, range.start);
+      else moveTo(rewrite, range, target);
+    }
     rewriteSpecifiers(rewrite, parsed.program);
     reportSourceFindings(parsed.program, migrating, (node, message, docs) => {
-      report(rewrite, node, message, docs);
+      report(rewrite, rangeOf(node).start, message, docs);
     });
   }
   return {
@@ -178,18 +186,18 @@ function rewriteImport(rewrite: SourceRewrite, declaration: ImportDeclaration): 
     const from = `from "${target.replacement}"`;
     report(
       rewrite,
-      declaration,
+      rangeOf(declaration).start,
       `This import takes the default export and the namespace of ${target.name} together, which one import of ${target.replacement} can't do. Split it into \`import { ${clientBinding(defaultImport.local.name)} } ${from}\` and \`import * as ${namespace.local.name} ${from}\`.`,
       DIFFERENCES[target.name],
     );
     return;
   }
-  moveTo(rewrite, declaration.source, target);
+  moveTo(rewrite, quoted(declaration.source), target);
   if (!clientPackage) return;
-  if (defaultImport !== undefined) useClientFactory(rewrite, target, defaultImportEdit(rewrite.text, defaultImport));
+  if (defaultImport !== undefined) useClientFactory(rewrite, target, defaultImportEdits(rewrite.text, defaultImport));
   for (const specifier of declaration.specifiers) {
     if (specifier.type === "ImportSpecifier" && nameOf(specifier.imported) === "default") {
-      useClientFactory(rewrite, target, defaultSpecifierEdit(rewrite.text, specifier.imported, specifier.local));
+      useClientFactory(rewrite, target, [defaultSpecifierEdit(rewrite.text, specifier.imported, specifier.local)]);
     }
   }
 }
@@ -199,7 +207,7 @@ function rewriteReexport(rewrite: SourceRewrite, declaration: ExportNamedDeclara
   if (target === undefined || !DEFAULT_EXPORT_PACKAGES.has(target.name)) return;
   for (const specifier of declaration.specifiers) {
     if (specifier.type === "ExportSpecifier" && nameOf(specifier.local) === "default") {
-      useClientFactory(rewrite, target, defaultSpecifierEdit(rewrite.text, specifier.local, specifier.exported));
+      useClientFactory(rewrite, target, [defaultSpecifierEdit(rewrite.text, specifier.local, specifier.exported)]);
     }
   }
 }
@@ -219,11 +227,11 @@ function rewriteCall(rewrite: SourceRewrite, node: CallExpression): void {
     const property = propertyNamed(exports, "default");
     if (property === undefined) continue;
     if (propertyNamed(exports, CLIENT_FACTORY) === undefined) {
-      useClientFactory(rewrite, target, clientKeyEdit(property));
+      useClientFactory(rewrite, target, [clientKeyEdit(property)]);
     } else {
       report(
         rewrite,
-        property,
+        rangeOf(property).start,
         `This mock of ${target.replacement} sets both default and createClient, so the tool left it as it is. Keep createClient and remove default.`,
         DIFFERENCES[target.name],
       );
@@ -235,14 +243,18 @@ function rewriteCall(rewrite: SourceRewrite, node: CallExpression): void {
 function moveSpecifier(rewrite: SourceRewrite, node: Node): Target | undefined {
   const target = targetOf(node, rewrite.migrating);
   if (target === undefined) reportUnmoved(rewrite, node);
-  else moveTo(rewrite, node, target);
+  else moveTo(rewrite, quoted(node), target);
   return target;
 }
 
-/** Replaces the text between a specifier's quotes or backticks, so the quote style stays. */
-function moveTo(rewrite: SourceRewrite, node: Node, { name, replacement }: Target): void {
+/** The text between a string's quotes or backticks, which a move replaces so the quote style stays. */
+function quoted(node: Node): TextRange {
   const { start, end } = rangeOf(node);
-  rewrite.edits.push({ start: start + 1, end: end - 1, text: replacement });
+  return { start: start + 1, end: end - 1 };
+}
+
+function moveTo(rewrite: SourceRewrite, specifier: TextRange, { name, replacement }: Target): void {
+  rewrite.edits.push({ ...specifier, text: replacement });
   rewrite.reasons.add(
     name === HELPERS
       ? `Replaced ${name} with ${replacement}, because ${HELPERS_HOME} now holds its types.`
@@ -251,44 +263,49 @@ function moveTo(rewrite: SourceRewrite, node: Node, { name, replacement }: Targe
 }
 
 /**
- * Reports a specifier of a migrating package that doesn't move: a path inside the package, which the new one doesn't
- * have, or a specifier built at run time whose text names the package.
+ * Reports a specifier of a migrating package that doesn't move: a path inside the package, or a specifier built at
+ * run time whose text names the package.
  */
 function reportUnmoved(rewrite: SourceRewrite, node: Node): void {
+  const { start, end } = rangeOf(node);
   const specifier = staticString(node);
   if (specifier !== undefined) {
-    const name = upstreamOf(specifier);
-    if (name === undefined || !rewrite.migrating.has(name)) return;
-    report(
-      rewrite,
-      node,
-      `${specifier} is a path inside ${name}, which ${packageReplacing(name)} doesn't have. Use ${specifierReplacing(name)} instead.`,
-      DIFFERENCES[name],
-    );
+    reportPath(rewrite, specifier, start);
     return;
   }
-  const { start, end } = rangeOf(node);
   const names = packagesNamed(rewrite.text.slice(start, end), rewrite.migrating);
   const [first] = names;
   if (first === undefined) return;
   report(
     rewrite,
-    node,
+    start,
     `This line names ${listOf(names)} in a way the tool can't rewrite. Change it by hand.`,
     DIFFERENCES[first],
   );
 }
 
-/** Makes an edit that puts createClient where the code took a client package's default export. */
-function useClientFactory(rewrite: SourceRewrite, { name, replacement }: Target, edit: TextEdit): void {
-  rewrite.edits.push(edit);
+/** Makes the edits that put createClient where the code took a client package's default export. */
+function useClientFactory(rewrite: SourceRewrite, { name, replacement }: Target, edits: readonly TextEdit[]): void {
+  rewrite.edits.push(...edits);
   rewrite.reasons.add(
     `Used ${CLIENT_FACTORY} in place of ${name}'s default export, because ${replacement} exports it by name.`,
   );
 }
 
-function report(rewrite: SourceRewrite, node: Node, message: string, docs: string): void {
-  const line = lineAt(rewrite.lines, rangeOf(node).start);
+/** Reports a specifier that reaches a path inside a migrating package, which the new package doesn't have. */
+function reportPath(rewrite: SourceRewrite, specifier: string, offset: number): void {
+  const name = upstreamOf(specifier);
+  if (name === undefined || !rewrite.migrating.has(name)) return;
+  report(
+    rewrite,
+    offset,
+    `${specifier} is a path inside ${name}, which ${packageReplacing(name)} doesn't have. Use ${specifierReplacing(name)} instead.`,
+    DIFFERENCES[name],
+  );
+}
+
+function report(rewrite: SourceRewrite, offset: number, message: string, docs: string): void {
+  const line = lineAt(rewrite.lines, offset);
   const key = `${String(line)}\n${message}`;
   if (!rewrite.findings.has(key)) rewrite.findings.set(key, { file: rewrite.file, line, message, docs });
 }

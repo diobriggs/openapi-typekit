@@ -75,6 +75,31 @@ describe("rewriteSource", () => {
       lf([`import { createClient } from "openapi-typekit-fetch";`]),
     ],
     [
+      "comments anywhere in the default import's clause",
+      "src/api.ts",
+      lf([
+        `import createFetchClient /* the client */, /* then */ { /* inside */ type Middleware } from "openapi-fetch";`,
+        `import createClient /* alone */ from "openapi-fetch";`,
+        `import createApi, /* none */ {} from "openapi-react-query";`,
+      ]),
+      lf([
+        `import { createClient as createFetchClient /* the client */, /* then */ /* inside */ type Middleware } from "openapi-typekit-fetch";`,
+        `import { createClient } /* alone */ from "openapi-typekit-fetch";`,
+        `import { createClient as createApi /* none */ } from "openapi-typekit-react-query";`,
+      ]),
+    ],
+    [
+      "a line comment between the default import and its braces",
+      "src/api.ts",
+      lf([`import createFetchClient, // the client`, `  {`, `    type Middleware,`, `  } from "openapi-fetch";`]),
+      lf([
+        `import {`,
+        `    createClient as createFetchClient, // the client`,
+        `    type Middleware,`,
+        `  } from "openapi-typekit-fetch";`,
+      ]),
+    ],
+    [
       "aliased default",
       "src/query.ts",
       lf([`import createQueryClient from "openapi-react-query";`]),
@@ -161,6 +186,24 @@ describe("rewriteSource", () => {
       lf([
         `type Client = import("openapi-typekit-fetch").Client<paths>;`,
         `import fetchModule = require("openapi-typekit-fetch");`,
+      ]),
+    ],
+    [
+      "triple-slash type references at the top of a file",
+      "src/env.d.ts",
+      lf([
+        `/// <reference types="openapi-typescript-helpers" />`,
+        `// the client's types`,
+        `/// <reference types='openapi-fetch' resolution-mode="import" />`,
+        `export {};`,
+        `/// <reference types="openapi-react-query" /> is only a comment here`,
+      ]),
+      lf([
+        `/// <reference types="openapi-typekit-fetch/helpers" />`,
+        `// the client's types`,
+        `/// <reference types='openapi-typekit-fetch' resolution-mode="import" />`,
+        `export {};`,
+        `/// <reference types="openapi-react-query" /> is only a comment here`,
       ]),
     ],
     [
@@ -612,6 +655,94 @@ describe("rewriteSource", () => {
         line: 1,
         message: "This line names openapi-fetch in a way the tool can't rewrite. Change it by hand.",
         docs: DOCS.fetchDifferences,
+      },
+    ]);
+  });
+
+  test("reports a triple-slash reference to a subpath", () => {
+    const text = lf([`/// <reference types="openapi-fetch/dist/index" />`, `export {};`]);
+    expect(rewriteSource("src/env.d.ts", text, ALL)).toEqual({
+      after: text,
+      reasons: [],
+      findings: [
+        {
+          file: "src/env.d.ts",
+          line: 1,
+          message:
+            "openapi-fetch/dist/index is a path inside openapi-fetch, which openapi-typekit-fetch doesn't have. Use openapi-typekit-fetch instead.",
+          docs: DOCS.fetchDifferences,
+        },
+      ],
+    });
+  });
+
+  test("reports require() of a client package used as the function itself, and still moves it", () => {
+    const text = lf([
+      `const createClient = require("openapi-fetch");`,
+      `const client = createClient({ baseUrl: "/api" });`,
+      `const createQueryClient = require("openapi-react-query");`,
+      `const other = require("openapi-fetch")({ baseUrl: "/api" });`,
+      `const fetchModule = require("openapi-fetch");`,
+      `const pathBased = fetchModule.createPathBasedClient;`,
+      `const direct = require("openapi-fetch").createPathBasedClient;`,
+      `const { wrapAsPathBasedClient } = require("openapi-fetch");`,
+    ]);
+    const result = rewriteSource("src/api.cjs", text, ALL);
+    expect(result.after).toBe(
+      text
+        .replaceAll(`"openapi-fetch"`, `"openapi-typekit-fetch"`)
+        .replace(`"openapi-react-query"`, `"openapi-typekit-react-query"`),
+    );
+    const fetchCall = `openapi-typekit-fetch has no default export, so use require("openapi-typekit-fetch").createClient here.`;
+    expect(result.findings).toEqual([
+      { file: "src/api.cjs", line: 1, message: fetchCall, docs: DOCS.fetchDifferences },
+      {
+        file: "src/api.cjs",
+        line: 3,
+        message: `openapi-typekit-react-query has no default export, so use require("openapi-typekit-react-query").createClient here.`,
+        docs: DOCS.reactQueryDifferences,
+      },
+      { file: "src/api.cjs", line: 4, message: fetchCall, docs: DOCS.fetchDifferences },
+    ]);
+  });
+
+  test("reports .default read off the original module in a mock factory", () => {
+    const text = lf([
+      `vi.mock("openapi-fetch", async (importOriginal) => {`,
+      `  const original = await importOriginal<typeof import("openapi-fetch")>();`,
+      `  return { ...original, default: vi.fn(() => original.default) };`,
+      `});`,
+      `vi.mock("openapi-react-query", async (importOriginal) => ({ default: (await importOriginal()).default }));`,
+      `vi.doMock("openapi-fetch", async () => {`,
+      `  const actual = await vi.importActual("openapi-fetch");`,
+      `  return { default: actual.default };`,
+      `});`,
+      `jest.mock("openapi-react-query", () => ({ default: jest.requireActual("openapi-react-query").default }));`,
+    ]);
+    const result = rewriteSource("src/api.test.ts", text, ALL);
+    expect(result.after).toBe(
+      text
+        .replaceAll(`"openapi-fetch"`, `"openapi-typekit-fetch"`)
+        .replaceAll(`"openapi-react-query"`, `"openapi-typekit-react-query"`)
+        .replaceAll("{ default:", "{ createClient:")
+        .replace("original, default:", "original, createClient:"),
+    );
+    const read = (name: string): string =>
+      `${name} has no default export, so read createClient here instead of default.`;
+    expect(result.findings).toEqual([
+      { file: "src/api.test.ts", line: 3, message: read("openapi-typekit-fetch"), docs: DOCS.fetchDifferences },
+      {
+        file: "src/api.test.ts",
+        line: 5,
+        message: read("openapi-typekit-react-query"),
+        docs: DOCS.reactQueryDifferences,
+      },
+      { file: "src/api.test.ts", line: 8, message: read("openapi-typekit-fetch"), docs: DOCS.fetchDifferences },
+      {
+        file: "src/api.test.ts",
+        line: 10,
+        message: read("openapi-typekit-react-query"),
+        docs: DOCS.reactQueryDifferences,
       },
     ]);
   });
