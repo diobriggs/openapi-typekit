@@ -16,7 +16,8 @@ const SPECIFIERS: Readonly<Record<UpstreamName, string>> = {
   "openapi-typescript-helpers": "openapi-typekit-fetch/helpers",
 };
 
-const UPSTREAM_NAMES = Object.keys(SPECIFIERS) as UpstreamName[];
+/** Every package the tool moves a project away from. */
+export const UPSTREAM_NAMES = Object.keys(SPECIFIERS) as UpstreamName[];
 
 /** The upstream package a specifier names, also when it reaches into the package with a subpath. */
 export function upstreamOf(specifier: string): UpstreamName | undefined {
