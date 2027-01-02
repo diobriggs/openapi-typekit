@@ -24,8 +24,12 @@ openapi-typekit is a drop-in successor to openapi-typescript 7.13.0, so one rule
 ```sh
 npm run reference:install -w openapi-typekit   # openapi-typescript 7.13.0, the output to match, installed on its own
 npm run parity -w openapi-typekit              # compare with openapi-typescript 7.13.0 on its own examples and fixtures
+npm run compat -w openapi-typekit              # ... and on 1,820 real-world documents with every option (about an hour)
+npm run compat -w openapi-typekit -- --subset --option-set default   # the pull-request subset, as CI runs it
 npm run smoke -w openapi-typekit               # pack the package, install it in an empty project, and use it
 ```
+
+The real-world documents are pinned in `packages/openapi-typekit/parity/compat/manifest.json` and never committed. A case passes only when its output is the same bytes as openapi-typescript's, or differs exactly as a reviewed difference did. Reviewed differences are recorded by cause: each cause, with its reason and where the fix is documented, is in `parity/compat/causes.ts`. After reviewing a run's diffs, `npm run compat:known -- --cause <id> --document <id>...` (or `--option-set <name>`; naming the cases is required) writes them to `parity/compat/known-differences.json`, each with a fingerprint of its output and its first differing line, so any other change to that output fails the run. After a change that alters known outputs on purpose, `npm run compat:known -- --refresh --document <id>...` takes their fingerprints again and keeps their causes; either way, the file's diff shows each changed line in review. To refresh the corpus, run `npm run compat:manifest`, then a full `npm run compat`, then `npm run compat:weights` and `npm run compat:subset`, which rebalance the nightly shards and choose the pull-request subset again from that run.
 
 The tests run openapi-typescript 7.13.0 (`packages/openapi-typekit/test/generate/reference.ts`) and require identical output, so install the reference before `npm run validate`.
 

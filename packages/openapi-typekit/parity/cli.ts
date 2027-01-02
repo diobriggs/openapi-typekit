@@ -1,20 +1,16 @@
-import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { assertUniqueNames, differsAsIntended, filterCases, privateCases, upstreamCases } from "./corpus.ts";
 import { parseCommand, UsageError, USAGE } from "./options.ts";
+import { REFERENCE_CLI, REFERENCE_FLAGS } from "./reference.ts";
 import { formatResult, formatSummary } from "./report.ts";
+import { MissingFileError, requireFile } from "./require-file.ts";
 import { type CaseResult, runParity } from "./run-parity.ts";
 import type { CliRun } from "./run-cli.ts";
 import { ensureUpstream } from "./upstream.ts";
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
-const REFERENCE_CLI = path.join(packageRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
-
-/** A missing file the harness needs, reported as a message without a stack trace. */
-class MissingFileError extends Error {
-  override readonly name = "MissingFileError";
-}
 
 async function main(argv: readonly string[]): Promise<number> {
   const command = parseCommand(argv, process.env, process.cwd(), path.join(packageRoot, "src", "cli.ts"));
@@ -39,8 +35,7 @@ async function main(argv: readonly string[]): Promise<number> {
   console.log(`Comparing ${String(cases.length)} cases with openapi-typescript 7.13.0...\n`);
   const results = await runParity(cases, {
     referenceCli: REFERENCE_CLI,
-    // openapi-typekit never makes a property required for having a default, as openapi-typescript does without this.
-    referenceFlags: ["--default-non-nullable=false"],
+    referenceFlags: REFERENCE_FLAGS,
     candidateCli: options.candidate,
     jobs: options.jobs,
     timeoutMs: options.timeoutMs,
@@ -80,14 +75,6 @@ async function writeOutputs(results: readonly CaseResult[]): Promise<string> {
     ]),
   );
   return directory;
-}
-
-async function requireFile(file: string, message: string): Promise<void> {
-  try {
-    await access(file);
-  } catch {
-    throw new MissingFileError(message);
-  }
 }
 
 try {

@@ -2,6 +2,7 @@ import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { REFERENCE_CLI } from "./reference.ts";
 import { runCli } from "./run-cli.ts";
 import { formatTimings, type Measurement, median, type Timing } from "./timings.ts";
 import { ensureUpstream } from "./upstream.ts";
@@ -15,7 +16,6 @@ import { ensureUpstream } from "./upstream.ts";
  */
 
 const packageRoot = path.resolve(import.meta.dirname, "..");
-const REFERENCE_CLI = path.join(packageRoot, "reference", "node_modules", "openapi-typescript", "bin", "cli.js");
 const EXAMPLES = [
   "examples/github-api.yaml",
   "examples/stripe-api.yaml",
