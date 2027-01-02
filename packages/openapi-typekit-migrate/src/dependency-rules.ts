@@ -1,6 +1,6 @@
 import type { ProjectScope, UpstreamName } from "./model.ts";
 import { HELPERS, packageName, packageReplacing, UPSTREAM_NAMES, type TypekitName } from "./packages.ts";
-import { allowsVersion } from "./semver.ts";
+import { allowsVersion, compareVersions, minVersionOfRange } from "./semver.ts";
 import { VERSIONS } from "./versions.generated.ts";
 
 /** An upstream entry that takes its replacement's name, in place. */
@@ -109,13 +109,14 @@ export function keptVersionFinding(change: Replacement, list: string): string | 
 }
 
 /**
- * The finding for an openapi-typekit package whose range provably doesn't allow its current version, which every run
- * reports; undefined for a range that allows it, or one the tool can't read.
+ * The finding for an openapi-typekit package whose range provably doesn't allow the version this tool knows, which
+ * every run reports; undefined for a range that allows it, or one the tool can't read. A range that starts above that
+ * version was written for a newer release than this tool's table has, so it is left alone too.
  */
 export function excludedRangeFinding(name: TypekitName, range: unknown): string | undefined {
-  return typeof range === "string" && allowsVersion(range, VERSIONS[name]) === false
-    ? excludedMessage(name, range)
-    : undefined;
+  if (typeof range !== "string" || allowsVersion(range, VERSIONS[name]) !== false) return undefined;
+  const lowest = minVersionOfRange(range);
+  return lowest !== undefined && compareVersions(lowest, VERSIONS[name]) > 0 ? undefined : excludedMessage(name, range);
 }
 
 function excludedMessage(name: TypekitName, range: string): string {

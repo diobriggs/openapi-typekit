@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadProject } from "../src/project.ts";
 import { fileScope, projectScopeOf } from "../src/file-scope.ts";
 import { planScope } from "../src/scope.ts";
+import { VERSIONS } from "../src/versions.generated.ts";
+import { FETCH_KEPT_ELSEWHERE } from "./support/fixture-project.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -25,6 +27,39 @@ const ALL_FOUR = {
 };
 
 describe("planScope blockers", () => {
+  it("keeps openapi-react-query and the helpers where openapi-fetch isn't declared while another workspace keeps it", async () => {
+    const project = await loadProject(await createProject(FETCH_KEPT_ELSEWHERE));
+    const scope = planScope(project, "24.11.0");
+    const admin = project.workspaces.find((workspace) => workspace.dir === "apps/admin");
+    if (admin === undefined) throw new Error("the project has no apps/admin");
+
+    expect([...scope.migrating(admin)]).toEqual([]);
+    expect(scope.findings).toContainEqual({
+      file: "apps/admin/package.json",
+      message:
+        "apps/web keeps openapi-fetch, which openapi-react-query and openapi-typescript-helpers build on, so they stay as they are in this workspace.",
+    });
+  });
+
+  it("moves them in a workspace that has moved openapi-fetch already", async () => {
+    const project = await loadProject(
+      await createProject({
+        ...FETCH_KEPT_ELSEWHERE,
+        "apps/admin/package.json": json({
+          dependencies: {
+            "openapi-react-query": "^0.5.4",
+            "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}`,
+          },
+        }),
+      }),
+    );
+    const scope = planScope(project, "24.11.0");
+    const admin = project.workspaces.find((workspace) => workspace.dir === "apps/admin");
+    if (admin === undefined) throw new Error("the project has no apps/admin");
+
+    expect([...scope.migrating(admin)]).toEqual(["openapi-react-query"]);
+  });
+
   it("swr-openapi blocks openapi-fetch, openapi-react-query and the helpers", async () => {
     const { workspace, scope } = await scopeOf({
       "package.json": json({ dependencies: { ...ALL_FOUR, "swr-openapi": "^5.0.0" } }),
@@ -244,10 +279,10 @@ describe("fileScope", () => {
   it("counts a workspace that declares a new package as moving the old one, so a second run repeats what is left", async () => {
     const { shared, moved } = await scopesOf({
       "package.json": json({
-        dependencies: { "openapi-typekit-fetch": "^1.1.0" },
-        devDependencies: { "openapi-typekit": "^2.0.1" },
+        dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}` },
+        devDependencies: { "openapi-typekit": `^${VERSIONS["openapi-typekit"]}` },
       }),
-      "_node_modules/openapi-typekit/package.json": pkg("openapi-typekit", "2.0.1"),
+      "_node_modules/openapi-typekit/package.json": pkg("openapi-typekit", VERSIONS["openapi-typekit"]),
     });
 
     expect(moved("src/api.ts")).toEqual(["openapi-fetch", "openapi-typescript", "openapi-typescript-helpers"]);
@@ -307,7 +342,9 @@ describe("fileScope", () => {
       "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
       "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0"),
     });
-    const moved = await scopesOf({ "package.json": json({ dependencies: { "openapi-typekit-fetch": "^1.1.0" } }) });
+    const moved = await scopesOf({
+      "package.json": json({ dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}` } }),
+    });
 
     expect(declared.moved("README.md")).toEqual(["openapi-fetch"]);
     expect(moved.moved("README.md")).toEqual([]);

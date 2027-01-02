@@ -3,9 +3,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { exitCodeFor, migrate, MigrateError, type MigrateOptions, type MigrationOutcome } from "../src/migrate.ts";
 import { renderReport } from "../src/report.ts";
+import { VERSIONS } from "../src/versions.generated.ts";
 import {
   expectedFiles,
   expectedReport,
+  FETCH_KEPT_ELSEWHERE,
   fixtureProject,
   GENERATING,
   HAS_REFERENCE,
@@ -342,12 +344,27 @@ describe("migrate", () => {
     expect(progress).toEqual(["Regenerating src/api.d.ts"]);
   });
 
+  it("leaves openapi-react-query and the helpers where another workspace keeps openapi-fetch, and a second run too", async () => {
+    const root = await createProject(FETCH_KEPT_ELSEWHERE, { git: true, commit: true });
+
+    const first = await migrate(options(root, { write: true }));
+    const second = await migrate(options(root));
+
+    expect(first.changes).toEqual([]);
+    expect(second.changes).toEqual([]);
+    expect(second.findings).toEqual(first.findings);
+    expect(first.findings.map((finding) => finding.file)).toContain("apps/admin/package.json");
+    expect(await readFile(path.join(root, "apps", "admin", "src", "query.ts"), "utf8")).toBe(
+      FETCH_KEPT_ELSEWHERE["apps/admin/src/query.ts"],
+    );
+  });
+
   it("has nothing to change in a project that only ever used the new packages, whatever its docs credit", async () => {
     const root = await createProject(
       {
         "package.json": json({
-          dependencies: { "openapi-typekit-fetch": "^1.1.0" },
-          devDependencies: { "openapi-typekit": "^2.0.1" },
+          dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}` },
+          devDependencies: { "openapi-typekit": `^${VERSIONS["openapi-typekit"]}` },
         }),
         "README.md": "# app\n\nTypes by openapi-typekit, which follows openapi-typescript and openapi-fetch.\n",
         "src/api.ts": 'import { createClient } from "openapi-typekit-fetch";\n',

@@ -25,6 +25,34 @@ export const GENERATING: Readonly<Record<string, string>> = {
   "openapi.yaml": readFileSync(path.resolve(import.meta.dirname, "../fixtures/specs/defaults.yaml"), "utf8"),
 };
 
+const manifest = (value: Readonly<Record<string, unknown>>): string => `${JSON.stringify(value, null, 2)}\n`;
+
+/**
+ * A monorepo where apps/web keeps openapi-fetch, because swr-openapi wraps it, and apps/admin uses openapi-react-query
+ * and the helpers without declaring openapi-fetch itself.
+ */
+export const FETCH_KEPT_ELSEWHERE: Readonly<Record<string, string>> = {
+  "package.json": manifest({ private: true, workspaces: ["apps/*"] }),
+  "apps/web/package.json": manifest({ dependencies: { "openapi-fetch": "^0.17.0", "swr-openapi": "^5.1.0" } }),
+  "apps/web/src/api.ts": 'import createClient from "openapi-fetch";\n',
+  "apps/admin/package.json": manifest({
+    dependencies: { "openapi-react-query": "^0.5.4", "openapi-typescript-helpers": "^0.1.0" },
+  }),
+  "apps/admin/src/query.ts":
+    'import createClient from "openapi-react-query";\nimport type { MediaType } from "openapi-typescript-helpers";\n',
+  "_node_modules/openapi-fetch/package.json": manifest({ name: "openapi-fetch", version: "0.17.0" }),
+  "_node_modules/openapi-react-query/package.json": manifest({ name: "openapi-react-query", version: "0.5.4" }),
+  "_node_modules/openapi-typescript-helpers/package.json": manifest({
+    name: "openapi-typescript-helpers",
+    version: "0.1.0",
+  }),
+  "_node_modules/swr-openapi/package.json": manifest({
+    name: "swr-openapi",
+    version: "5.1.0",
+    peerDependencies: { "openapi-fetch": "0.13.x" },
+  }),
+};
+
 /** Folders a project's file list leaves out: git's own, and installed packages, which fixtures store as stubs. */
 const LEFT_OUT: ReadonlySet<string> = new Set([".git", "node_modules"]);
 

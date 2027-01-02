@@ -18,6 +18,12 @@ const FETCH = VERSIONS["openapi-typekit-fetch"];
 const REACT_QUERY = VERSIONS["openapi-typekit-react-query"];
 const KEPT_BECAUSE = "because the tool only rewrites caret, tilde and exact versions";
 
+/** A caret range that starts above a version the table has, as a project newer than this tool's table may write. */
+function caretAbove(version: string): string {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return `^${String(major)}.${String(minor + 1)}.0`;
+}
+
 /** A manifest as npm writes it. */
 const json = (value: Record<string, unknown>): string => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -266,9 +272,13 @@ describe("rewriteManifest", () => {
     );
   });
 
-  test("reports a new package's range that excludes its version on every run, and says nothing of one it can't read", () => {
+  test("reports a new package's range that excludes its version on every run, and says nothing of one it can't read, or one that starts above the version this tool knows", () => {
     const manifest = json({
-      dependencies: { "openapi-typekit-fetch": ">=0.13 <0.18", "openapi-typekit-react-query": "latest" },
+      dependencies: {
+        "openapi-typekit-fetch": ">=0.13 <0.18",
+        "openapi-typekit-query": caretAbove(VERSIONS["openapi-typekit-query"]),
+        "openapi-typekit-react-query": "latest",
+      },
       devDependencies: { "openapi-typekit": `^${TYPEKIT}` },
     });
     const result = rewriteManifest(workspaceOf(manifest), NONE, scope(NONE));
@@ -948,8 +958,9 @@ describe("rewritePnpmWorkspace", () => {
     const before = [
       "catalog:",
       '  openapi-fetch: ">=0.13 <0.18"',
-      "  openapi-typekit: ~2.0.0",
+      `  openapi-typekit: ~${TYPEKIT}`,
       "  openapi-typekit-react-query: ~0.9.0",
+      `  openapi-typekit-query: ${caretAbove(VERSIONS["openapi-typekit-query"])}`,
       "",
     ].join("\n");
     const result = rewritePnpmWorkspace("pnpm-workspace.yaml", before, scope(ALL));

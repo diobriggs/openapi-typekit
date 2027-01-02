@@ -1,6 +1,6 @@
 import { listOf } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
-import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
+import { DOCS, FIRST_MIGRATED_GENERATOR, packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
 import { DEPENDENCY_SECTIONS, installedManifest, isRecord, type Project, type Workspace } from "./project.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 
@@ -141,14 +141,45 @@ function notesFor(migrations: ReadonlyMap<Workspace, ReadonlySet<UpstreamName>>)
   return notes;
 }
 
+/** How a finding names a workspace: by its folder, or as the root. */
+function workspaceName(workspace: Workspace): string {
+  return workspace.dir === "." ? "the root workspace" : workspace.dir;
+}
+
+/**
+ * Keeps openapi-react-query and the helpers in a workspace that uses them without declaring openapi-fetch while
+ * another workspace keeps openapi-fetch. The client they build on then comes from that workspace's openapi-fetch, so
+ * moving them alone would put a new package on an old client. A workspace that declares openapi-typekit-fetch has
+ * moved its client already.
+ */
+function keepWhereFetchStays(migrations: ReadonlyMap<Workspace, Set<UpstreamName>>, findings: Finding[]): void {
+  const keepers = [...migrations]
+    .filter(([workspace, names]) => workspace.declared.has("openapi-fetch") && !names.has("openapi-fetch"))
+    .map(([workspace]) => workspaceName(workspace));
+  if (keepers.length === 0) return;
+  const client = packageReplacing("openapi-fetch");
+  for (const [workspace, migrating] of migrations) {
+    if (workspace.declared.has("openapi-fetch") || dependencyNames(workspace).includes(client)) continue;
+    const kept = BUILT_ON_FETCH.filter((name) => name !== "openapi-fetch" && migrating.has(name));
+    if (kept.length === 0) continue;
+    for (const name of kept) migrating.delete(name);
+    const one = kept.length === 1;
+    findings.push({
+      file: workspace.manifestPath,
+      message: `${listOf(keepers)} keep${keepers.length === 1 ? "s" : ""} openapi-fetch, which ${listOf(kept)} build${one ? "s" : ""} on, so ${one ? "it stays as it is" : "they stay as they are"} in this workspace.`,
+    });
+  }
+}
+
 /**
  * Decides, for each workspace, which of its upstream packages the tool moves, and what stands in the way. A package
  * that wraps an upstream one (it lists it as a peer dependency) keeps that package where it is, because the wrapper
- * resolves it by name; a plain dependency on it doesn't.
+ * resolves it by name; a plain dependency on it doesn't. While a workspace keeps openapi-fetch, the packages built on it
+ * stay where they are used without openapi-fetch of their own (see `keepWhereFetchStays`).
  */
 export function planScope(project: Project, nodeVersion: string): Scope {
   const findings: Finding[] = [];
-  const migrations = new Map<Workspace, ReadonlySet<UpstreamName>>();
+  const migrations = new Map<Workspace, Set<UpstreamName>>();
   const uninstalled: Workspace[] = [];
   const relevant = project.workspaces.filter((workspace) => workspace.declared.size > 0);
 
@@ -172,6 +203,7 @@ export function planScope(project: Project, nodeVersion: string): Scope {
     }
     migrations.set(workspace, migrating);
   }
+  keepWhereFetchStays(migrations, findings);
 
   if (uninstalled.length > 0) {
     // When every workspace lacks installed packages, one finding says it for the project.
