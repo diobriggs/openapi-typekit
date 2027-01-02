@@ -98,7 +98,7 @@ export async function regenerate(
   // Every baseline is taken before any output is written, so one command's write never becomes another's baseline,
   // even where two paths name one file.
   const prepared: Prepared[] = [];
-  for (const group of groupByOutput(root, runs)) {
+  for (const group of await groupByOutput(root, runs)) {
     prepared.push(
       group.kind === "conflict"
         ? notRun(

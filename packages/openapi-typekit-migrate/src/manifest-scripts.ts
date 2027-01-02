@@ -61,7 +61,7 @@ function recordScript(
     }
     const source = { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) };
     const post = `post${member.key.value}`;
-    const rerun: ScriptRerun = { kind: "script", name: member.key.value };
+    const rerun: ScriptRerun = { kind: "script", name: member.key.value, dir: workspace.dir };
     const chain = chainOf(call.followedBy, names.has(post) ? [post] : [], rerun);
     rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source, chain));
   }

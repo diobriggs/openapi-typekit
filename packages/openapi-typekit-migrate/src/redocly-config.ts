@@ -1,6 +1,6 @@
 import path from "node:path";
 import { load } from "js-yaml";
-import { fileProblem, isDirectory, readIfPresent } from "./files.ts";
+import { fileProblem, isAbsent, isDirectory, readIfPresent } from "./files.ts";
 import { generatorConfig } from "./generator-args.ts";
 import { isRecord } from "./project.ts";
 
@@ -20,10 +20,7 @@ const CONFIG_FILE_NAMES = ["redocly.yaml", "redocly.yml", ".redocly.yaml", ".red
  * can't be pointed at a temporary file. When the tool can't read the config, it can't tell.
  */
 export async function blockingConfig(cwd: string, args: readonly string[]): Promise<BlockingConfig | undefined> {
-  const named = generatorConfig(args);
-  const location = named === undefined ? cwd : path.resolve(cwd, named);
-  const files = (await isDirectory(location)) ? CONFIG_FILE_NAMES.map((name) => path.join(location, name)) : [location];
-  for (const file of files) {
+  for (const file of await candidateFiles(cwd, args)) {
     let text: string | undefined;
     try {
       text = await readIfPresent(file);
@@ -37,6 +34,25 @@ export async function blockingConfig(cwd: string, args: readonly string[]): Prom
     return apis ? { file, readable: true } : undefined;
   }
   return undefined;
+}
+
+/**
+ * The Redocly config file a command reads, the first of its candidates that is there (see `blockingConfig`), or
+ * undefined when it reads none. Two commands that read different configs may generate different types, since a
+ * config's plugins and decorators change the document.
+ */
+export async function redoclyConfigFile(cwd: string, args: readonly string[]): Promise<string | undefined> {
+  for (const file of await candidateFiles(cwd, args)) {
+    if (!(await isAbsent(file))) return file;
+  }
+  return undefined;
+}
+
+/** The files a command may read its Redocly config from, in the generators' order. */
+async function candidateFiles(cwd: string, args: readonly string[]): Promise<string[]> {
+  const named = generatorConfig(args);
+  const location = named === undefined ? cwd : path.resolve(cwd, named);
+  return (await isDirectory(location)) ? CONFIG_FILE_NAMES.map((name) => path.join(location, name)) : [location];
 }
 
 /** Whether a config lists APIs; undefined when it isn't YAML, or its `apis` isn't a map of them. */

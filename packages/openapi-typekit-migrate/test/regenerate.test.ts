@@ -120,7 +120,7 @@ describe("regenerate, commands it doesn't run", () => {
     const root = await projectWith({ "src/api.d.ts": "// stale\n" }, { upstream: false });
     const workflow: GeneratorRun = {
       ...RUN,
-      args: ["./openapi.yaml", "--output", "./src/api.d.ts"],
+      args: ["./openapi.yaml", "--output", "./src/api.d.ts", "--immutable"],
       source: { file: ".github/workflows/types.yml", line: 15 },
     };
     const make: GeneratorRun = { ...RUN, cwd: ".", output: "./src/api.d.ts", source: { file: "Makefile", line: 4 } };
@@ -359,7 +359,7 @@ describe.skipIf(!HAS_REFERENCE)(
         chain: {
           commands: ["prettier --write src/api.d.ts"],
           scripts: [],
-          rerun: { kind: "script", name: "generate" },
+          rerun: { kind: "script", name: "generate", dir: "." },
         },
       };
 
@@ -506,12 +506,64 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(started).toEqual(["src/api.d.ts"]);
     });
 
+    it("takes commands that differ only in how they are written for one run", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
+      const spelled: GeneratorRun = {
+        cwd: "src",
+        args: ["--output=./api.d.ts", "../openapi.yaml", "--alphabetize=false", "-t", "--immutable", "true"],
+        output: "src/api.d.ts",
+        source: { file: "src/Makefile", line: 2 },
+      };
+      const plain: GeneratorRun = { ...RUN, args: [...RUN.args, "--immutable", "--export-type"] };
+      const started: string[] = [];
+
+      const results = await regenerate(root, [plain, spelled], {
+        write: false,
+        typekitCli: TYPEKIT_CLI,
+        onRegenerate: (output) => started.push(output),
+      });
+
+      expect(results.map(({ sources, ran }) => ({ sources, ran }))).toEqual([
+        { sources: [plain.source, spelled.source], ran: true },
+      ]);
+      expect(started).toEqual(["src/api.d.ts"]);
+    });
+
+    it("tells apart commands that read a Redocly config from their folders", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n", "src/redocly.yaml": "rules: {}\n" });
+      const fromSrc: GeneratorRun = {
+        cwd: "src",
+        args: ["../openapi.yaml", "-o", "api.d.ts"],
+        output: "src/api.d.ts",
+        source: { file: "src/Makefile", line: 2 },
+      };
+
+      const results = await regenerate(root, [RUN, fromSrc], { write: false, typekitCli: TYPEKIT_CLI });
+
+      expect(results.map(({ ran, findings }) => ({ ran, findings: findings.map((finding) => finding.line) }))).toEqual([
+        { ran: false, findings: [3] },
+      ]);
+    });
+
+    it("compares with openapi-typescript's default when the commands differ only in --default-non-nullable", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
+      const kept: GeneratorRun = {
+        ...RUN,
+        baselineArgs: [...RUN.args, "--default-non-nullable", "false"],
+        source: { file: ".github/workflows/types.yml", line: 15 },
+      };
+
+      const [result] = await regenerate(root, [kept, RUN], { write: false, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ sources: [kept.source, RUN.source], comparison: DEFAULTS_COMPARISON });
+    });
+
     it("lets a command whose script runs more after the generator speak for the commands that match it", async () => {
       const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
       const make: GeneratorRun = {
         ...RUN,
         source: { file: "Makefile", line: 2 },
-        chain: { commands: ["prettier -w src"], scripts: [], rerun: { kind: "make", target: "types" } },
+        chain: { commands: ["prettier -w src"], scripts: [], rerun: { kind: "make", target: "types", dir: "." } },
       };
 
       const [result] = await regenerate(root, [RUN, make], { write: true, typekitCli: TYPEKIT_CLI });

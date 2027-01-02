@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   attachedOutputFlag,
+  callMeaning,
   generatorChecks,
   generatorConfig,
   generatorInput,
@@ -111,5 +112,48 @@ describe("generatorChecks", () => {
     [["a.yaml", "-o", "b.ts"], false],
   ])("%j", (args, expected) => {
     expect(generatorChecks(args)).toBe(expected);
+  });
+});
+
+describe("callMeaning", () => {
+  const meaning = (args: readonly string[]) => {
+    const read = callMeaning(args);
+    return read === undefined ? undefined : { ...read, booleans: Object.fromEntries(read.booleans) };
+  };
+
+  it("reads every spelling of one call the same way", () => {
+    const same = { positionals: ["openapi.yaml"], redocly: undefined, booleans: { exportType: true, immutable: true } };
+    for (const args of [
+      ["openapi.yaml", "-o", "out.ts", "--immutable", "-t"],
+      ["--output=out.ts", "--export-type", "openapi.yaml", "--immutable", "true"],
+      ["-o=out.ts", "--exportType=TRUE", "--immutable=true", "--", "openapi.yaml"],
+      ["openapi.yaml", "--immutable", "-t", "--output", "out.ts", "--alphabetize", "false", "--no-enum"],
+    ]) {
+      expect(meaning(args), args.join(" ")).toEqual({
+        ...same,
+        booleans: { ...same.booleans, ...(args.includes("--alphabetize") ? { alphabetize: false, enum: false } : {}) },
+      });
+    }
+  });
+
+  it("reads the Redocly config's path and the flags openapi-typekit removed", () => {
+    expect(meaning(["-c", "config", "a.yaml", "--default-non-nullable", "false"])).toEqual({
+      positionals: ["a.yaml"],
+      redocly: "config",
+      booleans: { defaultNonNullable: false },
+    });
+    expect(meaning(["a.yaml", "--redocly=redocly.yaml", "--default-non-nullable"])).toEqual({
+      positionals: ["a.yaml"],
+      redocly: "redocly.yaml",
+      booleans: { defaultNonNullable: true },
+    });
+  });
+
+  it.each<[string, readonly string[]]>([
+    ["a boolean with a value that isn't true or false", ["a.yaml", "--immutable=yes"]],
+    ["an output without a path", ["a.yaml", "-o"]],
+    ["a string flag inside a group of short flags", ["a.yaml", "-ot", "out.ts"]],
+  ])("reads nothing for %s", (_, args) => {
+    expect(callMeaning(args)).toBeUndefined();
   });
 });

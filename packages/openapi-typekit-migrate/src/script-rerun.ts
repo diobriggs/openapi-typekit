@@ -40,11 +40,11 @@ function rerunWith(run: GeneratorRun, rerun: ScriptRerun, manager: PackageManage
   const { file, line } = run.source;
   switch (rerun.kind) {
     case "script":
-      return `with \`${scriptCommand(manager, rerun.name)}\`${inFolder(run.cwd)}`;
+      return `with \`${scriptCommand(manager, rerun.name)}\`${inFolder(rerun.dir)}`;
     case "make":
       if (rerun.target === undefined) return "by running the make target this recipe belongs to";
       return MAKEFILE_NAME.test(path.posix.basename(file))
-        ? `with \`make ${rerun.target}\`${inFolder(run.cwd)}`
+        ? `with \`make ${rerun.target}\`${inFolder(rerun.dir)}`
         : `with \`make ${rerun.target}\`, from the Makefile that includes ${file}`;
     case "workflow":
       return `by running the workflow step at ${file}:${String(line)}`;

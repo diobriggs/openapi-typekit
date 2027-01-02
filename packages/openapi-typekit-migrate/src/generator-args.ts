@@ -99,3 +99,84 @@ export function generatorInput(args: readonly string[]): string | undefined {
 export function generatorChecks(args: readonly string[]): boolean {
   return args.some((arg, index) => arg === "--check=true" || (arg === "--check" && args[index + 1] !== "false"));
 }
+
+/** What a generator call asks for, whatever way it is written (see `callMeaning`). */
+export interface CallMeaning {
+  /** The words that are no flag or flag value: the input document first. */
+  readonly positionals: readonly string[];
+  /** The Redocly config path `--redocly` or `-c` names; undefined when the call names none. */
+  readonly redocly: string | undefined;
+  /** Each boolean flag the call sets, by its camelCase name, to the value it sets. */
+  readonly booleans: ReadonlyMap<string, boolean>;
+}
+
+/** The two generators' flags that take a string, by each name they go by; every other flag is a boolean. */
+const STRING_FLAGS: ReadonlyMap<string, "output" | "redocly"> = new Map([
+  ["output", "output"],
+  ["o", "output"],
+  ["redocly", "redocly"],
+  ["c", "redocly"],
+]);
+/** The short names of boolean flags, which both generators define. */
+const SHORT_BOOLEANS: ReadonlyMap<string, string> = new Map([["t", "exportType"]]);
+
+/**
+ * What a generator call asks for, read the way both generators read a command line, so two spellings of one call
+ * read the same: `-o` and `--output`, `--flag=value` and `--flag value`, kebab-case and camelCase names, `--no-flag`,
+ * a boolean written bare or with `true` (in any case), and any order. Undefined for a form the tool isn't sure of, such
+ * as a boolean given another value, a string flag without one, or a string flag inside a group of short flags.
+ */
+export function callMeaning(args: readonly string[]): CallMeaning | undefined {
+  const positionals: string[] = [];
+  const booleans = new Map<string, boolean>();
+  let redocly: string | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
+    if (word === "--") {
+      positionals.push(...args.slice(index + 1));
+      break;
+    }
+    if (!word.startsWith("-") || word === "-") {
+      positionals.push(word);
+      continue;
+    }
+    const long = word.startsWith("--");
+    const equals = word.indexOf("=");
+    const written = word.slice(long ? 2 : 1, equals < 0 ? undefined : equals);
+    const explicit = equals < 0 ? undefined : word.slice(equals + 1);
+    const negated = long && explicit === undefined && written.startsWith("no-");
+    // A short flag's letters are ASCII, each a flag of its own.
+    const names = long ? [camelCase(negated ? written.slice(3) : written)] : Array.from(written);
+    for (const [position, name] of names.entries()) {
+      const last = position === names.length - 1;
+      const stringFlag = STRING_FLAGS.get(name);
+      if (stringFlag !== undefined) {
+        if (!last) return undefined;
+        const next = args[index + 1];
+        const value = negated ? "" : (explicit ?? (next !== undefined && !next.startsWith("-") ? next : undefined));
+        if (value === undefined || (stringFlag === "output" && value === "")) return undefined;
+        if (explicit === undefined && !negated) index += 1;
+        if (stringFlag === "redocly") redocly = value === "" ? undefined : value;
+        continue;
+      }
+      const flag = long ? name : (SHORT_BOOLEANS.get(name) ?? name);
+      const given = last ? (explicit ?? args[index + 1]) : undefined;
+      const value = given?.toLowerCase();
+      if (value === "true" || value === "false") {
+        if (explicit === undefined) index += 1;
+        booleans.set(flag, value === "true");
+      } else if (last && explicit !== undefined) {
+        return undefined;
+      } else {
+        booleans.set(flag, !negated);
+      }
+    }
+  }
+  return { positionals, redocly, booleans };
+}
+
+/** A flag's name as both generators read it: kebab-case becomes camelCase, and a name in one case is lowercased. */
+function camelCase(name: string): string {
+  const mixed = name !== name.toLowerCase() && name !== name.toUpperCase();
+  return (mixed ? name : name.toLowerCase()).replace(/[-_]+([^-_])/g, (_, letter: string) => letter.toUpperCase());
+}

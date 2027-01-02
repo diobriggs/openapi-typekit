@@ -52,12 +52,13 @@ export interface ScriptChain {
 }
 
 /**
- * How the person reruns the script a generator call is in: a package.json script, from the run's folder; a Makefile
- * recipe, by its rule's first target when it is written plainly; or a workflow step.
+ * How the person reruns the script a generator call is in: a package.json script, from its workspace's folder (`dir`,
+ * relative to the project root); a Makefile recipe, by its rule's first target when it is written plainly, from the
+ * Makefile's folder; or a workflow step.
  */
 export type ScriptRerun =
-  | { readonly kind: "script"; readonly name: string }
-  | { readonly kind: "make"; readonly target: string | undefined }
+  | { readonly kind: "script"; readonly name: string; readonly dir: string }
+  | { readonly kind: "make"; readonly target: string | undefined; readonly dir: string }
   | { readonly kind: "workflow" };
 
 /** What a project's workspaces do with each upstream package, for the settings they share (overrides, catalogs). */

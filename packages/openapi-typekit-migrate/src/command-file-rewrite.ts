@@ -136,7 +136,9 @@ function recordRuns(
   const written = location.workingDirectory ?? ".";
   const movedBefore = rewrite.movedScripts.has(location.script);
   const rerun: ScriptRerun =
-    commandFileKind(rewrite.file) === "workflow" ? { kind: "workflow" } : { kind: "make", target: location.target };
+    commandFileKind(rewrite.file) === "workflow"
+      ? { kind: "workflow" }
+      : { kind: "make", target: location.target, dir: path.posix.dirname(rewrite.file) };
   for (const call of calls) {
     const attached = attachedOutputFlag(call.args);
     if (attached !== undefined) {

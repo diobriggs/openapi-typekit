@@ -341,7 +341,7 @@ describe("migrate", () => {
       "package.json": manifest,
       "openapi.yaml": GENERATING["openapi.yaml"] ?? "",
       "src/api.d.ts": "// generated\n",
-      Makefile: "types:\n\topenapi-typescript ./openapi.yaml -o src/api.d.ts\n",
+      Makefile: "types:\n\topenapi-typescript ./openapi.yaml -o src/api.d.ts --immutable\n",
     };
     const conflict = (line: number) => ({
       file: "Makefile",

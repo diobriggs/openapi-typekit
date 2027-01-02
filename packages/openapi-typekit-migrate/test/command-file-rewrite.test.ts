@@ -168,7 +168,7 @@ describe("rewriteCommandFile", () => {
       "Makefile",
       "types: openapi.yaml\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n\n\tprettier --write src/api.d.ts\nlint:\n\teslint .\n",
       2,
-      { commands: ["prettier --write src/api.d.ts"], scripts: [], rerun: { kind: "make", target: "types" } },
+      { commands: ["prettier --write src/api.d.ts"], scripts: [], rerun: { kind: "make", target: "types", dir: "." } },
     ],
     [
       "a later line of its step",
@@ -182,7 +182,7 @@ describe("rewriteCommandFile", () => {
       "Makefile",
       "$(OUT): openapi.yaml\n\topenapi-typescript openapi.yaml -o src/api.d.ts && touch $@\n",
       2,
-      { commands: ["touch $@"], scripts: [], rerun: { kind: "make", target: undefined } },
+      { commands: ["touch $@"], scripts: [], rerun: { kind: "make", target: undefined, dir: "." } },
     ],
   ])("says what else its script runs after the generator: %s", (_, file, text, line, chain) => {
     const [run, ...others] = rewriteCommandFile(file, text, GENERATOR_ONLY).generatorRuns;
@@ -217,7 +217,7 @@ describe("rewriteCommandFile", () => {
     expect(moved.generatorRuns).toEqual([]);
     expect(moved.findings.map((finding) => finding.line)).toEqual([5]);
     expect(formatted.generatorRuns.map((run) => run.chain)).toEqual([
-      { commands: ["prettier --write src"], scripts: [], rerun: { kind: "make", target: "types" } },
+      { commands: ["prettier --write src"], scripts: [], rerun: { kind: "make", target: "types", dir: "." } },
     ]);
   });
 });

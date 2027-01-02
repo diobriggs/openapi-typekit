@@ -499,7 +499,11 @@ describe("rewriteManifest", () => {
         baselineArgs: ["./openapi.yaml", "-o", "./src/api.d.ts", "--default-non-nullable", "false"],
         output: "packages/api/src/api.d.ts",
         source: { file, line: 3 },
-        chain: { commands: ["prettier --write src"], scripts: [], rerun: { kind: "script", name: "generate" } },
+        chain: {
+          commands: ["prettier --write src"],
+          scripts: [],
+          rerun: { kind: "script", name: "generate", dir: "packages/api" },
+        },
       },
       {
         cwd: "packages/api",
@@ -576,7 +580,7 @@ describe("rewriteManifest", () => {
     expect(result.generatorRuns.map(({ output, chain }) => ({ output, chain }))).toEqual([
       {
         output: "src/a.d.ts",
-        chain: { commands: [], scripts: ["postgenerate"], rerun: { kind: "script", name: "generate" } },
+        chain: { commands: [], scripts: ["postgenerate"], rerun: { kind: "script", name: "generate", dir: "." } },
       },
       { output: "src/b.d.ts", chain: undefined },
     ]);
