@@ -5,6 +5,7 @@ import { load } from "js-yaml";
 import * as git from "./git.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { REPLACEMENTS, UPSTREAM_NAMES } from "./packages.ts";
+import { BYTE_ORDER_MARK } from "./text-edits.ts";
 
 /** One `package.json` and what the project knows about the packages around it. */
 export interface Workspace {
@@ -222,13 +223,18 @@ export function installedManifest(
   return manifestFromNodeModules(project.root, workspace.dir, name);
 }
 
-/** Reads one manifest, or says why it was left out. */
+/**
+ * Reads one manifest, or says why it was left out. npm reads a manifest that starts with a byte order mark, which
+ * `JSON.parse` refuses, so the mark is skipped for parsing and kept in the text the rewrite writes back.
+ */
 async function readWorkspace(root: string, lockfiles: Lockfiles, manifestPath: string): Promise<Workspace | Finding> {
   let manifestText: string;
   let parsed: unknown;
   try {
     manifestText = await readFile(path.join(root, manifestPath), "utf8");
-    parsed = JSON.parse(manifestText);
+    parsed = JSON.parse(
+      manifestText.startsWith(BYTE_ORDER_MARK) ? manifestText.slice(BYTE_ORDER_MARK.length) : manifestText,
+    );
   } catch (error) {
     return unreadable(manifestPath, error instanceof Error ? error.message : String(error));
   }

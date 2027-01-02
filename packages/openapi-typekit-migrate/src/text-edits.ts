@@ -34,3 +34,8 @@ export function physicalLines(text: string): TextRange[] {
     start = lineBreak + 1;
   }
 }
+
+/** The 1-based number of the line holding `offset`. */
+export function lineAt(lines: readonly TextRange[], offset: number): number {
+  return lines.findLastIndex((line) => line.start <= offset) + 1;
+}

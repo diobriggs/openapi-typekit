@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isIgnored } from "../src/git.ts";
 import { installedManifest, installedVersion, loadProject, owningWorkspace } from "../src/project.ts";
+import { BYTE_ORDER_MARK } from "../src/text-edits.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -84,6 +85,16 @@ describe("workspaces", () => {
     expect(workspace?.declared).toEqual(
       new Set(["openapi-fetch", "openapi-typescript", "openapi-react-query", "openapi-typescript-helpers"]),
     );
+  });
+
+  it("reads a manifest that starts with a byte order mark, and keeps the mark in its text", async () => {
+    const text = `${BYTE_ORDER_MARK}${manifest({ name: "app", dependencies: { "openapi-fetch": "^0.17.0" } })}`;
+    const root = await createProject({ "package.json": text });
+    const project = await loadProject(root);
+    expect(project.findings).toEqual([]);
+    expect(project.workspaces[0]?.manifestText).toBe(text);
+    expect(project.workspaces[0]?.manifest.name).toBe("app");
+    expect(project.workspaces[0]?.declared).toEqual(new Set(["openapi-fetch"]));
   });
 
   it("fills installed for the packages the later steps check", async () => {

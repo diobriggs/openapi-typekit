@@ -1,15 +1,16 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it, test } from "vitest";
 import { newRange } from "../src/dependency-rules.ts";
-import { formatJson, isRecord, readLayout } from "../src/json-edit.ts";
 import { rewriteManifest } from "../src/manifests.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
 import { rewritePnpmWorkspace } from "../src/pnpm-workspace.ts";
 import type { Workspace } from "../src/project.ts";
+import { BYTE_ORDER_MARK } from "../src/text-edits.ts";
 import { VERSIONS } from "../src/versions.generated.ts";
 
 const ALL: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES);
+const GENERATOR_ONLY: ReadonlySet<UpstreamName> = new Set(["openapi-typescript"]);
+const NONE: ReadonlySet<UpstreamName> = new Set();
 const TYPEKIT = VERSIONS["openapi-typekit"];
 const FETCH = VERSIONS["openapi-typekit-fetch"];
 const REACT_QUERY = VERSIONS["openapi-typekit-react-query"];
@@ -18,9 +19,13 @@ const KEPT_BECAUSE = "because the tool only rewrites caret, tilde and exact vers
 /** A manifest as npm writes it. */
 const json = (value: Record<string, unknown>): string => `${JSON.stringify(value, null, 2)}\n`;
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function workspaceOf(manifestText: string, dir = "."): Workspace {
   const manifest: unknown = JSON.parse(manifestText.replace(/^\uFEFF/, ""));
-  if (!isRecord(manifest)) throw new Error("the manifest is not an object");
+  if (!isObject(manifest)) throw new Error("the manifest is not an object");
   const manifestPath = dir === "." ? "package.json" : `${dir}/package.json`;
   return { dir, manifestPath, manifestText, manifest, declared: new Set(), installed: {} };
 }
@@ -70,6 +75,7 @@ describe("rewriteManifest", () => {
         }),
       ),
       ALL,
+      ALL,
     );
 
     expect(result.after).toBe(
@@ -105,6 +111,7 @@ describe("rewriteManifest", () => {
           devDependencies: { "openapi-typescript": "latest" },
         }),
       ),
+      ALL,
       ALL,
     );
 
@@ -186,7 +193,7 @@ describe("rewriteManifest", () => {
       ],
     ],
   ])("moves the helpers into openapi-typekit-fetch %s", (_, before, after, reasons) => {
-    const result = rewriteManifest(workspaceOf(json(before)), ALL);
+    const result = rewriteManifest(workspaceOf(json(before)), ALL, ALL);
 
     expect(result.after).toBe(json(after));
     expect(result.reasons).toEqual(reasons);
@@ -196,6 +203,7 @@ describe("rewriteManifest", () => {
   test("drops an old package whose replacement is listed already", () => {
     const result = rewriteManifest(
       workspaceOf(json({ dependencies: { "openapi-fetch": "^0.17.0", "openapi-typekit-fetch": "^1.0.0" } })),
+      ALL,
       ALL,
     );
 
@@ -216,6 +224,7 @@ describe("rewriteManifest", () => {
           },
         }),
       ),
+      ALL,
       ALL,
     );
 
@@ -252,6 +261,7 @@ describe("rewriteManifest", () => {
         }),
       ),
       ALL,
+      ALL,
     );
 
     expect(result.after).toBe(
@@ -280,7 +290,7 @@ describe("rewriteManifest", () => {
       overrides: { "some-lib": { "openapi-fetch": "$openapi-fetch" } },
       pnpm: { overrides: { "some-lib>openapi-fetch": "0.17.0" } },
     });
-    const result = rewriteManifest(workspaceOf(before), ALL);
+    const result = rewriteManifest(workspaceOf(before), ALL, ALL);
 
     expect(result.after).toBe(before.replace('"openapi-fetch": "^0.17.0"', `"openapi-typekit-fetch": "^${FETCH}"`));
     const kept =
@@ -308,6 +318,7 @@ describe("rewriteManifest", () => {
         }),
         "packages/api",
       ),
+      ALL,
       ALL,
     );
 
@@ -361,7 +372,7 @@ describe("rewriteManifest", () => {
   });
 
   test("reports a script it can't read that runs no generator", () => {
-    const result = rewriteManifest(workspaceOf(json({ scripts: { setup: "echo $(npm i openapi-fetch)" } })), ALL);
+    const result = rewriteManifest(workspaceOf(json({ scripts: { setup: "echo $(npm i openapi-fetch)" } })), ALL, ALL);
 
     expect(result.findings).toEqual([
       {
@@ -395,12 +406,13 @@ describe("rewriteManifest", () => {
       `\uFEFF{\n  "dependencies": {\n    "openapi-typekit-fetch": "^${FETCH}"\n  }\n}\n`,
     ],
   ])("keeps %s", (_, before, after) => {
-    expect(rewriteManifest(workspaceOf(before), ALL).after).toBe(after);
+    expect(rewriteManifest(workspaceOf(before), ALL, ALL).after).toBe(after);
   });
 
   test("keeps CRLF", () => {
     const result = rewriteManifest(
       workspaceOf('{\r\n  "dependencies": {\r\n    "zod": "^4",\r\n    "openapi-fetch": "latest"\r\n  }\r\n}\r\n'),
+      ALL,
       ALL,
     );
 
@@ -422,7 +434,7 @@ describe("rewriteManifest", () => {
       devDependencies: { "openapi-typescript": "^7.13.0" },
       pnpm: { overrides: { "openapi-fetch>openapi-typescript-helpers": "0.1.0" } },
     });
-    const result = rewriteManifest(workspaceOf(before), new Set(["openapi-typescript"]));
+    const result = rewriteManifest(workspaceOf(before), GENERATOR_ONLY, GENERATOR_ONLY);
 
     expect(result.after).toBe(
       before
@@ -436,23 +448,106 @@ describe("rewriteManifest", () => {
   test("gives back the text as it was when nothing changes, in any layout", () => {
     const before = '{ "name": "app", "files": ["dist"], "dependencies": { "openapi-fetch": "^0.17.0" } }';
 
-    expect(rewriteManifest(workspaceOf(before), new Set()).after).toBe(before);
-    expect(rewriteManifest(workspaceOf(before), new Set(["openapi-typescript"])).after).toBe(before);
+    expect(rewriteManifest(workspaceOf(before), NONE, NONE).after).toBe(before);
+    expect(rewriteManifest(workspaceOf(before), GENERATOR_ONLY, GENERATOR_ONLY).after).toBe(before);
+  });
+  test("takes out the overrides for the packages the whole project moves", () => {
+    // Overrides apply to the whole install. The root doesn't move openapi-fetch itself, while a workspace below moves
+    // openapi-typescript, which the root doesn't depend on.
+    const before = json({
+      private: true,
+      dependencies: { "openapi-fetch": "^0.17.0" },
+      pnpm: {
+        overrides: { "openapi-typescript>typescript": "^6.0.3", "openapi-fetch>openapi-typescript-helpers": "0.1.0" },
+      },
+    });
+    const result = rewriteManifest(workspaceOf(before), NONE, GENERATOR_ONLY);
+
+    expect(result.after).toBe(
+      json({
+        private: true,
+        dependencies: { "openapi-fetch": "^0.17.0" },
+        pnpm: { overrides: { "openapi-fetch>openapi-typescript-helpers": "0.1.0" } },
+      }),
+    );
+    expect(result.reasons).toEqual([
+      'Removed "openapi-typescript>typescript" from pnpm.overrides, because it only affects openapi-typescript, which openapi-typekit replaces.',
+    ]);
   });
 });
 
-describe("JSON layout", () => {
-  it.each<[string, string]>([
-    ["npm's layout", readFileSync(new URL("../package.json", import.meta.url), "utf8")],
-    ["tabs", '{\n\t"name": "app",\n\t"files": [\n\t\t"dist"\n\t]\n}\n'],
-    ["four spaces and no final newline", '{\n    "name": "app"\n}'],
-    ["a byte order mark and CRLF", '\uFEFF{\r\n  "name": "app",\r\n  "private": true\r\n}\r\n'],
-    ["one line", '{"name":"app","private":true}'],
-    ["empty containers", '{\n  "name": "app",\n  "dependencies": {},\n  "files": []\n}\n'],
-  ])("writes an untouched manifest in %s back byte for byte", (_, text) => {
-    const value: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+describe("editing by source range", () => {
+  test("changes only the tokens it rewrites, in a manifest laid out any way", () => {
+    const before = [
+      `${BYTE_ORDER_MARK}{`,
+      '\t"name" : "caf\\u00e9",',
+      '\t"files": ["dist", "src"],',
+      '\t"dependencies" : { "openapi-fetch" : "^0.17.0", "zod": "^4" },',
+      '\t"scripts": {',
+      '\t\t"generate": "echo\\u0020go && openapi-typescript \\"my api.yaml\\" -o src/api.d.ts"',
+      "\t}",
+      "}",
+    ].join("\r\n");
+    const result = rewriteManifest(workspaceOf(before), ALL, ALL);
 
-    expect(formatJson(value, readLayout(text))).toBe(text);
+    expect(result.after).toBe(
+      before
+        .replace('"openapi-fetch" : "^0.17.0"', `"openapi-typekit-fetch" : "^${FETCH}"`)
+        .replace("&& openapi-typescript", "&& openapi-typekit"),
+    );
+    expect(result.generatorRuns).toEqual([
+      {
+        cwd: ".",
+        args: ["my api.yaml", "-o", "src/api.d.ts"],
+        output: "src/api.d.ts",
+        source: { file: "package.json", line: 6 },
+      },
+    ]);
+  });
+
+  it.each<[string, string, string]>([
+    [
+      "the first member, with the line it was on",
+      json({ overrides: { "openapi-typescript": { typescript: "$typescript" }, semver: "^7.7.0" } }),
+      json({ overrides: { semver: "^7.7.0" } }),
+    ],
+    [
+      "a middle member on one line",
+      '{ "pnpm": { "overrides": { "a": "1", "openapi-typescript>typescript": "6", "b": "2" } } }',
+      '{ "pnpm": { "overrides": { "a": "1", "b": "2" } } }',
+    ],
+    [
+      "the last member, with the comma before it",
+      '{\n\t"resolutions": {\n\t\t"a": "1",\n\t\t"**/openapi-typescript/typescript": "6"\n\t}\n}',
+      '{\n\t"resolutions": {\n\t\t"a": "1"\n\t}\n}',
+    ],
+    [
+      "several members, next to each other or not",
+      '{ "overrides": { "openapi-typescript": "7", "openapi-fetch": "0.17.0", "a": "1", "openapi-react-query": "0.5.4" } }',
+      '{ "overrides": { "a": "1" } }',
+    ],
+    [
+      "an item of a list",
+      '{ "pnpm": { "peerDependencyRules": { "ignoreMissing": ["openapi-typescript", "@babel/core"] } } }',
+      '{ "pnpm": { "peerDependencyRules": { "ignoreMissing": ["@babel/core"] } } }',
+    ],
+    [
+      "a whole override object it empties",
+      '{\r\n  "name": "app",\r\n  "pnpm": {\r\n    "overrides": {\r\n      "openapi-typescript>typescript": "6"\r\n    },\r\n    "onlyBuiltDependencies": ["esbuild"]\r\n  }\r\n}\r\n',
+      '{\r\n  "name": "app",\r\n  "pnpm": {\r\n    "onlyBuiltDependencies": ["esbuild"]\r\n  }\r\n}\r\n',
+    ],
+    [
+      "each parent it empties in turn",
+      json({ name: "app", pnpm: { overrides: { "openapi-typescript>typescript": "6" } } }),
+      json({ name: "app" }),
+    ],
+    [
+      "everything in the top object, which stays as {}",
+      '{ "overrides": { "openapi-typescript": "7.13.0" } }\n',
+      "{}\n",
+    ],
+  ])("removes %s", (_, before, after) => {
+    expect(rewriteManifest(workspaceOf(before), ALL, ALL).after).toBe(after);
   });
 });
 

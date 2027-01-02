@@ -40,7 +40,7 @@ interface Rewrite {
   readonly file: string;
   readonly text: string;
   readonly lines: readonly TextRange[];
-  readonly migrating: ReadonlySet<UpstreamName>;
+  readonly projectMigrating: ReadonlySet<UpstreamName>;
   readonly edits: TextEdit[];
   /** The lines to remove, as indexes into `lines`. */
   readonly removed: Set<number>;
@@ -64,15 +64,25 @@ const VALUE_GROUPS = [4, 5, 6] as const;
  * Rewrites `pnpm-workspace.yaml` line by line, so comments and layout stay: the overrides scoped to a migrating
  * package are removed, and the migrating packages in `catalog` and `catalogs` take their replacements' names, with the
  * version in the old range's style. Anything else is left as it is, for the report of the lines that still name a
- * migrating package.
+ * migrating package. The file serves the whole workspace, so `projectMigrating` is the set of packages any workspace
+ * moves.
  */
 export function rewritePnpmWorkspace(
   file: string,
   text: string,
-  migrating: ReadonlySet<UpstreamName>,
+  projectMigrating: ReadonlySet<UpstreamName>,
 ): PnpmWorkspaceResult {
   const lines = physicalLines(text);
-  const rewrite: Rewrite = { file, text, lines, migrating, edits: [], removed: new Set(), reasons: [], findings: [] };
+  const rewrite: Rewrite = {
+    file,
+    text,
+    lines,
+    projectMigrating,
+    edits: [],
+    removed: new Set(),
+    reasons: [],
+    findings: [],
+  };
   for (const entry of mappingEntries(rewrite, 0, lines.length)) {
     if (entry.value !== undefined) continue;
     if (entry.key.text === "overrides") {
@@ -100,7 +110,9 @@ function removeOverrides(rewrite: Rewrite, block: Entry): void {
   const removed: number[] = [];
   for (const override of mappingEntries(rewrite, block.line + 1, block.end)) {
     const scope =
-      override.value === undefined || override.nested ? undefined : overrideScope(override.key.text, rewrite.migrating);
+      override.value === undefined || override.nested
+        ? undefined
+        : overrideScope(override.key.text, rewrite.projectMigrating);
     if (scope === undefined) continue;
     removed.push(override.line);
     rewrite.reasons.push(overrideReason(override.key.text, "overrides", scope));
@@ -118,7 +130,7 @@ function rewriteCatalog(rewrite: Rewrite, block: Entry, list: string): void {
   );
   const changes = planDependencies(
     entries.map((entry) => [entry.key.text, entry.value.text]),
-    rewrite.migrating,
+    rewrite.projectMigrating,
     list,
     undefined,
   );

@@ -1,7 +1,7 @@
 import { mentions } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { shellTokens, type ShellToken } from "./shell-words.ts";
-import { applyEdits, BYTE_ORDER_MARK, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
+import { applyEdits, BYTE_ORDER_MARK, lineAt, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
 import { workflowRuns } from "./workflow-runs.ts";
 
 /** A run of a location's text, and where it sits in the file. */
@@ -122,11 +122,6 @@ function commandFileKind(file: string): "makefile" | "shell" | "workflow" | unde
   if (/\.(?:sh|bash|zsh)$/.test(name)) return "shell";
   if (/(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) return "workflow";
   return undefined;
-}
-
-/** The 1-based number of the line holding `offset`. */
-function lineAt(lines: readonly TextRange[], offset: number): number {
-  return lines.findLastIndex((line) => line.start <= offset) + 1;
 }
 
 /**
