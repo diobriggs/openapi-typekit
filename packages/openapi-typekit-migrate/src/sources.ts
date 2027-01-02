@@ -105,8 +105,9 @@ export function rewriteSource(file: string, text: string, migrating: ReadonlySet
   };
   const commonJs = path.posix.extname(file) === ".cjs";
   const declaration = DECLARATION_FILE.test(file);
-  for (const { start, end, lang } of scriptBlocks(file, text)) {
-    const parsed = parseScript(text.slice(start, end), { lang, startIndex: start, commonJs, declaration });
+  for (const { start, end, lang, topLevelReturn } of scriptBlocks(file, text)) {
+    const settings = { lang, startIndex: start, commonJs, declaration, topLevelReturn };
+    const parsed = parseScript(text.slice(start, end), settings);
     if (!parsed.ok) {
       const line = parsed.offset === undefined ? {} : { line: lineAt(rewrite.lines, parsed.offset) };
       const message = `The tool couldn't parse this file (${parsed.reason}), so it left it as it is. Change its imports of ${listOf(named)} by hand.`;
@@ -212,7 +213,11 @@ function rewriteReexport(rewrite: SourceRewrite, declaration: ExportNamedDeclara
   }
 }
 
-/** Moves the specifier of `require()`, a resolve or a test runner's mock, and renames `default` in a mock's exports. */
+/**
+ * Moves the specifier of `require()`, a resolve or a test runner's mock. For a client package's mock, renames
+ * `default` in the exports it gives, and reports a mock whose exports can't be seen, since the default import now
+ * takes `createClient` from it.
+ */
 function rewriteCall(rewrite: SourceRewrite, node: CallExpression): void {
   const call = specifierCall(node);
   if (call === undefined) return;
@@ -223,7 +228,17 @@ function rewriteCall(rewrite: SourceRewrite, node: CallExpression): void {
       : moveSpecifier(rewrite, call.specifier);
   if (target === undefined || !DEFAULT_EXPORT_PACKAGES.has(target.name) || call.exports === undefined) return;
   if (call.kind !== "mock" && call.kind !== "setMock") return;
-  for (const exports of mockedExports(call.kind, call.exports)) {
+  const mocked = mockedExports(call.kind, call.exports);
+  if (mocked === undefined) return;
+  if (!mocked.visible) {
+    report(
+      rewrite,
+      rangeOf(call.exports).start,
+      `This mock of ${target.replacement} doesn't return an object with createClient, so check it gives createClient in place of default.`,
+      DIFFERENCES[target.name],
+    );
+  }
+  for (const exports of mocked.objects) {
     const property = propertyNamed(exports, "default");
     if (property === undefined) continue;
     if (propertyNamed(exports, CLIENT_FACTORY) === undefined) {

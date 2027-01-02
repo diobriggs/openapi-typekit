@@ -1,9 +1,17 @@
-import type { CallExpression, Function as FunctionNode, Node, ObjectPattern, VariableDeclarator } from "@babel/types";
+import type {
+  CallExpression,
+  Function as FunctionNode,
+  Node,
+  ObjectPattern,
+  VariableDeclaration,
+  VariableDeclarator,
+} from "@babel/types";
 import type { UpstreamName } from "./model.ts";
 import { DEFAULT_EXPORT_PACKAGES, DIFFERENCES, NOT_EXPORTED } from "./packages.ts";
 import {
   declaredNames,
   isFunction,
+  isFunctionExpression,
   keyName,
   propertyName,
   specifierCall,
@@ -83,7 +91,7 @@ export function readModuleNode(reads: ModuleReads, node: Node, scope: () => Node
       break;
     }
     default:
-      readModuleUse(reads, node, (expression) => moduleOf(reads, expression), scope);
+      readModuleUse(reads, node, (expression) => moduleOf(reads.migrating, expression), scope);
   }
 }
 
@@ -128,8 +136,8 @@ function readThen(reads: ModuleReads, call: CallExpression): void {
   const { callee } = call;
   const [callback] = call.arguments;
   if (callee.type !== "MemberExpression" || keyName(callee.property, callee.computed) !== "then") return;
-  if (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") return;
-  const target = moduleOf(reads, callee.object);
+  if (!isFunctionExpression(callback)) return;
+  const target = moduleOf(reads.migrating, callee.object);
   const [parameter] = callback.params;
   if (target === undefined) return;
   if (parameter?.type === "Identifier") {
@@ -143,7 +151,7 @@ function noteOriginalLoader(reads: ModuleReads, call: CallExpression): void {
   const mock = specifierCall(call);
   if (mock?.kind !== "mock" || mock.exports === undefined) return;
   const factory = unwrap(mock.exports);
-  if (factory.type !== "ArrowFunctionExpression" && factory.type !== "FunctionExpression") return;
+  if (!isFunctionExpression(factory)) return;
   const specifier = mock.specifier.type === "ImportExpression" ? mock.specifier.source : mock.specifier;
   const target = targetOf(specifier, reads.migrating);
   const [parameter] = factory.params;
@@ -153,18 +161,18 @@ function noteOriginalLoader(reads: ModuleReads, call: CallExpression): void {
 }
 
 /** The migrating package whose module object an expression gives. */
-function moduleOf(reads: ModuleReads, expression: Node): Target | undefined {
+export function moduleOf(migrating: ReadonlySet<UpstreamName>, expression: Node): Target | undefined {
   const value = unwrap(expression);
-  if (value.type === "ImportExpression") return targetOf(value.source, reads.migrating);
+  if (value.type === "ImportExpression") return targetOf(value.source, migrating);
   const call = value.type === "CallExpression" ? specifierCall(value) : undefined;
-  return call?.kind === "load" ? targetOf(call.specifier, reads.migrating) : undefined;
+  return call?.kind === "load" ? targetOf(call.specifier, migrating) : undefined;
 }
 
 /** The client package an expression `require()`s, whose CommonJS build gave the client function upstream. */
 function requiredClient(reads: ModuleReads, expression: Node): Target | undefined {
   const value = unwrap(expression);
   if (value.type !== "CallExpression" || !isName(value.callee, "require")) return undefined;
-  const target = moduleOf(reads, value);
+  const target = moduleOf(reads.migrating, value);
   return target !== undefined && DEFAULT_EXPORT_PACKAGES.has(target.name) ? target : undefined;
 }
 
@@ -234,6 +242,8 @@ function useOf(identifier: Node, parent: Node | undefined): "module" | "other" |
     if (parent.id === identifier) return undefined;
     return parent.id.type === "ObjectPattern" ? "module" : "other";
   }
+  // In a type query, `typeof x.createClient` reads off `x`; the name after the dot is a property's name.
+  if (parent.type === "TSQualifiedName") return parent.left === identifier ? "module" : undefined;
   if ("key" in parent && parent.key === identifier) {
     const computed = "computed" in parent && parent.computed;
     const shorthand = parent.type === "ObjectProperty" && parent.shorthand;
@@ -247,23 +257,37 @@ export function innermostScope(ancestors: readonly Node[], root: Node): Node {
   return ancestors.findLast((ancestor) => SCOPE_TYPES.has(ancestor.type)) ?? root;
 }
 
-function isName(node: Node | null | undefined, name: string): boolean {
+export function isName(node: Node | null | undefined, name: string): boolean {
   return node?.type === "Identifier" && node.name === name;
 }
 
-/** Whether a function, a block or a catch clause declares `name` for the code inside it. */
-function declares(node: Node, name: string): boolean {
+/** Whether a function, a block, a loop's head or a catch clause declares `name` for the code inside it. */
+export function declares(node: Node, name: string): boolean {
   if (isFunction(node)) return node.params.some((parameter) => declaredNames(parameter).includes(name));
-  if (node.type === "CatchClause") return node.param ? declaredNames(node.param).includes(name) : false;
-  if (node.type !== "BlockStatement" && node.type !== "StaticBlock" && node.type !== "TSModuleBlock") return false;
-  return node.body.some((statement) => {
-    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-    if (declaration?.type === "VariableDeclaration") {
-      return declaration.declarations.some((declarator) => declaredNames(declarator.id).includes(name));
-    }
-    const named = declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration";
-    return named && declaration.id?.name === name;
-  });
+  switch (node.type) {
+    case "CatchClause":
+      return node.param ? declaredNames(node.param).includes(name) : false;
+    case "ForStatement":
+      return node.init?.type === "VariableDeclaration" && declarationDeclares(node.init, name);
+    case "ForInStatement":
+    case "ForOfStatement":
+      return node.left.type === "VariableDeclaration" && declarationDeclares(node.left, name);
+    case "BlockStatement":
+    case "StaticBlock":
+    case "TSModuleBlock":
+      return node.body.some((statement) => {
+        const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+        if (declaration?.type === "VariableDeclaration") return declarationDeclares(declaration, name);
+        const named = declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration";
+        return named && declaration.id?.name === name;
+      });
+    default:
+      return false;
+  }
+}
+
+function declarationDeclares(declaration: VariableDeclaration, name: string): boolean {
+  return declaration.declarations.some((declarator) => declaredNames(declarator.id).includes(name));
 }
 
 function reportPatternReads(reads: ModuleReads, target: Target, pattern: ObjectPattern): void {

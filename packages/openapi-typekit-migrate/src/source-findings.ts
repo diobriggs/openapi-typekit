@@ -1,5 +1,4 @@
 import type {
-  CallExpression,
   ExportNamedDeclaration,
   ImportDeclaration,
   Node,
@@ -10,77 +9,80 @@ import type {
 import type { UpstreamName } from "./model.ts";
 import {
   createModuleReads,
+  declares,
   innermostScope,
+  isName,
+  moduleOf,
   readModuleNode,
   reportModuleReads,
   reportNotExported,
   type Report,
 } from "./module-reads.ts";
 import { DOCS } from "./packages.ts";
-import { nameOf, propertyName, targetOf, unwrap, walk } from "./source-syntax.ts";
+import { keyName, nameOf, propertyName, targetOf, unwrap, walk } from "./source-syntax.ts";
 
 /** openapi-typescript's hooks, which work on TypeScript syntax nodes there and on type text in openapi-typekit. */
 const HOOKS: ReadonlySet<string> = new Set(["transform", "postTransform", "transformProperty"]);
 
-/** What the walk over one block collects for the Node API check, which needs all of it. */
-interface GeneratorCalls {
-  /** The local names of openapi-typescript's default export, the Node API's `openapiTS`. */
-  readonly names: Set<string>;
-  /** Each call of a plain name, with the argument that holds the Node API's options. */
-  readonly calls: { readonly callee: string; readonly options: Node | undefined }[];
-  /** The object literals each variable is declared with. */
-  readonly objects: Map<string, ObjectExpression[]>;
+/** A local name for openapi-typescript's default export, the Node API's `openapiTS`, and where it is bound. */
+interface GeneratorBinding {
+  readonly name: string;
+  readonly scope: Node;
+  /** The nodes around `scope`, outermost first, where an options variable may be declared too. */
+  readonly outer: readonly Node[];
 }
 
 /**
  * Reports what the rewrite can't fix in a block: names the new package doesn't export, wherever they're imported,
  * re-exported or read; what is read off module objects (see `readModuleNode`); and the Node API's hooks and
- * `defaultNonNullable`, in an object literal passed to openapi-typescript's default export, or in a variable the
- * file declares once with one.
+ * `defaultNonNullable`. The Node API's options are checked in each call of openapi-typescript's default export,
+ * imported or taken off `import()` or `require()`, where its name isn't declared again; they are the object literal
+ * passed, or the one the variable passed is declared with in the scopes around the call.
  */
 export function reportSourceFindings(program: Program, migrating: ReadonlySet<UpstreamName>, report: Report): void {
   const reads = createModuleReads(migrating, report);
-  const generator: GeneratorCalls = { names: new Set(), calls: [], objects: new Map() };
+  const generators: GeneratorBinding[] = [];
   walk(program, (node, ancestors) => {
-    readModuleNode(reads, node, () => innermostScope(ancestors, program));
+    const scope = (): Node => innermostScope(ancestors, program);
+    readModuleNode(reads, node, scope);
     switch (node.type) {
       case "ImportDeclaration":
-        readImport(migrating, report, generator, node);
+        for (const name of readImport(migrating, report, node)) generators.push({ name, scope: program, outer: [] });
         break;
       case "ExportNamedDeclaration":
         readReexport(migrating, report, node);
         break;
-      case "VariableDeclarator":
-        noteObject(generator, node);
+      case "VariableDeclarator": {
+        const name = generatorName(migrating, node);
+        if (name === undefined) break;
+        const bound = scope();
+        generators.push({ name, scope: bound, outer: ancestors.slice(0, ancestors.indexOf(bound)) });
         break;
-      case "CallExpression":
-        noteCall(generator, node);
-        break;
+      }
       default:
         break;
     }
   });
   reportModuleReads(reads);
-  reportGeneratorOptions(report, generator);
+  for (const generator of generators) reportGeneratorCalls(report, generator);
 }
 
-/** Reports named imports the new package lacks, and notes the local names of openapi-typescript's default export. */
-function readImport(
-  migrating: ReadonlySet<UpstreamName>,
-  report: Report,
-  generator: GeneratorCalls,
-  declaration: ImportDeclaration,
-): void {
+/**
+ * Reports named imports the new package lacks, and gives the local names of openapi-typescript's default export
+ * (`import openapiTS` or `import { default as openapiTS }`).
+ */
+function readImport(migrating: ReadonlySet<UpstreamName>, report: Report, declaration: ImportDeclaration): string[] {
   const target = targetOf(declaration.source, migrating);
-  if (target === undefined) return;
-  const generatorImport = target.name === "openapi-typescript";
+  if (target === undefined) return [];
+  const generatorNames: string[] = [];
   for (const specifier of declaration.specifiers) {
     if (specifier.type === "ImportNamespaceSpecifier") continue;
     // `{ default as x }` is the default import too, which the rewrite renames for the two client packages.
     const imported = specifier.type === "ImportDefaultSpecifier" ? "default" : nameOf(specifier.imported);
     if (imported !== "default") reportNotExported(report, target, imported, specifier);
-    else if (generatorImport) generator.names.add(specifier.local.name);
+    else if (target.name === "openapi-typescript") generatorNames.push(specifier.local.name);
   }
+  return generatorNames;
 }
 
 function readReexport(migrating: ReadonlySet<UpstreamName>, report: Report, declaration: ExportNamedDeclaration): void {
@@ -91,46 +93,91 @@ function readReexport(migrating: ReadonlySet<UpstreamName>, report: Report, decl
   }
 }
 
-function noteObject(generator: GeneratorCalls, declarator: VariableDeclarator): void {
-  const value = declarator.init ? unwrap(declarator.init) : undefined;
-  if (declarator.id.type !== "Identifier" || value?.type !== "ObjectExpression") return;
-  const { name } = declarator.id;
-  generator.objects.set(name, [...(generator.objects.get(name) ?? []), value]);
+/**
+ * The name a declaration gives openapi-typescript's default export, taken off its module object:
+ * `const { default: openapiTS } = await import(…)` or `const openapiTS = (await import(…)).default`, or the same
+ * with `require()`.
+ */
+function generatorName(migrating: ReadonlySet<UpstreamName>, declarator: VariableDeclarator): string | undefined {
+  const { id, init } = declarator;
+  if (!init) return undefined;
+  if (id.type === "ObjectPattern") {
+    if (moduleOf(migrating, init)?.name !== "openapi-typescript") return undefined;
+    const property = id.properties.find((candidate) => propertyName(candidate) === "default");
+    return property?.type === "ObjectProperty" && property.value.type === "Identifier"
+      ? property.value.name
+      : undefined;
+  }
+  const value = unwrap(init);
+  if (id.type !== "Identifier" || (value.type !== "MemberExpression" && value.type !== "OptionalMemberExpression")) {
+    return undefined;
+  }
+  const defaultRead = keyName(value.property, value.computed) === "default";
+  return defaultRead && moduleOf(migrating, value.object)?.name === "openapi-typescript" ? id.name : undefined;
 }
 
-function noteCall(generator: GeneratorCalls, call: CallExpression): void {
-  if (call.callee.type === "Identifier") generator.calls.push({ callee: call.callee.name, options: call.arguments[1] });
+/** Reports the hooks and `defaultNonNullable` in the options of each call of a generator name, in its scope. */
+function reportGeneratorCalls(report: Report, generator: GeneratorBinding): void {
+  walk(
+    generator.scope,
+    (node, ancestors) => {
+      if (node.type !== "CallExpression" || !isName(node.callee, generator.name)) return;
+      const options = optionsObject(node.arguments[1], [...generator.outer, ...ancestors]);
+      for (const property of options?.properties ?? []) reportOption(report, property);
+    },
+    (node) => node !== generator.scope && declares(node, generator.name),
+  );
 }
 
-function reportGeneratorOptions(report: Report, generator: GeneratorCalls): void {
-  for (const { callee, options } of generator.calls) {
-    if (!generator.names.has(callee)) continue;
-    for (const object of optionObjects(generator, options)) {
-      for (const property of object.properties) {
-        const name = propertyName(property);
-        if (name !== undefined && HOOKS.has(name)) {
-          report(
-            property,
-            `The ${name} hook works on TypeScript syntax nodes in openapi-typescript and on type text in openapi-typekit. Rewrite it for type text.`,
-            DOCS.generatorHooks,
-          );
-        } else if (name === "defaultNonNullable") {
-          report(
-            property,
-            "openapi-typekit removed defaultNonNullable, so remove it here. A property with a default is now required only when the schema lists it as required.",
-            DOCS.generatorNodeApi,
-          );
-        }
-      }
-    }
+function reportOption(report: Report, property: Node): void {
+  const name = propertyName(property);
+  if (name !== undefined && HOOKS.has(name)) {
+    report(
+      property,
+      `The ${name} hook works on TypeScript syntax nodes in openapi-typescript and on type text in openapi-typekit. Rewrite it for type text.`,
+      DOCS.generatorHooks,
+    );
+  } else if (name === "defaultNonNullable") {
+    report(
+      property,
+      "openapi-typekit removed defaultNonNullable, so remove it here. A property with a default is now required only when the schema lists it as required.",
+      DOCS.generatorNodeApi,
+    );
   }
 }
 
-/** The object literal a call's options are, written in place or in a variable the file declares once with one. */
-function optionObjects(generator: GeneratorCalls, options: Node | undefined): readonly ObjectExpression[] {
-  if (options === undefined) return [];
-  const value = unwrap(options);
-  if (value.type === "ObjectExpression") return [value];
-  const declared = value.type === "Identifier" ? (generator.objects.get(value.name) ?? []) : [];
-  return declared.length === 1 ? declared : [];
+/**
+ * The object literal a call's options are: written in place, or the one the variable passed is declared with, found
+ * through the scopes around the call (`chain`, outermost first) as the name resolves there.
+ */
+function optionsObject(options: Node | undefined, chain: readonly Node[]): ObjectExpression | undefined {
+  const value = options === undefined ? undefined : unwrap(options);
+  if (value?.type === "ObjectExpression") return value;
+  if (value?.type !== "Identifier") return undefined;
+  for (const scope of chain.toReversed()) {
+    const declarator = declaratorIn(scope, value.name);
+    if (declarator !== undefined) {
+      const init = declarator.init ? unwrap(declarator.init) : undefined;
+      return init?.type === "ObjectExpression" ? init : undefined;
+    }
+    // Declared some other way there (a parameter, a pattern, a function), so its value can't be read.
+    if (declares(scope, value.name)) return undefined;
+  }
+  return undefined;
+}
+
+/** The declarator of a plain variable `name` written directly in the program or a block. */
+function declaratorIn(scope: Node, name: string): VariableDeclarator | undefined {
+  const blockBody =
+    scope.type === "Program" ||
+    scope.type === "BlockStatement" ||
+    scope.type === "StaticBlock" ||
+    scope.type === "TSModuleBlock";
+  for (const statement of blockBody ? scope.body : []) {
+    const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+    if (declaration?.type !== "VariableDeclaration") continue;
+    const declarator = declaration.declarations.find((candidate) => isName(candidate.id, name));
+    if (declarator !== undefined) return declarator;
+  }
+  return undefined;
 }

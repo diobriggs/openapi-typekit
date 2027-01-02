@@ -1,8 +1,10 @@
 import { parse, type ParserOptions, type ParserPlugin } from "@babel/parser";
 import type {
+  ArrowFunctionExpression,
   CallExpression,
   Comment,
   Function as FunctionNode,
+  FunctionExpression,
   Identifier,
   Node,
   Program,
@@ -20,6 +22,8 @@ export interface ParseSettings {
   readonly startIndex: number;
   /** A `.cjs` file, which may `return` at the top level. */
   readonly commonJs: boolean;
+  /** A block that may `return` at the top level while staying a module, as Astro frontmatter does. */
+  readonly topLevelReturn: boolean;
   /** A `.d.ts` file, where declarations need no bodies or initializers. */
   readonly declaration: boolean;
 }
@@ -119,6 +123,8 @@ function parserOptions(settings: ParseSettings, decorators: ParserPlugin): Parse
     sourceType: settings.commonJs ? "commonjs" : "module",
     plugins: plugins[settings.lang],
     startIndex: settings.startIndex,
+    // CommonJS already allows a top-level `return`, and the parser refuses the option beside it.
+    ...(settings.topLevelReturn && !settings.commonJs ? { allowReturnOutsideFunction: true } : {}),
     // A file that doesn't parse is left alone, so the parser must stop at the first error, not guess past it.
     errorRecovery: false,
     // The rules read code and the file's comment list, not comments attached to nodes. Attaching them costs time on
@@ -233,6 +239,11 @@ export function unwrap(expression: Node): Node {
         return current;
     }
   }
+}
+
+/** Whether a value is a function written in place, as a mock factory or a callback is. */
+export function isFunctionExpression(node: Node | undefined): node is ArrowFunctionExpression | FunctionExpression {
+  return node?.type === "ArrowFunctionExpression" || node?.type === "FunctionExpression";
 }
 
 /** Whether a node is a function, whose body has its own `return` statements and parameters. */

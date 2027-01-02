@@ -8,7 +8,7 @@ import type {
   ObjectProperty,
   StringLiteral,
 } from "@babel/types";
-import { isFunction, nameOf, propertyName, rangeOf, unwrap, walk } from "./source-syntax.ts";
+import { isFunction, isFunctionExpression, nameOf, propertyName, rangeOf, unwrap, walk } from "./source-syntax.ts";
 import type { TextEdit } from "./text-edits.ts";
 
 /** The name openapi-typekit-fetch and openapi-typekit-react-query export their client factory by; neither has a default export. */
@@ -86,18 +86,32 @@ export function defaultSpecifierEdit(
   return { ...from, text: CLIENT_FACTORY };
 }
 
+/** What a mock gives for a module's exports, as far as the code shows it. */
+export interface MockedExports {
+  /** The object literals that stand for the exports. */
+  readonly objects: readonly ObjectExpression[];
+  /**
+   * Whether the mock can only give those object literals. It can't be seen when the mock gives something else (a
+   * call, a variable, a conditional), returns nothing, or its factory isn't written in place.
+   */
+  readonly visible: boolean;
+}
+
 /**
- * The object literals that stand for a mocked module's exports: the one `jest.setMock` is given, or what a mock
- * factory returns, from its expression body or from each `return` in its own body (not in functions inside it).
+ * What stands for a mocked module's exports: what `jest.setMock` is given, or what a mock factory returns, from its
+ * expression body or from each `return` in its own body (not in functions inside it). `undefined` for Vitest's
+ * options object (`vi.mock(path, { spy: true })`), which isn't a factory.
  */
-export function mockedExports(kind: "mock" | "setMock", exports: Node): ObjectExpression[] {
+export function mockedExports(kind: "mock" | "setMock", exports: Node): MockedExports | undefined {
   const value = unwrap(exports);
-  const candidates = kind === "setMock" ? [value] : factoryResults(value);
-  return candidates.filter((candidate) => candidate.type === "ObjectExpression");
+  if (kind === "mock" && value.type === "ObjectExpression") return undefined;
+  const results = kind === "setMock" ? [value] : factoryResults(value);
+  const objects = results.filter((result) => result.type === "ObjectExpression");
+  return { objects, visible: results.length > 0 && objects.length === results.length };
 }
 
 function factoryResults(factory: Node): Node[] {
-  if (factory.type !== "ArrowFunctionExpression" && factory.type !== "FunctionExpression") return [];
+  if (!isFunctionExpression(factory)) return [];
   if (factory.body.type !== "BlockStatement") return [unwrap(factory.body)];
   return returnedValues(factory.body);
 }

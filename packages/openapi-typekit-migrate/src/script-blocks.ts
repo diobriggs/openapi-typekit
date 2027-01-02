@@ -8,6 +8,8 @@ export interface ScriptBlock {
   readonly start: number;
   readonly end: number;
   readonly lang: ScriptLang;
+  /** Whether the code may `return` at the top level, as Astro frontmatter does to end a page early. */
+  readonly topLevelReturn: boolean;
 }
 
 const LANG_BY_EXTENSION: ReadonlyMap<string, ScriptLang> = new Map([
@@ -62,7 +64,7 @@ export function scriptBlocks(file: string, text: string): readonly ScriptBlock[]
       return astroBlocks(text);
     default: {
       const lang = LANG_BY_EXTENSION.get(extension);
-      return lang === undefined ? [] : [{ start: 0, end: text.length, lang }];
+      return lang === undefined ? [] : [{ start: 0, end: text.length, lang, topLevelReturn: false }];
     }
   }
 }
@@ -84,7 +86,8 @@ function astroBlocks(text: string): ScriptBlock[] {
     close.lastIndex = open[0].length;
     const fence = close.exec(text);
     if (fence !== null) {
-      blocks.push({ start: open[0].length, end: fence.index, lang: "ts" });
+      // Frontmatter may end the page early with `return Astro.redirect(…)`.
+      blocks.push({ start: open[0].length, end: fence.index, lang: "ts", topLevelReturn: true });
       template = close.lastIndex;
     }
   }
@@ -113,7 +116,7 @@ function scriptElements(
     const end = close.exec(text);
     if (end === null) break;
     const lang = langOf(attributesOf(attributes));
-    if (lang !== undefined) blocks.push({ start: tag.lastIndex, end: end.index, lang });
+    if (lang !== undefined) blocks.push({ start: tag.lastIndex, end: end.index, lang, topLevelReturn: false });
     tag.lastIndex = close.lastIndex;
   }
   return blocks;
