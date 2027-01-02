@@ -14,20 +14,22 @@ const TYPE_CHECKERS: ReadonlySet<string> = new Set(["tsc", "vue-tsc", "svelte-ch
 const ROOT_TSCONFIG = "tsconfig.json";
 
 /**
- * The command that type-checks the project, which shows the code the migration breaks: the first script of the root
- * manifest, in the order it lists them, that runs a type checker (`tsc`, `vue-tsc`, `svelte-check`, `astro check`) or
- * has a type check's name, run with the project's package manager. Without one, the compiler itself: `tsc -b` when the
- * root tsconfig.json builds project references (it lists `references`, or `files: []` as a solution file does), since
- * a plain `tsc` checks nothing there, and `tsc --noEmit` otherwise.
+ * The command that type-checks the project, which shows the code the migration breaks, run with the project's package
+ * manager: the first script of the root manifest, in the order it lists them, that has a type check's name; without
+ * one, the first that runs a type checker (`tsc`, `vue-tsc`, `svelte-check`, `astro check`), since a script such as
+ * `build` may run one among other work. Without either, the compiler itself: `tsc -b` when the root tsconfig.json
+ * builds project references (it lists `references`, or `files: []` as a solution file does), since a plain `tsc`
+ * checks nothing there, and `tsc --noEmit` otherwise.
  */
 export async function typeCheckCommand(project: Project): Promise<string> {
   const scripts = project.workspaces.find((workspace) => workspace.dir === ".")?.manifest.scripts;
-  if (isRecord(scripts)) {
-    for (const [name, command] of Object.entries(scripts)) {
-      if (typeof command !== "string") continue;
-      if (TYPE_CHECK_SCRIPTS.has(name) || runsTypeChecker(command)) return scriptCommand(project.packageManager, name);
-    }
-  }
+  const commands = isRecord(scripts)
+    ? Object.entries(scripts).flatMap(([name, command]) => (typeof command === "string" ? [{ name, command }] : []))
+    : [];
+  const script =
+    commands.find(({ name }) => TYPE_CHECK_SCRIPTS.has(name)) ??
+    commands.find(({ command }) => runsTypeChecker(command));
+  if (script !== undefined) return scriptCommand(project.packageManager, script.name);
   return (await buildsReferences(project)) ? "npx tsc -b" : "npx tsc --noEmit";
 }
 

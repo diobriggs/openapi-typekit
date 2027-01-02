@@ -48,9 +48,14 @@ describe("typeCheckCommand", () => {
       "npm run types",
     ],
     [
-      "the first match, in the order the scripts are written",
+      "a script with a type check's name before an earlier script that runs tsc",
       { "package.json": json({ scripts: { build: "tsc -b && vite build", typecheck: "tsc --noEmit" } }) },
-      "npm run build",
+      "npm run typecheck",
+    ],
+    [
+      "the first script with a type check's name, in the order the scripts are written",
+      { "package.json": json({ scripts: { lint: "tsc && eslint .", "check-types": "tsc", typecheck: "tsc -b" } }) },
+      "npm run check-types",
     ],
     [
       "a script name that needs quotes in a shell",
