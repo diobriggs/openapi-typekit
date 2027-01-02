@@ -1,0 +1,171 @@
+import type { UpstreamName } from "./model.ts";
+
+/** The package that takes each upstream package's place, or `undefined` for the one that has no package of its own. */
+export const REPLACEMENTS: Readonly<Record<UpstreamName, string | undefined>> = {
+  "openapi-typescript": "openapi-typekit",
+  "openapi-fetch": "openapi-typekit-fetch",
+  "openapi-react-query": "openapi-typekit-react-query",
+  "openapi-typescript-helpers": undefined,
+};
+
+/** Where a bare import of each upstream package moves to. */
+const SPECIFIERS: Readonly<Record<UpstreamName, string>> = {
+  "openapi-typescript": "openapi-typekit",
+  "openapi-fetch": "openapi-typekit-fetch",
+  "openapi-react-query": "openapi-typekit-react-query",
+  "openapi-typescript-helpers": "openapi-typekit-fetch/helpers",
+};
+
+const UPSTREAM_NAMES = Object.keys(SPECIFIERS) as UpstreamName[];
+
+/** The upstream package a specifier names, also when it reaches into the package with a subpath. */
+export function upstreamOf(specifier: string): UpstreamName | undefined {
+  return UPSTREAM_NAMES.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+}
+
+/**
+ * The specifier an import of an upstream package moves to. Only a bare package name moves: a subpath such as
+ * `openapi-fetch/dist/index.js` reaches a file the new package doesn't have, so it is left for the person.
+ */
+export function replaceSpecifier(specifier: string): string | undefined {
+  const name = UPSTREAM_NAMES.find((candidate) => candidate === specifier);
+  return name === undefined ? undefined : SPECIFIERS[name];
+}
+
+/** The upstream packages whose default export becomes a named `createClient` export. */
+export const DEFAULT_EXPORT_PACKAGES: ReadonlySet<UpstreamName> = new Set(["openapi-fetch", "openapi-react-query"]);
+
+const FETCH_DIFFERENCES =
+  "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md";
+const REACT_QUERY_DIFFERENCES =
+  "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-react-query/docs/differences.md";
+const GENERATOR_README = "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md";
+
+/** Links that findings name. */
+export const DOCS: Readonly<Record<string, string>> = {
+  fetchDifferences: FETCH_DIFFERENCES,
+  reactQueryDifferences: REACT_QUERY_DIFFERENCES,
+  generatorNodeApi: `${GENERATOR_README}#node-api`,
+  generatorHooks: `${GENERATOR_README}#hooks`,
+};
+
+/** Pairs each name with the same hint. */
+function sameHint(names: readonly string[], hint: string): [string, string][] {
+  return names.map((name) => [name, hint]);
+}
+
+const INTERNAL = "openapi-typekit-fetch keeps this internal";
+
+/**
+ * openapi-typescript's exports that build or feed TypeScript syntax trees. openapi-typekit's Node API returns type text
+ * instead, so it provides none of them (about 60, as its README says).
+ */
+const SYNTAX_TREE_HINT =
+  "The Node API returns type text, not syntax nodes; see Hooks in the openapi-typekit README for changing the output.";
+const SYNTAX_TREE_NAMES = [
+  "BOOLEAN",
+  "FALSE",
+  "JS_ENUM_INVALID_CHARS_RE",
+  "JS_PROPERTY_INDEX_INVALID_CHARS_RE",
+  "JS_PROPERTY_INDEX_RE",
+  "NEVER",
+  "NULL",
+  "NUMBER",
+  "QUESTION_TOKEN",
+  "SPECIAL_CHARACTER_MAP",
+  "STRING",
+  "TRUE",
+  "UNDEFINED",
+  "UNKNOWN",
+  "addJSDocComment",
+  "createDiscriminatorProperty",
+  "createRef",
+  "debug",
+  "enumCache",
+  "error",
+  "formatTime",
+  "getEntries",
+  "injectOperationObject",
+  "oapiRef",
+  "resolveRef",
+  "scanDiscriminators",
+  "stringToAST",
+  "transformComponentsObject",
+  "transformHeaderObject",
+  "transformMediaTypeObject",
+  "transformOperationObject",
+  "transformParameterObject",
+  "transformPathItemObject",
+  "transformPathsObject",
+  "transformRequestBodyObject",
+  "transformResponseObject",
+  "transformResponsesObject",
+  "transformSchema",
+  "transformSchemaObject",
+  "transformSchemaObjectWithComposition",
+  "tsArrayLiteralExpression",
+  "tsDedupe",
+  "tsEnum",
+  "tsEnumMember",
+  "tsIntersection",
+  "tsIsPrimitive",
+  "tsLiteral",
+  "tsModifiers",
+  "tsNullable",
+  "tsOmit",
+  "tsPropertyIndex",
+  "tsReadonlyArray",
+  "tsRecord",
+  "tsUnion",
+  "tsWithRequired",
+  "walk",
+  "warn",
+  "AstToStringOptions",
+  "GlobalContext",
+  "OapiRefOptions",
+];
+
+/**
+ * What each upstream package exports that its replacement doesn't, with one sentence on what to use instead. The
+ * hints come from the packages' own guides. A test compares the lists with the packages' exports, so a name added
+ * upstream or dropped here fails it.
+ */
+export const NOT_EXPORTED: Readonly<Record<UpstreamName, ReadonlyMap<string, string>>> = {
+  "openapi-typescript": new Map([
+    ["c", "openapi-typekit doesn't re-export ansi-colors; install ansi-colors if you use it."],
+    ...sameHint(SYNTAX_TREE_NAMES, SYNTAX_TREE_HINT),
+  ]),
+  "openapi-fetch": new Map([
+    ["createFinalURL", `${INTERNAL}; build the URL with the URL API.`],
+    ["createQuerySerializer", `${INTERNAL}; pass \`querySerializer\` options to the client or the call.`],
+    ["defaultBodySerializer", `${INTERNAL}; pass your own \`bodySerializer\`.`],
+    ["defaultPathSerializer", `${INTERNAL}; fill path parameters with encodeURIComponent.`],
+    ["mergeHeaders", `${INTERNAL}; merge headers with the Headers API.`],
+    ["randomID", `${INTERNAL}; use crypto.randomUUID().`],
+    ["removeTrailingSlash", `${INTERNAL}; trim the slash from the URL text yourself.`],
+    ["serializeArrayParam", `${INTERNAL}; set the \`array\` option of \`querySerializer\` instead.`],
+    ["serializeObjectParam", `${INTERNAL}; set the \`object\` option of \`querySerializer\` instead.`],
+    ["serializePrimitiveParam", `${INTERNAL}; pass \`querySerializer\` options instead.`],
+    ["ClientForPath", "It only built PathBasedClient, which is exported; use PathBasedClient."],
+    ["ClientRequestMethod", "It only built the client's request method; use ClientMethod."],
+    ["MergedOptions", "It only built the call types; use FetchOptions."],
+    ["MiddlewareRequestParams", "It only built Middleware; use MiddlewareCallbackParams."],
+    ["ParamsOption", "It only built the call types; use InitParam or CallInit."],
+    ["ParseAsResponse", "It only built the response types; use FetchResponse."],
+    ["RequestBodyOption", "It only built the call types; use InitParam or CallInit."],
+    ["RequestOptions", "It only built the call types; use FetchOptions."],
+  ]),
+  "openapi-react-query": new Map([
+    [
+      "QueryOptionsFunction",
+      "Name a call's types with QueryOptionsInit, QueryOptionsResult, QueryData and QueryError instead.",
+    ],
+  ]),
+  "openapi-typescript-helpers": new Map([
+    ["GetValueWithDefault", "Use FilterKeys."],
+    ["FindRequiredKeys", "Use RequiredKeysOf."],
+    ["HasRequiredKeys", "Use RequiredKeysOf."],
+    ["OperationObject", "openapi-typescript-helpers marked it internal, and openapi-typekit-fetch leaves it out."],
+    ["PathItemObject", "openapi-typescript-helpers marked it internal, and openapi-typekit-fetch leaves it out."],
+  ]),
+};
