@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { lstat } from "node:fs/promises";
+import path from "node:path";
 
 /** A `git` run that finished, or `code` of -1 when git could not start (not installed, or the folder is missing). */
 interface GitResult {
@@ -30,19 +32,25 @@ export async function inWorkTree(root: string): Promise<boolean> {
   return result.code === 0 && result.stdout.trim() === "true";
 }
 
-/** The files under `root` that git tracks or would track and that exist on disk, relative to `root`. */
+/**
+ * The files under `root` that git tracks or would track, relative to `root`. Files missing from disk and symbolic links
+ * are left out, so a rewrite can never write through a link to a file outside the project. Unlike the walk, this lists
+ * tracked files in `dist`, `build`, `coverage` and `.cache`, because whoever tracks them wants them treated as source.
+ */
 export async function listFiles(root: string): Promise<string[]> {
-  const [listed, deleted] = await Promise.all([
-    runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]),
-    runGit(root, ["ls-files", "--deleted", "-z"]),
-  ]);
-  if (listed.code !== 0 || deleted.code !== 0) throw new Error(`git ls-files failed in ${root}`);
-  const gone = new Set(splitNul(deleted.stdout));
-  return splitNul(listed.stdout).filter((file) => !gone.has(file));
+  const result = await runGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]);
+  if (result.code !== 0) throw new Error(`git ls-files failed in ${root}`);
+  const candidates = result.stdout.split("\0").filter((file) => file !== "");
+  const regular = await Promise.all(candidates.map((file) => isRegularFile(path.join(root, file))));
+  return candidates.filter((_, index) => regular[index]);
 }
 
-function splitNul(output: string): string[] {
-  return output.split("\0").filter((file) => file !== "");
+async function isRegularFile(file: string): Promise<boolean> {
+  try {
+    return (await lstat(file)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Whether nothing tracked under `root` has changed. Untracked files don't count, because the tool never rewrites them. */

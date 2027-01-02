@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { load } from "js-yaml";
@@ -55,7 +55,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Lists the files below `root` without git, skipping the folders in `SKIPPED_FOLDERS`. Symbolic links are not followed. */
+/**
+ * Lists the files below `root` without git, skipping the folders in `SKIPPED_FOLDERS` (git's list keeps tracked files in
+ * `dist`, `build`, `coverage` and `.cache`, because there they are the project's own). Symbolic links are not followed.
+ */
 async function walk(root: string, dir = ""): Promise<string[]> {
   const entries = await readdir(path.join(root, dir), { withFileTypes: true });
   const nested = await Promise.all(
@@ -97,8 +100,39 @@ function readJson(file: string): unknown {
   }
 }
 
+/** The parsed lockfiles of a project, read once. */
+interface Lockfiles {
+  readonly npm: unknown;
+  readonly pnpm: unknown;
+}
+
+function readLockfiles(root: string): Lockfiles {
+  let pnpm: unknown;
+  try {
+    pnpm = load(readFileSync(path.join(root, "pnpm-lock.yaml"), "utf8"));
+  } catch {
+    pnpm = undefined;
+  }
+  return { npm: readJson(path.join(root, "package-lock.json")), pnpm };
+}
+
+/** The lockfiles of each project `loadProject` returned, so `installedVersion` never parses them again. */
+const lockfilesByProject = new WeakMap<Project, Lockfiles>();
+
+function lockfilesOf(project: Project): Lockfiles {
+  let lockfiles = lockfilesByProject.get(project);
+  if (lockfiles === undefined) {
+    lockfiles = readLockfiles(project.root);
+    lockfilesByProject.set(project, lockfiles);
+  }
+  return lockfiles;
+}
+
 /** The folders from `dir` up to and including the project root, nearest first. */
 function ancestors(dir: string): string[] {
+  if (path.posix.isAbsolute(dir) || dir.split("/").includes("..")) {
+    throw new Error(`"${dir}" is not inside the project.`);
+  }
   const folders: string[] = [];
   let current = dir;
   while (current !== ".") {
@@ -118,8 +152,7 @@ function fromNodeModules(root: string, dir: string, name: string): string | unde
   return undefined;
 }
 
-function fromNpmLockfile(root: string, dir: string, name: string): string | undefined {
-  const lock = readJson(path.join(root, "package-lock.json"));
+function fromNpmLockfile(lock: unknown, dir: string, name: string): string | undefined {
   const packages = isRecord(lock) ? lock.packages : undefined;
   if (!isRecord(packages)) return undefined;
   const keys = dir === "." ? [] : [`${dir}/node_modules/${name}`];
@@ -130,31 +163,29 @@ function fromNpmLockfile(root: string, dir: string, name: string): string | unde
   return undefined;
 }
 
-function fromPnpmLockfile(root: string, dir: string, name: string): string | undefined {
-  const file = path.join(root, "pnpm-lock.yaml");
-  if (!existsSync(file)) return undefined;
-  let lock: unknown;
-  try {
-    lock = load(readFileSync(file, "utf8"));
-  } catch {
-    return undefined;
-  }
+/** A pnpm importer entry is `{ specifier, version }` in lockfile version 6 and later, and the plain version before. */
+function fromPnpmLockfile(lock: unknown, dir: string, name: string): string | undefined {
   const importers = isRecord(lock) ? lock.importers : undefined;
   const importer = isRecord(importers) ? importers[dir] : undefined;
   if (!isRecord(importer)) return undefined;
   for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
     const entries = importer[section];
     const entry = isRecord(entries) ? entries[name] : undefined;
-    const version = isRecord(entry) ? entry.version : undefined;
-    // A peer suffix such as `1.2.3(typescript@5.9.3)` is not part of the version; `link:` and `file:` are not versions.
-    const plain = typeof version === "string" ? version.replace(/\(.*$/, "") : undefined;
+    const version = isRecord(entry) ? entry.version : entry;
+    // A peer suffix (`1.2.3(typescript@5.9.3)`, or `1.2.3_typescript@5.9.3` before version 6) is not part of the version,
+    // and `link:` and `file:` values are not versions.
+    const plain = typeof version === "string" ? version.replace(/[(_].*$/, "") : undefined;
     if (plain !== undefined && /^\d/.test(plain)) return plain;
   }
   return undefined;
 }
 
-function resolveInstalled(root: string, dir: string, name: string): string | undefined {
-  return fromNodeModules(root, dir, name) ?? fromNpmLockfile(root, dir, name) ?? fromPnpmLockfile(root, dir, name);
+function resolveInstalled(root: string, lockfiles: Lockfiles, dir: string, name: string): string | undefined {
+  return (
+    fromNodeModules(root, dir, name) ??
+    fromNpmLockfile(lockfiles.npm, dir, name) ??
+    fromPnpmLockfile(lockfiles.pnpm, dir, name)
+  );
 }
 
 /**
@@ -162,14 +193,15 @@ function resolveInstalled(root: string, dir: string, name: string): string | und
  * to the project root, then the npm or pnpm lockfile for a project that isn't installed yet.
  */
 export function installedVersion(project: Project, workspace: Workspace, name: string): string | undefined {
-  return resolveInstalled(project.root, workspace.dir, name);
+  return resolveInstalled(project.root, lockfilesOf(project), workspace.dir, name);
 }
 
 /** Reads one manifest, or says why it was left out. */
-async function readWorkspace(root: string, manifestPath: string): Promise<Workspace | Finding> {
-  const manifestText = await readFile(path.join(root, manifestPath), "utf8");
+async function readWorkspace(root: string, lockfiles: Lockfiles, manifestPath: string): Promise<Workspace | Finding> {
+  let manifestText: string;
   let parsed: unknown;
   try {
+    manifestText = await readFile(path.join(root, manifestPath), "utf8");
     parsed = JSON.parse(manifestText);
   } catch (error) {
     return unreadable(manifestPath, error instanceof Error ? error.message : String(error));
@@ -178,7 +210,7 @@ async function readWorkspace(root: string, manifestPath: string): Promise<Worksp
   const dir = path.posix.dirname(manifestPath);
   const installed: Partial<Record<string, string>> = {};
   for (const name of CHECKED_PACKAGES) {
-    const version = resolveInstalled(root, dir, name);
+    const version = resolveInstalled(root, lockfiles, dir, name);
     if (version !== undefined) installed[name] = version;
   }
   return { dir, manifestPath, manifestText, manifest: parsed, declared: declaredUpstream(parsed), installed };
@@ -188,33 +220,65 @@ function unreadable(file: string, reason: string): Finding {
   return { file, message: `couldn't read this package.json, so it was left out: ${reason}` };
 }
 
+/** Says which package manager decides, and complains when lockfiles of several managers are present. */
+function detectPackageManager(files: readonly string[]): {
+  readonly packageManager: Project["packageManager"];
+  readonly findings: Finding[];
+} {
+  const present = LOCKFILES.filter(([lockfile]) => files.includes(lockfile));
+  const first = present[0];
+  if (first === undefined) return { packageManager: undefined, findings: [] };
+  const managers = new Set(present.map(([, manager]) => manager));
+  const findings =
+    managers.size > 1
+      ? [
+          {
+            file: first[0],
+            message: `Found lockfiles for more than one package manager (${present.map(([lockfile]) => lockfile).join(", ")}), so ${first[0]} decides which one is used.`,
+          },
+        ]
+      : [];
+  return { packageManager: first[1], findings };
+}
+
 /** Reads the project at `root`: its files, workspaces, package manager and git state. */
 export async function loadProject(root: string): Promise<Project> {
   const inWorkTree = await git.inWorkTree(root);
   const listed = inWorkTree ? await git.listFiles(root) : await walk(root);
-  const files = listed.toSorted();
-  const read = await Promise.all(files.filter(isManifestPath).map((file) => readWorkspace(root, file)));
+  const files = listed.filter((file) => !file.split("/").includes("node_modules")).toSorted();
+  const lockfiles = readLockfiles(root);
+  const read = await Promise.all(files.filter(isManifestPath).map((file) => readWorkspace(root, lockfiles, file)));
   const workspaces: Workspace[] = [];
   const findings: Finding[] = [];
   for (const entry of read) {
     if ("dir" in entry) workspaces.push(entry);
     else findings.push(entry);
   }
-  const packageManager = LOCKFILES.find(([lockfile]) => files.includes(lockfile))?.[1];
-  return {
+  const detected = detectPackageManager(files);
+  const project: Project = {
     root,
     files,
     workspaces,
-    findings,
-    packageManager,
+    findings: [...findings, ...detected.findings],
+    packageManager: detected.packageManager,
     git: { inWorkTree, clean: inWorkTree && (await git.isClean(root)) },
   };
+  lockfilesByProject.set(project, lockfiles);
+  return project;
 }
+
+const workspacesByDir = new WeakMap<Project, ReadonlyMap<string, Workspace>>();
 
 /** The workspace whose folder is the nearest ancestor of `file`, or `undefined` when no manifest sits above it. */
 export function owningWorkspace(project: Project, file: string): Workspace | undefined {
-  const byDir = new Map(project.workspaces.map((workspace) => [workspace.dir, workspace]));
-  return ancestors(path.posix.dirname(file))
-    .map((dir) => byDir.get(dir))
-    .find((workspace) => workspace !== undefined);
+  let byDir = workspacesByDir.get(project);
+  if (byDir === undefined) {
+    byDir = new Map(project.workspaces.map((workspace) => [workspace.dir, workspace]));
+    workspacesByDir.set(project, byDir);
+  }
+  for (const dir of ancestors(path.posix.dirname(file))) {
+    const workspace = byDir.get(dir);
+    if (workspace !== undefined) return workspace;
+  }
+  return undefined;
 }

@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isIgnored } from "../src/git.ts";
@@ -142,13 +142,106 @@ describe("workspaces", () => {
     expect(owningWorkspace(project, "packages/ab/z.ts")?.dir).toBe(".");
   });
 
+  it("refuses a path outside the project", async () => {
+    const project = await loadProject(await createProject({ "package.json": manifest({}) }));
+    expect(() => owningWorkspace(project, "/etc/x.ts")).toThrow(/inside the project/);
+    expect(() => owningWorkspace(project, "../x.ts")).toThrow(/inside the project/);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("records a manifest it cannot open as a finding", async () => {
+    const root = await createProject({ "package.json": manifest({}), "a/package.json": manifest({}) });
+    await chmod(path.join(root, "a/package.json"), 0o000);
+    const project = await loadProject(root);
+    expect(project.workspaces.map((workspace) => workspace.dir)).toEqual(["."]);
+    expect(project.findings.map((finding) => finding.file)).toEqual(["a/package.json"]);
+    expect(project.findings[0]?.message).toMatch(/^couldn't read this package\.json, so it was left out: /);
+  });
+
   it("has no owner when there is no manifest above the file", async () => {
     const root = await createProject({ "packages/a/package.json": manifest({}), "other/y.ts": "" });
     expect(owningWorkspace(await loadProject(root), "other/y.ts")).toBeUndefined();
   });
 });
 
+describe("file lists", () => {
+  it("never lists node_modules, even when nothing ignores it", async () => {
+    const root = await createProject(
+      { "package.json": manifest({}), "_node_modules/dep/index.js": "", "a/_node_modules/dep/package.json": "{}" },
+      { git: true },
+    );
+    const project = await loadProject(root);
+    expect([...project.files]).toEqual(["package.json"]);
+    expect(project.workspaces.map((workspace) => workspace.dir)).toEqual(["."]);
+  });
+
+  it.each([{ git: true }, { git: false }])("never lists a symbolic link (git: $git)", async ({ git }) => {
+    const outside = await createProject({ "secret.ts": "" });
+    const root = await createProject({ "package.json": manifest({}), "real.ts": "" }, { git });
+    await symlink(path.join(outside, "secret.ts"), path.join(root, "link.ts"));
+    await symlink(outside, path.join(root, "linked-folder"));
+    expect([...(await loadProject(root)).files]).toEqual(["package.json", "real.ts"]);
+  });
+
+  it("lists names with a space or a leading dash", async () => {
+    const root = await createProject(
+      {
+        _gitignore: "-ignored.ts\nwith space ignored.ts\n",
+        "-a.ts": "",
+        "with space.ts": "",
+        "-ignored.ts": "",
+        "with space ignored.ts": "",
+      },
+      { git: true },
+    );
+    const project = await loadProject(root);
+    expect([...project.files]).toEqual(["-a.ts", ".gitignore", "with space.ts"]);
+    expect(await isIgnored(root, "-ignored.ts")).toBe(true);
+    expect(await isIgnored(root, "with space ignored.ts")).toBe(true);
+    expect(await isIgnored(root, "-a.ts")).toBe(false);
+    expect(await isIgnored(root, "with space.ts")).toBe(false);
+  });
+});
+
+describe("a project folder inside a larger repository", () => {
+  it("lists and checks only its own folder", async () => {
+    const repo = await createProject(
+      { "app/package.json": manifest({ name: "app" }), "app/a.ts": "", "other/b.txt": "b" },
+      { git: true, commit: true },
+    );
+    const root = path.join(repo, "app");
+    const project = await loadProject(root);
+    expect([...project.files]).toEqual(["a.ts", "package.json"]);
+    expect(project.git).toEqual({ inWorkTree: true, clean: true });
+    await writeFile(path.join(repo, "other/b.txt"), "changed");
+    expect((await loadProject(root)).git.clean).toBe(true);
+    await writeFile(path.join(root, "a.ts"), "changed");
+    expect((await loadProject(root)).git.clean).toBe(false);
+  });
+});
+
 describe("package manager", () => {
+  it("names the lockfiles and the one used when more than one manager has one", async () => {
+    const root = await createProject({
+      "package.json": "{}",
+      "yarn.lock": "",
+      "package-lock.json": "{}",
+      "bun.lock": "",
+    });
+    const project = await loadProject(root);
+    expect(project.packageManager).toBe("npm");
+    expect(project.findings).toHaveLength(1);
+    expect(project.findings[0]?.message).toBe(
+      "Found lockfiles for more than one package manager (package-lock.json, yarn.lock, bun.lock), so package-lock.json decides which one is used.",
+    );
+  });
+
+  it("does not object to bun.lock next to bun.lockb", async () => {
+    const root = await createProject({ "package.json": "{}", "bun.lock": "", "bun.lockb": "" });
+    const project = await loadProject(root);
+    expect(project.packageManager).toBe("bun");
+    expect(project.findings).toEqual([]);
+  });
+
   const cases = [
     ["package-lock.json", "npm"],
     ["pnpm-lock.yaml", "pnpm"],
@@ -243,6 +336,27 @@ describe("installedVersion", () => {
     expect(installedVersion(project, nested, "openapi-react-query")).toBe("0.5.1");
     expect(installedVersion(project, nested, "openapi-typescript")).toBeUndefined();
     expect(installedVersion(project, nested, "openapi-fetch")).toBeUndefined();
+  });
+});
+
+describe("installedVersion in an older pnpm lockfile", () => {
+  it("reads the plain version string and drops the _peer suffix", async () => {
+    const lock = [
+      "lockfileVersion: 5.4",
+      "importers:",
+      "  .:",
+      "    specifiers:",
+      "      openapi-fetch: ^0.13.0",
+      "    dependencies:",
+      "      openapi-fetch: 0.13.5_typescript@5.9.3",
+      "      typescript: 5.9.3",
+      "",
+    ].join("\n");
+    const root = await createProject({ "package.json": manifest({}), "pnpm-lock.yaml": lock });
+    const project = await loadProject(root);
+    const [workspace] = project.workspaces;
+    expect(workspace && installedVersion(project, workspace, "openapi-fetch")).toBe("0.13.5");
+    expect(workspace && installedVersion(project, workspace, "typescript")).toBe("5.9.3");
   });
 });
 
