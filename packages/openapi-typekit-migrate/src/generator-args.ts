@@ -104,13 +104,14 @@ export function generatorChecks(args: readonly string[]): boolean {
 export interface CallMeaning {
   /** The words that are no flag or flag value: the input document first. */
   readonly positionals: readonly string[];
-  /** The Redocly config path `--redocly` or `-c` names; undefined when the call names none. */
-  readonly redocly: string | undefined;
   /** Each boolean flag the call sets, by its camelCase name, to the value it sets. */
   readonly booleans: ReadonlyMap<string, boolean>;
 }
 
-/** The two generators' flags that take a string, by each name they go by; every other flag is a boolean. */
+/**
+ * The two generators' flags that take a string, by each name they go by; every other flag is a boolean. Their values
+ * are read elsewhere (`generatorOutput`, `redoclyConfig`), so here they are only taken off the words.
+ */
 const STRING_FLAGS: ReadonlyMap<string, "output" | "redocly"> = new Map([
   ["output", "output"],
   ["o", "output"],
@@ -121,15 +122,14 @@ const STRING_FLAGS: ReadonlyMap<string, "output" | "redocly"> = new Map([
 const SHORT_BOOLEANS: ReadonlyMap<string, string> = new Map([["t", "exportType"]]);
 
 /**
- * What a generator call asks for, read the way both generators read a command line, so two spellings of one call
- * read the same: `-o` and `--output`, `--flag=value` and `--flag value`, kebab-case and camelCase names, `--no-flag`,
+ * What a generator call asks for besides its output and Redocly config, read the way both generators read a command
+ * line, so two spellings of one call read the same: `-o` and `--output`, `--flag=value` and `--flag value`, kebab-case and camelCase names, `--no-flag`,
  * a boolean written bare or with `true` (in any case), and any order. Undefined for a form the tool isn't sure of, such
  * as a boolean given another value, a string flag without one, or a string flag inside a group of short flags.
  */
 export function callMeaning(args: readonly string[]): CallMeaning | undefined {
   const positionals: string[] = [];
   const booleans = new Map<string, boolean>();
-  let redocly: string | undefined;
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] ?? "";
     if (word === "--") {
@@ -156,7 +156,6 @@ export function callMeaning(args: readonly string[]): CallMeaning | undefined {
         const value = negated ? "" : (explicit ?? (next !== undefined && !next.startsWith("-") ? next : undefined));
         if (value === undefined || (stringFlag === "output" && value === "")) return undefined;
         if (explicit === undefined && !negated) index += 1;
-        if (stringFlag === "redocly") redocly = value === "" ? undefined : value;
         continue;
       }
       const flag = long ? name : (SHORT_BOOLEANS.get(name) ?? name);
@@ -172,7 +171,7 @@ export function callMeaning(args: readonly string[]): CallMeaning | undefined {
       }
     }
   }
-  return { positionals, redocly, booleans };
+  return { positionals, booleans };
 }
 
 /** A flag's name as both generators read it: kebab-case becomes camelCase, and a name in one case is lowercased. */

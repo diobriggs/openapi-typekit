@@ -122,29 +122,27 @@ describe("callMeaning", () => {
   };
 
   it("reads every spelling of one call the same way", () => {
-    const same = { positionals: ["openapi.yaml"], redocly: undefined, booleans: { exportType: true, immutable: true } };
+    const same = { positionals: ["openapi.yaml"], booleans: { exportType: true, immutable: true } };
     for (const args of [
       ["openapi.yaml", "-o", "out.ts", "--immutable", "-t"],
       ["--output=out.ts", "--export-type", "openapi.yaml", "--immutable", "true"],
       ["-o=out.ts", "--exportType=TRUE", "--immutable=true", "--", "openapi.yaml"],
       ["openapi.yaml", "--immutable", "-t", "--output", "out.ts", "--alphabetize", "false", "--no-enum"],
     ]) {
-      expect(meaning(args), args.join(" ")).toEqual({
+      expect(meaning(args), args.join(" ")).toStrictEqual({
         ...same,
         booleans: { ...same.booleans, ...(args.includes("--alphabetize") ? { alphabetize: false, enum: false } : {}) },
       });
     }
   });
 
-  it("reads the Redocly config's path and the flags openapi-typekit removed", () => {
-    expect(meaning(["-c", "config", "a.yaml", "--default-non-nullable", "false"])).toEqual({
+  it("takes the Redocly config's path as the flag's value, and reads the flags openapi-typekit removed", () => {
+    expect(meaning(["-c", "config", "a.yaml", "--default-non-nullable", "false"])).toStrictEqual({
       positionals: ["a.yaml"],
-      redocly: "config",
       booleans: { defaultNonNullable: false },
     });
-    expect(meaning(["a.yaml", "--redocly=redocly.yaml", "--default-non-nullable"])).toEqual({
+    expect(meaning(["a.yaml", "--redocly=redocly.yaml", "--default-non-nullable"])).toStrictEqual({
       positionals: ["a.yaml"],
-      redocly: "redocly.yaml",
       booleans: { defaultNonNullable: true },
     });
   });
