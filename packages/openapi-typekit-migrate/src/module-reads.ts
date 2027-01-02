@@ -218,6 +218,9 @@ function reportBindingReads(reads: ModuleReads, binding: ModuleBinding): void {
         isName(node.init, binding.name)
       ) {
         reportPatternReads(reads, binding.target, node.id);
+      } else if (node.type === "TSQualifiedName" && isName(node.left, binding.name)) {
+        // A type query reads off the module too: `typeof fetchModule.default`.
+        reportRead(reads, binding.target, node.right.name, node);
       }
       if (binding.required !== undefined && isName(node, binding.name)) uses.push(useOf(node, ancestors.at(-1)));
     },
@@ -261,23 +264,29 @@ export function isName(node: Node | null | undefined, name: string): boolean {
   return node?.type === "Identifier" && node.name === name;
 }
 
-/** Whether a function, a block, a loop's head or a catch clause declares `name` for the code inside it. */
+/**
+ * Whether a function, a block, a loop's head or a catch clause declares `name` for the code inside it. A `var` belongs
+ * to its whole function, wherever in the function it is written, so only a function counts it; a block or a loop's
+ * head counts `let`, `const` and the functions and classes declared in it.
+ */
 export function declares(node: Node, name: string): boolean {
-  if (isFunction(node)) return node.params.some((parameter) => declaredNames(parameter).includes(name));
+  if (isFunction(node)) {
+    return node.params.some((parameter) => declaredNames(parameter).includes(name)) || declaresVar(node.body, name);
+  }
   switch (node.type) {
     case "CatchClause":
       return node.param ? declaredNames(node.param).includes(name) : false;
     case "ForStatement":
-      return node.init?.type === "VariableDeclaration" && declarationDeclares(node.init, name);
+      return node.init?.type === "VariableDeclaration" && lexicallyDeclares(node.init, name);
     case "ForInStatement":
     case "ForOfStatement":
-      return node.left.type === "VariableDeclaration" && declarationDeclares(node.left, name);
+      return node.left.type === "VariableDeclaration" && lexicallyDeclares(node.left, name);
     case "BlockStatement":
     case "StaticBlock":
     case "TSModuleBlock":
       return node.body.some((statement) => {
         const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-        if (declaration?.type === "VariableDeclaration") return declarationDeclares(declaration, name);
+        if (declaration?.type === "VariableDeclaration") return lexicallyDeclares(declaration, name);
         const named = declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration";
         return named && declaration.id?.name === name;
       });
@@ -286,8 +295,24 @@ export function declares(node: Node, name: string): boolean {
   }
 }
 
-function declarationDeclares(declaration: VariableDeclaration, name: string): boolean {
-  return declaration.declarations.some((declarator) => declaredNames(declarator.id).includes(name));
+/** Whether a `let`, `const` or `using` declaration declares `name`. */
+function lexicallyDeclares(declaration: VariableDeclaration, name: string): boolean {
+  return declaration.kind !== "var" && declaredNames(declaration).includes(name);
+}
+
+/** Whether a function's body declares `name` with `var` anywhere, leaving out the functions inside it. */
+function declaresVar(body: Node, name: string): boolean {
+  const found: VariableDeclaration[] = [];
+  walk(
+    body,
+    (node) => {
+      if (node.type === "VariableDeclaration" && node.kind === "var" && declaredNames(node).includes(name)) {
+        found.push(node);
+      }
+    },
+    isFunction,
+  );
+  return found.length > 0;
 }
 
 function reportPatternReads(reads: ModuleReads, target: Target, pattern: ObjectPattern): void {

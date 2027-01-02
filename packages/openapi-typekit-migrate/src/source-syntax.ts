@@ -256,9 +256,11 @@ export function nameOf(node: Identifier | StringLiteral): string {
   return node.type === "Identifier" ? node.name : node.value;
 }
 
-/** The names a parameter or a declaration's pattern declares. */
+/** The names a parameter, a declaration's pattern or a whole variable declaration declares. */
 export function declaredNames(pattern: Node): string[] {
   switch (pattern.type) {
+    case "VariableDeclaration":
+      return pattern.declarations.flatMap((declarator) => declaredNames(declarator.id));
     case "Identifier":
       return [pattern.name];
     case "ObjectPattern":

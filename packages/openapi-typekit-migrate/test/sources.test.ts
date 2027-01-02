@@ -870,6 +870,52 @@ describe("rewriteSource", () => {
     expect(findingsOf("src/api.ts", text)).toEqual([]);
   });
 
+  test("reports default and missing names read in a type query", () => {
+    const text = lf([
+      `const createQueryClient = require("openapi-react-query");`,
+      `type Create = typeof createQueryClient.default;`,
+      `import * as fetchModule from "openapi-fetch";`,
+      `type Merge = typeof fetchModule.mergeHeaders;`,
+      `type Client = typeof fetchModule.default;`,
+    ]);
+    expect(findingsOf("src/api.ts", text)).toEqual([
+      {
+        file: "src/api.ts",
+        line: 2,
+        message: "openapi-typekit-react-query has no default export, so read createClient here instead of default.",
+        docs: DOCS.reactQueryDifferences,
+      },
+      {
+        file: "src/api.ts",
+        line: 4,
+        message: `openapi-typekit-fetch doesn't export mergeHeaders. ${hintFor("openapi-fetch", "mergeHeaders")}`,
+        docs: DOCS.fetchDifferences,
+      },
+      {
+        file: "src/api.ts",
+        line: 5,
+        message: "openapi-typekit-fetch has no default export, so read createClient here instead of default.",
+        docs: DOCS.fetchDifferences,
+      },
+    ]);
+  });
+
+  test("treats a var as declared for its whole function, not for its loop or block", () => {
+    const text = lf([
+      `import * as fetchModule from "openapi-fetch";`,
+      `function pick(list: { default: number }[]) {`,
+      `  for (var fetchModule of list) void fetchModule;`,
+      `  return fetchModule.default;`,
+      `}`,
+      `function later() {`,
+      `  if (Math.random() > 0.5) { var fetchModule = { default: 1 }; }`,
+      `  return fetchModule.default;`,
+      `}`,
+      `export const client = fetchModule.default;`,
+    ]);
+    expect(findingsOf("src/api.ts", text).map((finding) => finding.line)).toEqual([10]);
+  });
+
   test("reports a mock that already sets createClient, and leaves its default", () => {
     const result = rewriteSource(
       "src/api.test.ts",
