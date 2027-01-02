@@ -2,7 +2,7 @@ import { chmod, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isIgnored } from "../src/git.ts";
-import { installedVersion, loadProject, owningWorkspace } from "../src/project.ts";
+import { installedManifest, installedVersion, loadProject, owningWorkspace } from "../src/project.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -378,5 +378,22 @@ describe("isIgnored", () => {
     expect(await isIgnored(inGit, "in.ts")).toBe(false);
     const outside = await createProject({ "out.ts": "" });
     expect(await isIgnored(outside, "out.ts")).toBe(false);
+  });
+});
+
+describe("installedManifest", () => {
+  it("returns the nearest installed package.json and nothing for a lockfile-only package", async () => {
+    const root = await createProject({
+      "package.json": manifest({ name: "root", workspaces: ["app"] }),
+      "app/package.json": manifest({ name: "app" }),
+      "_node_modules/dep/package.json": manifest({ name: "dep", version: "1.0.0", peerDependencies: { a: "*" } }),
+      "package-lock.json": manifest({ packages: { "node_modules/locked": { version: "2.0.0" } } }),
+    });
+    const project = await loadProject(root);
+    const workspace = project.workspaces.find((candidate) => candidate.dir === "app");
+    if (workspace === undefined) throw new Error("missing workspace");
+    expect(installedManifest(project, workspace, "dep")?.peerDependencies).toEqual({ a: "*" });
+    expect(installedManifest(project, workspace, "locked")).toBeUndefined();
+    expect(installedManifest(project, workspace, "absent")).toBeUndefined();
   });
 });

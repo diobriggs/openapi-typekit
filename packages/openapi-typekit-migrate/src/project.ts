@@ -144,12 +144,20 @@ function ancestors(dir: string): string[] {
 }
 
 /** Node resolution, stopped at the project root so a package installed above the project doesn't count. */
-function fromNodeModules(root: string, dir: string, name: string): string | undefined {
+function manifestFromNodeModules(
+  root: string,
+  dir: string,
+  name: string,
+): Readonly<Record<string, unknown>> | undefined {
   for (const folder of ancestors(dir)) {
-    const version = versionOf(readJson(path.join(root, folder, "node_modules", name, "package.json")));
-    if (version !== undefined) return version;
+    const manifest = readJson(path.join(root, folder, "node_modules", name, "package.json"));
+    if (isRecord(manifest) && versionOf(manifest) !== undefined) return manifest;
   }
   return undefined;
+}
+
+function fromNodeModules(root: string, dir: string, name: string): string | undefined {
+  return versionOf(manifestFromNodeModules(root, dir, name));
 }
 
 function fromNpmLockfile(lock: unknown, dir: string, name: string): string | undefined {
@@ -194,6 +202,18 @@ function resolveInstalled(root: string, lockfiles: Lockfiles, dir: string, name:
  */
 export function installedVersion(project: Project, workspace: Workspace, name: string): string | undefined {
   return resolveInstalled(project.root, lockfilesOf(project), workspace.dir, name);
+}
+
+/**
+ * The `package.json` of `name` as installed for the workspace, found the way `installedVersion` finds it but only on
+ * disk, because a lockfile doesn't hold the package's own manifest (its peer dependencies, for one).
+ */
+export function installedManifest(
+  project: Project,
+  workspace: Workspace,
+  name: string,
+): Readonly<Record<string, unknown>> | undefined {
+  return manifestFromNodeModules(project.root, workspace.dir, name);
 }
 
 /** Reads one manifest, or says why it was left out. */

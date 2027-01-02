@@ -1,0 +1,190 @@
+import type { Finding, UpstreamName } from "./model.ts";
+import { DOCS, UPSTREAM_NAMES } from "./packages.ts";
+import { installedManifest, type Project, type Workspace } from "./project.ts";
+import { isBelow, minVersionOfRange } from "./semver.ts";
+
+/** What the tool may change, workspace by workspace, and what it found or wants to say about that. */
+export interface Scope {
+  /** The upstream packages the tool moves in the workspace. */
+  readonly migrating: (workspace: Workspace) => ReadonlySet<UpstreamName>;
+  readonly findings: readonly Finding[];
+  /** Project-wide sentences, printed once. */
+  readonly notes: readonly string[];
+}
+
+const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
+
+/** Packages that wrap openapi-fetch's client block the packages built on it as well. */
+const BUILT_ON_FETCH: readonly UpstreamName[] = ["openapi-fetch", "openapi-react-query", "openapi-typescript-helpers"];
+
+const FLOORS = {
+  fetchTypeScript: "5.2.0",
+  queryTypeScript: "5.4.0",
+  tanstackQuery: "5.80.0",
+  fetchNotes: "0.17.0",
+  queryNotes: "0.5.0",
+} as const;
+
+const GENERATOR_NODE_RANGE = "^22.20.0 || >=24.8.0";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether a Node version is outside what openapi-typekit runs on (`^22.20.0 || >=24.8.0`). */
+function belowGeneratorFloor(version: string): boolean {
+  const inTwentyTwo = !isBelow(version, "22.20.0") && isBelow(version, "23.0.0");
+  return !(inTwentyTwo || !isBelow(version, "24.8.0"));
+}
+
+function dependencyNames(workspace: Workspace): string[] {
+  const names = new Set<string>();
+  for (const section of DEPENDENCY_SECTIONS) {
+    const entries = workspace.manifest[section];
+    if (isRecord(entries)) for (const name of Object.keys(entries)) names.add(name);
+  }
+  return [...names];
+}
+
+/** The packages the workspace installs that list one of its declared upstream packages as a peer dependency. */
+function wrappers(project: Project, workspace: Workspace): Map<string, UpstreamName[]> {
+  const found = new Map<string, UpstreamName[]>();
+  for (const name of dependencyNames(workspace)) {
+    // The upstream packages list each other as peers, and that is no wrapper.
+    if (UPSTREAM_NAMES.some((upstream) => upstream === name)) continue;
+    const peers = installedManifest(project, workspace, name)?.peerDependencies;
+    if (!isRecord(peers)) continue;
+    const named = [...workspace.declared].filter((upstream) => upstream in peers);
+    if (named.length > 0) found.set(name, named);
+  }
+  return found;
+}
+
+/** Whether none of the workspace's dependencies is installed, so the peer check has nothing to read. */
+function lacksInstalledPackages(project: Project, workspace: Workspace): boolean {
+  return dependencyNames(workspace).every((name) => installedManifest(project, workspace, name) === undefined);
+}
+
+function versionRequirements(workspace: Workspace, migrating: ReadonlySet<UpstreamName>): string[] {
+  const messages: string[] = [];
+  const { typescript, "@tanstack/react-query": tanstack } = workspace.installed;
+  const queryMigrates = migrating.has("openapi-react-query");
+  if (queryMigrates && typescript !== undefined && isBelow(typescript, FLOORS.queryTypeScript)) {
+    messages.push(
+      `openapi-typekit-react-query needs TypeScript 5.4 or newer, and this workspace has TypeScript ${typescript}.`,
+    );
+  } else if (
+    migrating.has("openapi-fetch") &&
+    typescript !== undefined &&
+    isBelow(typescript, FLOORS.fetchTypeScript)
+  ) {
+    messages.push(
+      `openapi-typekit-fetch needs TypeScript 5.2 or newer, and this workspace has TypeScript ${typescript}.`,
+    );
+  }
+  if (queryMigrates && tanstack !== undefined && isBelow(tanstack, FLOORS.tanstackQuery)) {
+    messages.push(
+      `openapi-typekit-react-query needs @tanstack/react-query 5.80.0 or newer, and this workspace has @tanstack/react-query ${tanstack}.`,
+    );
+  }
+  return messages;
+}
+
+/** The Node versions a workspace's `engines.node` allows that openapi-typekit doesn't run on. */
+function enginesRequirement(workspace: Workspace): string | undefined {
+  const engines = workspace.manifest.engines;
+  const range = isRecord(engines) ? engines.node : undefined;
+  const lowest = typeof range === "string" ? minVersionOfRange(range) : undefined;
+  if (lowest === undefined || !belowGeneratorFloor(lowest)) return undefined;
+  return `openapi-typekit needs Node ${GENERATOR_NODE_RANGE}, and engines.node in this package.json allows Node ${lowest}.`;
+}
+
+function notesFor(project: Project, migrations: ReadonlyMap<Workspace, ReadonlySet<UpstreamName>>): string[] {
+  const notes: string[] = [];
+  const movers = (name: UpstreamName): Workspace[] =>
+    [...migrations].filter(([, names]) => names.has(name)).map(([workspace]) => workspace);
+  const fetchers = movers("openapi-fetch");
+  const queriers = movers("openapi-react-query");
+  const older = (workspaces: Workspace[], name: UpstreamName, floor: string): boolean =>
+    workspaces.some((workspace) => isBelow(workspace.installed[name], floor));
+  if (older(fetchers, "openapi-fetch", FLOORS.fetchNotes)) {
+    notes.push("openapi-fetch is older than 0.17 here, so API changes since then show up in the type check.");
+  }
+  if (older(queriers, "openapi-react-query", FLOORS.queryNotes)) {
+    notes.push("openapi-react-query is older than 0.5 here, so API changes since then show up in the type check.");
+  }
+  if (queriers.length > 0) {
+    notes.push(
+      `With openapi-typekit-react-query, \`error\` is a ResponseError; the body is at error.body. See ${DOCS.reactQueryDifferences}.`,
+    );
+  }
+  if (fetchers.length > 0) {
+    notes.push(`openapi-typekit-fetch differs from openapi-fetch in a few places. See ${DOCS.fetchDifferences}.`);
+  }
+  return notes;
+}
+
+/**
+ * Decides, for each workspace, which of its upstream packages the tool moves, and what stands in the way. A package
+ * that wraps an upstream one (it lists it as a peer dependency) keeps that package where it is, because the wrapper
+ * resolves it by name; a plain dependency on it doesn't.
+ */
+export function planScope(project: Project, nodeVersion: string): Scope {
+  const findings: Finding[] = [];
+  const migrations = new Map<Workspace, ReadonlySet<UpstreamName>>();
+  const uninstalled: Workspace[] = [];
+  const relevant = project.workspaces.filter((workspace) => workspace.declared.size > 0);
+
+  for (const workspace of relevant) {
+    const migrating = new Set(workspace.declared);
+    const file = workspace.manifestPath;
+    if (migrating.has("openapi-typescript") && isBelow(workspace.installed["openapi-typescript"], "7.0.0")) {
+      migrating.delete("openapi-typescript");
+      findings.push({ file, message: "Upgrade to openapi-typescript 7 first, then run this again." });
+    }
+    if (lacksInstalledPackages(project, workspace)) uninstalled.push(workspace);
+    for (const [wrapper, blocked] of wrappers(project, workspace)) {
+      const stopped = new Set(blocked.flatMap((name) => (name === "openapi-fetch" ? BUILT_ON_FETCH : [name])));
+      const kept = [...stopped].filter((name) => migrating.has(name));
+      if (kept.length === 0) continue;
+      for (const name of kept) migrating.delete(name);
+      findings.push({
+        file,
+        message: `${wrapper} wraps ${blocked.join(" and ")}, so ${kept.join(", ")} stay${kept.length === 1 ? "s" : ""} as ${kept.length === 1 ? "it is" : "they are"} in this workspace.`,
+      });
+    }
+    migrations.set(workspace, migrating);
+  }
+
+  if (uninstalled.length > 0) {
+    // When every workspace lacks installed packages, one finding says it for the project.
+    const reported = uninstalled.length === relevant.length ? uninstalled.slice(0, 1) : uninstalled;
+    for (const workspace of reported) {
+      findings.push({
+        file: workspace.manifestPath,
+        message: "Couldn't check for packages that wrap the old ones, because no packages are installed.",
+      });
+    }
+  }
+
+  const generatorWorkspaces = [...migrations].filter(([, names]) => names.has("openapi-typescript"));
+  if (generatorWorkspaces.length > 0 && belowGeneratorFloor(nodeVersion)) {
+    const root = project.workspaces.find((workspace) => workspace.dir === ".");
+    findings.push({
+      file: root?.manifestPath ?? "package.json",
+      message: `openapi-typekit needs Node ${GENERATOR_NODE_RANGE}, and this run uses Node ${nodeVersion}.`,
+    });
+  }
+  for (const [workspace, names] of migrations) {
+    const engines = names.has("openapi-typescript") ? enginesRequirement(workspace) : undefined;
+    for (const message of [...(engines === undefined ? [] : [engines]), ...versionRequirements(workspace, names)]) {
+      findings.push({ file: workspace.manifestPath, message });
+    }
+  }
+
+  return {
+    migrating: (workspace) => migrations.get(workspace) ?? new Set(),
+    findings,
+    notes: notesFor(project, migrations),
+  };
+}

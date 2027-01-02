@@ -43,12 +43,12 @@ const REACT_QUERY_DIFFERENCES =
 const GENERATOR_README = "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md";
 
 /** Links that findings name. */
-export const DOCS: Readonly<Record<string, string>> = {
+export const DOCS = {
   fetchDifferences: FETCH_DIFFERENCES,
   reactQueryDifferences: REACT_QUERY_DIFFERENCES,
   generatorNodeApi: `${GENERATOR_README}#node-api`,
   generatorHooks: `${GENERATOR_README}#hooks`,
-};
+} as const satisfies Readonly<Record<string, string>>;
 
 /** Pairs each name with the same hint. */
 function sameHint(names: readonly string[], hint: string): [string, string][] {

@@ -1,0 +1,174 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { loadProject } from "../src/project.ts";
+import { planScope } from "../src/scope.ts";
+import { createProject, removeProjects } from "./support/temp-project.ts";
+
+afterEach(removeProjects);
+
+const json = (value: Record<string, unknown>): string => JSON.stringify(value);
+const pkg = (name: string, version: string, extra: Record<string, unknown> = {}): string =>
+  json({ name, version, ...extra });
+
+async function scopeOf(files: Record<string, string>, nodeVersion = "24.11.0") {
+  const project = await loadProject(await createProject(files));
+  const workspace = project.workspaces[0];
+  if (workspace === undefined) throw new Error("the fixture has no workspace");
+  return { project, workspace, scope: planScope(project, nodeVersion) };
+}
+
+const ALL_FOUR = {
+  "openapi-typescript": "^7.0.0",
+  "openapi-fetch": "^0.13.0",
+  "openapi-react-query": "^0.3.0",
+  "openapi-typescript-helpers": "^0.0.15",
+};
+
+describe("planScope blockers", () => {
+  it("swr-openapi blocks openapi-fetch, openapi-react-query and the helpers", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { ...ALL_FOUR, "swr-openapi": "^5.0.0" } }),
+      "_node_modules/swr-openapi/package.json": pkg("swr-openapi", "5.0.0", {
+        peerDependencies: { "openapi-fetch": "^0.13.0" },
+      }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.4.0"),
+    });
+    expect([...scope.migrating(workspace)]).toEqual(["openapi-typescript"]);
+    expect(scope.findings).toHaveLength(1);
+    expect(scope.findings[0]?.file).toBe("package.json");
+    expect(scope.findings[0]?.message).toContain("swr-openapi");
+    expect(scope.findings[0]?.message).toContain("openapi-fetch");
+  });
+
+  it("a plain dependency on openapi-fetch blocks nothing", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { ...ALL_FOUR, wrapper: "1.0.0" } }),
+      "_node_modules/wrapper/package.json": pkg("wrapper", "1.0.0", {
+        dependencies: { "openapi-fetch": "^0.13.0" },
+      }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.4.0"),
+    });
+    expect(scope.migrating(workspace).size).toBe(4);
+    expect(scope.findings).toEqual([]);
+  });
+
+  it("blocks only the workspace that installs the wrapper", async () => {
+    const { project, scope } = await scopeOf({
+      "package.json": json({ workspaces: ["a", "b"] }),
+      "a/package.json": json({ dependencies: { "openapi-fetch": "^0.13.0", wrapper: "1.0.0" } }),
+      "b/package.json": json({ dependencies: { "openapi-fetch": "^0.13.0" } }),
+      "_node_modules/wrapper/package.json": pkg("wrapper", "1.0.0", {
+        peerDependencies: { "openapi-fetch": "*" },
+      }),
+    });
+    const [a, b] = ["a", "b"].map((dir) => project.workspaces.find((workspace) => workspace.dir === dir));
+    if (a === undefined || b === undefined) throw new Error("missing workspace");
+    expect(scope.migrating(a).size).toBe(0);
+    expect([...scope.migrating(b)]).toEqual(["openapi-fetch"]);
+  });
+
+  it("openapi-typescript 6 is left alone with a finding", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { "openapi-typescript": "^6.7.0", "openapi-fetch": "^0.13.0" } }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "6.7.6"),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.13.0"),
+    });
+    expect([...scope.migrating(workspace)]).toEqual(["openapi-fetch"]);
+    expect(scope.findings.map((finding) => finding.message)).toEqual([
+      "Upgrade to openapi-typescript 7 first, then run this again.",
+    ]);
+  });
+
+  it("says when node_modules is missing", async () => {
+    const { workspace, scope } = await scopeOf({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.13.0", wrapper: "1.0.0" } }),
+    });
+    expect([...scope.migrating(workspace)]).toEqual(["openapi-fetch"]);
+    expect(scope.findings.map((finding) => finding.message)).toEqual([
+      "Couldn't check for packages that wrap the old ones, because no packages are installed.",
+    ]);
+  });
+});
+
+describe("planScope floors", () => {
+  it("floors are reported", async () => {
+    const { scope } = await scopeOf(
+      {
+        "package.json": json({
+          engines: { node: ">=20" },
+          dependencies: {
+            "openapi-typescript": "^7.0.0",
+            "openapi-fetch": "^0.17.0",
+            "openapi-react-query": "^0.5.0",
+            typescript: "5.1.6",
+            "@tanstack/react-query": "5.79.0",
+          },
+        }),
+        "_node_modules/typescript/package.json": pkg("typescript", "5.1.6"),
+        "_node_modules/@tanstack/react-query/package.json": pkg("@tanstack/react-query", "5.79.0"),
+        "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.13.0"),
+      },
+      "24.7.0",
+    );
+    const messages = scope.findings.map((finding) => finding.message).join("\n");
+    expect(messages).toContain("Node 24.7.0");
+    expect(messages).toContain("Node 20.0.0");
+    expect(messages).toContain("TypeScript 5.1.6");
+    expect(messages).toContain("@tanstack/react-query 5.79.0");
+  });
+
+  it("asks for TypeScript 5.2 with openapi-fetch and 5.4 with openapi-react-query", async () => {
+    const fetchOnly = await scopeOf({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0", typescript: "5.3.3" } }),
+      "_node_modules/typescript/package.json": pkg("typescript", "5.3.3"),
+    });
+    expect(fetchOnly.scope.findings).toEqual([]);
+    const withQuery = await scopeOf({
+      "package.json": json({
+        dependencies: { "openapi-fetch": "^0.17.0", "openapi-react-query": "^0.5.0", typescript: "5.3.3" },
+      }),
+      "_node_modules/typescript/package.json": pkg("typescript", "5.3.3"),
+    });
+    expect(withQuery.scope.findings.map((finding) => finding.message)).toEqual([
+      "openapi-typekit-react-query needs TypeScript 5.4 or newer, and this workspace has TypeScript 5.3.3.",
+    ]);
+  });
+
+  it("accepts Node at the floor and versions with nothing to compare", async () => {
+    const { scope } = await scopeOf(
+      {
+        "package.json": json({
+          engines: { node: "^22.20.0 || >=24.8.0" },
+          dependencies: { "openapi-typescript": "^7.0.0" },
+        }),
+      },
+      "22.20.0",
+    );
+    expect(scope.findings.filter((finding) => finding.message.includes("Node"))).toEqual([]);
+  });
+});
+
+describe("planScope notes", () => {
+  it("notes are printed once per project", async () => {
+    const { scope } = await scopeOf({
+      "package.json": json({ workspaces: ["a", "b"] }),
+      "a/package.json": json({ dependencies: { "openapi-fetch": "^0.13.0", "openapi-react-query": "^0.3.0" } }),
+      "b/package.json": json({ dependencies: { "openapi-fetch": "^0.13.0", "openapi-react-query": "^0.3.0" } }),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.13.0"),
+      "_node_modules/openapi-react-query/package.json": pkg("openapi-react-query", "0.3.0"),
+    });
+    expect(scope.notes).toHaveLength(4);
+    expect(scope.notes.filter((note) => note.includes("API changes since then"))).toHaveLength(2);
+    expect(scope.notes.some((note) => note.includes("`error` is a ResponseError; the body is at error.body"))).toBe(
+      true,
+    );
+    expect(scope.notes.some((note) => note.includes("openapi-typekit-fetch/docs/differences.md"))).toBe(true);
+  });
+
+  it("adds no notes when the packages are current and nothing uses them", async () => {
+    const { scope } = await scopeOf({
+      "package.json": json({ dependencies: { "openapi-typescript": "^7.0.0" } }),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.13.0"),
+    });
+    expect(scope.notes).toEqual([]);
+  });
+});
