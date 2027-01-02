@@ -266,4 +266,39 @@ describe("rewriteCommandFile", () => {
     expect(oneShell.findings.map(({ line }) => line)).toEqual([3]);
     expect(perLine.generatorRuns.map(({ cwd }) => cwd)).toEqual(["."]);
   });
+
+  it.each<[string, string, string, ReadonlyMap<string, string>, number]>([
+    [
+      "a Makefile whose included file sets .ONESHELL:",
+      "Makefile",
+      "include common.mk\ntypes:\n\tcd api\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+      new Map([["common.mk", ".ONESHELL:\n"]]),
+      4,
+    ],
+    [
+      "an included file whose sibling sets .ONESHELL:",
+      "b.mk",
+      "types:\n\tcd api\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+      new Map([
+        ["Makefile", "include a.mk b.mk\n"],
+        ["a.mk", ".ONESHELL:\n"],
+      ]),
+      3,
+    ],
+  ])(
+    "follows a cd across recipe lines in %s, since .ONESHELL: holds for the whole make run",
+    (_, file, text, makefiles, line) => {
+      const result = rewrite(file, text, makefiles);
+
+      expect(result.generatorRuns).toEqual([]);
+      expect(result.findings).toEqual([
+        {
+          file,
+          line,
+          message:
+            "Regenerate the types from this command yourself, because a cd or pushd before it changes the folder it runs in.",
+        },
+      ]);
+    },
+  );
 });

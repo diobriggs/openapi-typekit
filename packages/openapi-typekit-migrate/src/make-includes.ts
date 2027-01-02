@@ -9,41 +9,49 @@ export interface MakeRun {
 }
 
 /** The names make reads a makefile by in a folder; any other makefile (`*.mk`) is read where a Makefile includes it. */
-export const MAKEFILE_NAME = /^(?:GNU)?[Mm]akefile$/;
+const MAKEFILE_NAME = /^(?:GNU)?[Mm]akefile$/;
 /** The special target that makes make run each recipe in one shell, for the whole run, wherever it is set. */
 const ONE_SHELL = /^\.ONESHELL[ \t]*:/m;
 /** A line that includes other makefiles, with the words after the directive. */
 const INCLUDE = /^[ \t]*-?s?include[ \t]+(.*)$/gm;
 
-/** A Makefile's folder, whether it sets `.ONESHELL:`, and the files its include lines name. */
+/** A Makefile's folder, the files its include lines name, and whether its make run uses one shell for each recipe. */
 interface Includer {
   readonly folder: string;
-  readonly oneShell: boolean;
   readonly includes: readonly RegExp[];
+  readonly oneShell: boolean;
 }
 
 /**
- * How make runs each makefile's recipes, given the project's Makefiles (the files named as `MAKEFILE_NAME` says) and
- * their text. A Makefile runs its recipes from its own folder. A `*.mk` file runs its recipes from the folder of the
+ * How make runs each makefile's recipes, given the project's makefiles and their text. A Makefile (named as
+ * `MAKEFILE_NAME` says) runs its recipes from its own folder. A `*.mk` file runs its recipes from the folder of the
  * Makefile that includes it, as make runs from the folder it was started in. With no Makefile including it, or
- * Makefiles in more than one folder, the tool can't tell that folder. `.ONESHELL:` holds for the whole run, so it
- * counts in the makefile or in a Makefile that includes it.
+ * Makefiles in more than one folder, the tool can't tell that folder. `.ONESHELL:` holds for the whole make run, so a
+ * Makefile's recipes run in one shell when it or any file it includes sets it, and a `*.mk` file takes the setting of
+ * the Makefile that includes it, which covers the file itself and the other files included beside it.
  */
 export function makeRuns(makefiles: ReadonlyMap<string, string>): (file: string, text: string) => MakeRun {
-  const includers: readonly Includer[] = [...makefiles].map(([file, text]) => ({
-    folder: path.posix.dirname(file),
-    oneShell: ONE_SHELL.test(text),
-    includes: includedFiles(file, text),
-  }));
+  const oneShellRun = (file: string, text: string, includes: readonly RegExp[]): boolean =>
+    ONE_SHELL.test(text) ||
+    [...makefiles].some(
+      ([other, otherText]) =>
+        other !== file && includes.some((pattern) => pattern.test(other)) && ONE_SHELL.test(otherText),
+    );
+  const includers: readonly Includer[] = [...makefiles].flatMap(([file, text]) => {
+    if (!MAKEFILE_NAME.test(path.posix.basename(file))) return [];
+    const includes = includedFiles(file, text);
+    return [{ folder: path.posix.dirname(file), includes, oneShell: oneShellRun(file, text, includes) }];
+  });
   return (file, text) => {
-    const oneShell = ONE_SHELL.test(text);
-    if (MAKEFILE_NAME.test(path.posix.basename(file))) return { folder: path.posix.dirname(file), oneShell };
+    if (MAKEFILE_NAME.test(path.posix.basename(file))) {
+      return { folder: path.posix.dirname(file), oneShell: oneShellRun(file, text, includedFiles(file, text)) };
+    }
     const including = includers.filter(({ includes }) => includes.some((pattern) => pattern.test(file)));
     const folders = new Set(including.map(({ folder }) => folder));
     const [folder] = folders;
     return {
       folder: folders.size === 1 ? folder : undefined,
-      oneShell: oneShell || including.some((includer) => includer.oneShell),
+      oneShell: ONE_SHELL.test(text) || including.some((includer) => includer.oneShell),
     };
   };
 }

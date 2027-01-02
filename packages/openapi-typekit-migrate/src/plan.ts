@@ -3,7 +3,7 @@ import { rewriteCommandFile } from "./command-file-rewrite.ts";
 import { commandFileKind, otherMentions } from "./command-files.ts";
 import { fileProblem, readSearchable, readText, relativePath, type FileProblem, type FileText } from "./files.ts";
 import { lineMapping } from "./line-map.ts";
-import { MAKEFILE_NAME, makeRuns, type MakeRun } from "./make-includes.ts";
+import { makeRuns, type MakeRun } from "./make-includes.ts";
 import { manifestMentions } from "./manifest-mentions.ts";
 import { rewriteManifest } from "./manifests.ts";
 import { mockRename, searchesMentions } from "./mention-files.ts";
@@ -139,13 +139,14 @@ function staleOutputs(root: string, generated: readonly string[], collected: Col
 }
 
 /**
- * The project's Makefiles, read once before the plan, since a `*.mk` file's recipes run from the folder of the Makefile
- * that includes it (see `makeRuns`); the plan reads each of them from here too.
+ * The project's makefiles, read once before the plan, since a `*.mk` file's recipes run from the folder of the
+ * Makefile that includes it, and `.ONESHELL:` in any file of a make run holds for all of it (see `makeRuns`); the plan
+ * reads each of them from here too.
  */
 async function readMakefiles(project: Project): Promise<ReadonlyMap<string, FileRead>> {
   const makefiles = new Map<string, FileRead>();
   for (const file of project.files) {
-    if (!MAKEFILE_NAME.test(path.posix.basename(file))) continue;
+    if (commandFileKind(file) !== "makefile") continue;
     const read = await readOrProblem(project.root, file, readText);
     if (read !== undefined) makefiles.set(file, read);
   }

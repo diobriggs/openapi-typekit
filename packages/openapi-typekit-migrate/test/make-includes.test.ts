@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import { makeRuns } from "../src/make-includes.ts";
 
 describe("makeRuns", () => {
-  it("runs a Makefile's recipes from its own folder, in one shell only under its own .ONESHELL", () => {
-    const runOf = makeRuns(new Map([["Makefile", ".ONESHELL:\n"]]));
+  it("runs a Makefile's recipes from its own folder, in one shell under .ONESHELL in it or a file it includes", () => {
+    const runOf = makeRuns(
+      new Map([
+        ["Makefile", ".ONESHELL:\n"],
+        ["build/shell.mk", "SHELL := bash\n.ONESHELL:\n"],
+      ]),
+    );
 
     expect(runOf("api/Makefile", "types:\n\tnpm ci\n")).toEqual({ folder: "api", oneShell: false });
     expect(runOf("GNUmakefile", ".ONESHELL: types\n")).toEqual({ folder: ".", oneShell: true });
+    expect(runOf("web/Makefile", "-include ../build/*.mk\n")).toEqual({ folder: "web", oneShell: true });
   });
 
   it.each<[string, string, string]>([
