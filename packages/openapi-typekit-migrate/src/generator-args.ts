@@ -123,9 +123,10 @@ const SHORT_BOOLEANS: ReadonlyMap<string, string> = new Map([["t", "exportType"]
 
 /**
  * What a generator call asks for besides its output and Redocly config, read the way both generators read a command
- * line, so two spellings of one call read the same: `-o` and `--output`, `--flag=value` and `--flag value`, kebab-case and camelCase names, `--no-flag`,
- * a boolean written bare or with `true` (in any case), and any order. Undefined for a form the tool isn't sure of, such
- * as a boolean given another value, a string flag without one, or a string flag inside a group of short flags.
+ * line, so two spellings of one call read the same: `-o` and `--output`, `--flag=value` and `--flag value`, kebab-case
+ * and camelCase names, `--no-flag`, a boolean written bare or with `true` (in any case), and any order. Undefined for a
+ * form the tool isn't sure of, such as a boolean given another value, a string flag without one, or a string flag
+ * inside a group of short flags.
  */
 export function callMeaning(args: readonly string[]): CallMeaning | undefined {
   const positionals: string[] = [];

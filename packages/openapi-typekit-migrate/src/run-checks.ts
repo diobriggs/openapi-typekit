@@ -26,8 +26,9 @@ export const YOURSELF = "Regenerate its types yourself.";
 
 /**
  * Whether the tool runs a command, decided on the command alone, before commands are grouped by output, so a command
- * it won't run never keeps another from running, and grouping reads nothing more from disk. It doesn't run one whose Redocly config lists APIs or can't be read,
- * that names no output, writes outside the project or through a link, only checks with `--check`, or names no input.
+ * it won't run never keeps another from running, and grouping reads nothing more from disk. It doesn't run one whose
+ * Redocly config lists APIs or can't be read, that names no output, writes outside the project or through a link, only
+ * checks with `--check`, or names no input.
  * A file the tool can't use on the way, such as a folder where the output file should be, is a finding on that
  * command, so the other commands still run.
  */

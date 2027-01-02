@@ -102,9 +102,9 @@ function speaking(executor: GeneratorRun, speaker: GeneratorRun): GeneratorRun {
 
 /**
  * What a run asks for, as text two runs share exactly when they generate the same types into their output: its input
- * and other positional words, resolved against the run's folder (a URL as written), the Redocly config file it reads,
- * (as `checkRun` found it), and the boolean flags it sets (`callMeaning`). The output is left out, since the runs compared write one file. A call
- * the tool can't read this way is compared as it is written.
+ * and other positional words, resolved against the run's folder (a URL as written), the Redocly config file it reads
+ * (as `checkRun` found it), and the boolean flags it sets (`callMeaning`). The output is left out, since the runs
+ * compared write one file. A call the tool can't read this way is compared as it is written.
  */
 function meaningOf(root: string, { run, cwd, config }: Runnable): string {
   const meaning = callMeaning(run.args);

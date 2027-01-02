@@ -213,9 +213,10 @@ function namedPackages(rewrite: Rewrite, location: CommandLocation): UpstreamNam
 /**
  * The folder a command runs in, relative to the project root. A makefile's recipes run where make runs them (see
  * `makeRuns`), and a shell script's lines in its own folder here, though the tool runs none of them. A workflow runs
- * from the root of the checkout, which the project root is taken to be. A `working-directory` written as an absolute path, in either the POSIX or the Windows
- * form, or one that climbs out of the root, is outside the project. One that starts at the home folder (`~`), or at a
- * drive's current folder on Windows (`C:work`), depends on the runner, so the tool can't place it.
+ * from the root of the checkout, which the project root is taken to be. A `working-directory` written as an absolute
+ * path, in either the POSIX or the Windows form, or one that climbs out of the root, is outside the project. One that
+ * starts at the home folder (`~`), or at a drive's current folder on Windows (`C:work`), depends on the runner, so the
+ * tool can't place it.
  */
 function runFolder({ file, make }: Rewrite, location: CommandLocation): RunFolder {
   const kind = commandFileKind(file);
