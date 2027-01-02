@@ -62,6 +62,20 @@ const INTERNAL = "openapi-typekit-fetch keeps this internal";
  */
 const SYNTAX_TREE_HINT =
   "The Node API returns type text, not syntax nodes; see Hooks in the openapi-typekit README for changing the output.";
+const UTILITY_HINT = "openapi-typekit doesn't export its internal helpers; write your own if you need one.";
+/** openapi-typescript's logging and document-walking helpers, which are not syntax-tree builders. */
+const UTILITY_NAMES = [
+  "createRef",
+  "debug",
+  "enumCache",
+  "error",
+  "formatTime",
+  "getEntries",
+  "resolveRef",
+  "scanDiscriminators",
+  "walk",
+  "warn",
+];
 const SYNTAX_TREE_NAMES = [
   "BOOLEAN",
   "FALSE",
@@ -79,16 +93,8 @@ const SYNTAX_TREE_NAMES = [
   "UNKNOWN",
   "addJSDocComment",
   "createDiscriminatorProperty",
-  "createRef",
-  "debug",
-  "enumCache",
-  "error",
-  "formatTime",
-  "getEntries",
   "injectOperationObject",
   "oapiRef",
-  "resolveRef",
-  "scanDiscriminators",
   "stringToAST",
   "transformComponentsObject",
   "transformHeaderObject",
@@ -118,8 +124,6 @@ const SYNTAX_TREE_NAMES = [
   "tsRecord",
   "tsUnion",
   "tsWithRequired",
-  "walk",
-  "warn",
   "AstToStringOptions",
   "GlobalContext",
   "OapiRefOptions",
@@ -133,15 +137,19 @@ const SYNTAX_TREE_NAMES = [
 export const NOT_EXPORTED: Readonly<Record<UpstreamName, ReadonlyMap<string, string>>> = {
   "openapi-typescript": new Map([
     ["c", "openapi-typekit doesn't re-export ansi-colors; install ansi-colors if you use it."],
+    ...sameHint(UTILITY_NAMES, UTILITY_HINT),
     ...sameHint(SYNTAX_TREE_NAMES, SYNTAX_TREE_HINT),
   ]),
   "openapi-fetch": new Map([
     ["createFinalURL", `${INTERNAL}; build the URL with the URL API.`],
     ["createQuerySerializer", `${INTERNAL}; pass \`querySerializer\` options to the client or the call.`],
-    ["defaultBodySerializer", `${INTERNAL}; pass your own \`bodySerializer\`.`],
+    [
+      "defaultBodySerializer",
+      `${INTERNAL}; the client uses it when no \`bodySerializer\` is given, so a call that needs a custom one passes its own.`,
+    ],
     ["defaultPathSerializer", `${INTERNAL}; fill path parameters with encodeURIComponent.`],
     ["mergeHeaders", `${INTERNAL}; merge headers with the Headers API.`],
-    ["randomID", `${INTERNAL}; use crypto.randomUUID().`],
+    ["randomID", `${INTERNAL}.`],
     ["removeTrailingSlash", `${INTERNAL}; trim the slash from the URL text yourself.`],
     ["serializeArrayParam", `${INTERNAL}; set the \`array\` option of \`querySerializer\` instead.`],
     ["serializeObjectParam", `${INTERNAL}; set the \`object\` option of \`querySerializer\` instead.`],

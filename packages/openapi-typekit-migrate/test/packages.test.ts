@@ -92,6 +92,16 @@ describe("export tables", () => {
     expect(missing(upstream(), typekit)).toEqual(sorted(listed));
   });
 
+  test.each(cases)("no listed name is provided: $name", ({ name, typekit }) => {
+    const provided = typekit.map((file) => exportedNames(file));
+    for (const key of NOT_EXPORTED[name].keys()) {
+      expect(
+        provided.some((p) => p.values.has(key) || p.types.has(key)),
+        `${name}'s ${key} is exported by its replacement`,
+      ).toBe(false);
+    }
+  });
+
   test("every listed name exists upstream", async () => {
     const runtime = new Set(Object.keys(await import("openapi-fetch")));
     for (const { name, upstream } of cases) {
