@@ -80,6 +80,15 @@ const SPECIFIER_MENTIONS = UPSTREAM_NAMES.map((name) => ({
   pattern: new RegExp(String.raw`(?<![\w@/.-])${name}(?![\w-])`),
 }));
 
+/**
+ * Where a replacement's specifier is written in quotes, as code that was moved before names it. Only a quoted
+ * specifier counts, so the header of the types openapi-typekit generates, which names it as a word, doesn't.
+ */
+const MOVED_MENTIONS = UPSTREAM_NAMES.map((name) => ({
+  name,
+  pattern: new RegExp(String.raw`["'\x60]${specifierReplacing(name)}["'\x60]`),
+}));
+
 /** Whether a file is types openapi-typescript generated, which the command regenerates instead of rewriting. */
 export function isGeneratedTypes(text: string): boolean {
   return GENERATED_HEADER.test(text);
@@ -87,13 +96,17 @@ export function isGeneratedTypes(text: string): boolean {
 
 /**
  * Rewrites a source file, or the script blocks of a component, for the upstream packages the file's workspace moves
- * (`migrating`). Each edit replaces an exact range of the parsed code, so nothing else in the file moves. A file that
- * names none of those packages isn't parsed, and neither are generated types; a file that doesn't parse is reported
- * and left as it is, with all of its blocks.
+ * (`migrating`). Each edit replaces an exact range of the parsed code, so nothing else in the file moves. Imports of
+ * the replacements themselves, from code moved before, are read too: what the new packages lack is reported again,
+ * and a default import of a client package still becomes `createClient`. A file that names none of those packages or
+ * their replacements isn't parsed, and neither are generated types. A file that doesn't parse is reported and left as
+ * it is, with all of its blocks, when it names an upstream package; one that only names the replacements has nothing
+ * to rewrite, so it isn't reported.
  */
 export function rewriteSource(file: string, text: string, migrating: ReadonlySet<UpstreamName>): SourceResult {
   const named = packagesNamed(text, migrating);
-  if (named.length === 0 || isGeneratedTypes(text)) return { after: text, reasons: [], findings: [] };
+  const moved = MOVED_MENTIONS.some(({ name, pattern }) => migrating.has(name) && pattern.test(text));
+  if ((named.length === 0 && !moved) || isGeneratedTypes(text)) return { after: text, reasons: [], findings: [] };
   const rewrite: SourceRewrite = {
     file,
     text,
@@ -109,6 +122,7 @@ export function rewriteSource(file: string, text: string, migrating: ReadonlySet
     const settings = { lang, startIndex: start, commonJs, declaration, topLevelReturn };
     const parsed = parseScript(text.slice(start, end), settings);
     if (!parsed.ok) {
+      if (named.length === 0) return { after: text, reasons: [], findings: [] };
       const line = parsed.offset === undefined ? {} : { line: lineAt(rewrite.lines, parsed.offset) };
       const message = `The tool couldn't parse this file (${parsed.reason}), so it left it as it is. Change its imports of ${listOf(named)} by hand.`;
       return { after: text, reasons: [], findings: [{ file, ...line, message }] };
@@ -230,7 +244,8 @@ function rewriteCall(rewrite: SourceRewrite, node: CallExpression): void {
   if (call.kind !== "mock" && call.kind !== "setMock") return;
   const mocked = mockedExports(call.kind, call.exports);
   if (mocked === undefined) return;
-  if (!mocked.visible) {
+  // A mock that names the new package was moved before, when the person was asked to check it once.
+  if (!mocked.visible && !target.moved) {
     report(
       rewrite,
       rangeOf(call.exports).start,
@@ -268,7 +283,8 @@ function quoted(node: Node): TextRange {
   return { start: start + 1, end: end - 1 };
 }
 
-function moveTo(rewrite: SourceRewrite, specifier: TextRange, { name, replacement }: Target): void {
+function moveTo(rewrite: SourceRewrite, specifier: TextRange, { name, replacement, moved }: Target): void {
+  if (moved) return;
   rewrite.edits.push({ ...specifier, text: replacement });
   rewrite.reasons.add(
     name === HELPERS

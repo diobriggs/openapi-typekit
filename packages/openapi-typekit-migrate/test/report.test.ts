@@ -158,7 +158,7 @@ describe("renderReport", () => {
       ],
     ],
   ])("describes %s", (_, result, described) => {
-    expect(renderReport({ ...NOTHING, regenerated: [regenerated(result)] }, true)).toBe(
+    expect(renderReport({ ...NOTHING, regenerated: [regenerated({ written: true, ...result })] }, true)).toBe(
       lines([
         "Regenerated",
         "  src/api.d.ts, from the command at package.json:5",
@@ -168,6 +168,32 @@ describe("renderReport", () => {
         "  Run npm run typecheck to find the code the changes break.",
       ]),
     );
+  });
+
+  it("says next to its output when write didn't write a regenerated file", () => {
+    const message = "Git ignores src/api.d.ts, so the tool leaves it for the build that makes it.";
+    const finding = { file: "package.json", line: 5, message };
+    const outcome: MigrationOutcome = {
+      ...NOTHING,
+      regenerated: [regenerated({ comparison: { ...COMPARISON, headerOnly: true }, findings: [finding] })],
+      findings: [finding],
+    };
+
+    expect(renderReport(outcome, true)).toBe(
+      lines([
+        "Regenerated",
+        "  src/api.d.ts, from the command at package.json:5 (not written, see Needs you)",
+        "    Same apart from the header.",
+        "",
+        "Needs you",
+        "  package.json:5",
+        `    ${message}`,
+        "",
+        "Next",
+        "  Run npm run typecheck to find the code the changes break.",
+      ]),
+    );
+    expect(renderReport(outcome, false)).toContain("  src/api.d.ts, from the command at package.json:5\n");
   });
 
   it("leaves out a command that didn't regenerate, which its finding explains", () => {

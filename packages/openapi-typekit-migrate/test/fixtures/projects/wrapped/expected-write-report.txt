@@ -1,0 +1,23 @@
+Changed
+  apps/admin/package.json
+    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in dependencies.
+    Removed openapi-typescript-helpers from dependencies, because dependencies lists openapi-typekit-fetch, which now holds its types.
+    Replaced openapi-fetch with openapi-typekit-fetch in peerDependencies.
+  apps/admin/src/api.ts
+    Replaced openapi-fetch with openapi-typekit-fetch.
+    Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
+
+Needs you
+  apps/admin/package.json:8
+    Kept "*" as the version of openapi-typekit-fetch in peerDependencies, because the tool only rewrites caret, tilde and exact versions. Make sure it allows openapi-typekit-fetch 1.1.0.
+  apps/web/package.json
+    swr-openapi wraps openapi-fetch, so openapi-fetch and openapi-typescript-helpers stay as they are in this workspace.
+  package.json:8
+    Kept "openapi-fetch" in overrides, because a workspace still uses openapi-fetch. Remove it once none does.
+
+Notes
+  openapi-typekit-fetch differs from openapi-fetch in a few places. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.
+
+Next
+  Skipped the install, as --no-install asked. Run npm install to install the new packages.
+  Run npx tsc --noEmit to find the code the changes break.

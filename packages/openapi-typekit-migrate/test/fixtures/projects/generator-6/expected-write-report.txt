@@ -1,0 +1,17 @@
+Changed
+  package.json
+    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in dependencies.
+  src/client.ts
+    Replaced openapi-fetch with openapi-typekit-fetch.
+    Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
+
+Needs you
+  package.json
+    Upgrade to openapi-typescript 7 first, then run this again.
+
+Notes
+  openapi-typekit-fetch differs from openapi-fetch in a few places. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.
+
+Next
+  Skipped the install, as --no-install asked. Run bun install to install the new packages.
+  Run bun run typecheck to find the code the changes break.

@@ -1,11 +1,15 @@
 Would change
   apps/admin/package.json
     Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in dependencies.
+    Removed openapi-typescript-helpers from dependencies, because dependencies lists openapi-typekit-fetch, which now holds its types.
+    Replaced openapi-fetch with openapi-typekit-fetch in peerDependencies.
   apps/admin/src/api.ts
     Replaced openapi-fetch with openapi-typekit-fetch.
     Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
 
 Needs you
+  apps/admin/package.json:9
+    Kept "*" as the version of openapi-typekit-fetch in peerDependencies, because the tool only rewrites caret, tilde and exact versions. Make sure it allows openapi-typekit-fetch 1.1.0.
   apps/web/package.json
     swr-openapi wraps openapi-fetch, so openapi-fetch and openapi-typescript-helpers stay as they are in this workspace.
   package.json:8

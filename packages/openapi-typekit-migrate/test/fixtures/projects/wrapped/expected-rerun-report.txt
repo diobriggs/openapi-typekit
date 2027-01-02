@@ -1,0 +1,5 @@
+Needs you
+  apps/web/package.json
+    swr-openapi wraps openapi-fetch, so openapi-fetch and openapi-typescript-helpers stay as they are in this workspace.
+  package.json:8
+    Kept "openapi-fetch" in overrides, because a workspace still uses openapi-fetch. Remove it once none does.

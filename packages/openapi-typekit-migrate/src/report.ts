@@ -19,7 +19,10 @@ export function renderReport(outcome: MigrationOutcome, write: boolean): string 
   const shown = outcome.regenerated.filter(isShown).toSorted(byOutput);
   const sections = [
     section(write ? "Changed" : "Would change", changeLines(outcome.changes)),
-    section("Regenerated", shown.flatMap(regenerationLines)),
+    section(
+      "Regenerated",
+      shown.flatMap((result) => regenerationLines(result, write)),
+    ),
     section("Needs you", findingLines(outcome.findings)),
     section(
       "Notes",
@@ -62,9 +65,14 @@ function byOutput(a: Shown, b: Shown): number {
   );
 }
 
-function regenerationLines(result: Shown): string[] {
+/**
+ * What regenerating one output gave. With `write`, an output that wasn't written (git ignores it, or the write failed)
+ * says so next to its name, so it doesn't read as done; its finding says why.
+ */
+function regenerationLines(result: Shown, write: boolean): string[] {
   const { output, source } = result.run;
-  const heading = indent(1, `${output}, from the command at ${source.file}:${String(source.line)}`);
+  const unwritten = write && !result.written ? " (not written, see Needs you)" : "";
+  const heading = indent(1, `${output}, from the command at ${source.file}:${String(source.line)}${unwritten}`);
   const { comparison } = result;
   if (comparison === undefined) {
     return [

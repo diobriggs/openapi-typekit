@@ -1,0 +1,42 @@
+Changed
+  .github/workflows/ci.yml
+    Rewrote 1 command for the openapi-typekit packages.
+  packages/api/package.json
+    Replaced openapi-typescript-helpers with openapi-typekit-fetch ^1.1.0 in dependencies, because openapi-typekit-fetch now holds its types.
+    Replaced openapi-typescript with openapi-typekit ^2.0.1 in devDependencies.
+    Rewrote the "generate" script for the openapi-typekit packages.
+  packages/api/src/index.ts
+    Replaced openapi-typescript-helpers with openapi-typekit-fetch/helpers, because openapi-typekit-fetch now holds its types.
+  packages/web/package.json
+    Replaced openapi-fetch with openapi-typekit-fetch in dependencies.
+    Replaced openapi-react-query with openapi-typekit-react-query ^1.0.0 in dependencies.
+  packages/web/src/api.ts
+    Replaced openapi-fetch with openapi-typekit-fetch.
+    Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
+    Replaced openapi-react-query with openapi-typekit-react-query.
+    Used createClient in place of openapi-react-query's default export, because openapi-typekit-react-query exports it by name.
+  pnpm-workspace.yaml
+    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in the catalog.
+    Removed "openapi-typescript>typescript" from overrides, because it only affects openapi-typescript, which openapi-typekit replaces.
+
+Regenerated
+  packages/api/src/schema.d.ts, from the command at .github/workflows/ci.yml:15
+    Same apart from the header.
+  packages/api/src/schema.d.ts, from the command at packages/api/package.json:8
+    2 properties became optional, because a default no longer makes a property required unless the schema lists it in required. Check the code that reads them.
+      components.schemas.Pet.kind
+      components.schemas.Pet.owner.name
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required.
+
+Needs you
+  packages/api/src/index.ts:1
+    openapi-typekit-fetch/helpers doesn't export GetValueWithDefault. Use FilterKeys.
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.
+
+Notes
+  With openapi-typekit-react-query, `error` is a ResponseError; the body is at error.body. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-react-query/docs/differences.md.
+  openapi-typekit-fetch differs from openapi-fetch in a few places. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.
+
+Next
+  Skipped the install, as --no-install asked. Run pnpm install to install the new packages.
+  Run pnpm run typecheck to find the code the changes break.

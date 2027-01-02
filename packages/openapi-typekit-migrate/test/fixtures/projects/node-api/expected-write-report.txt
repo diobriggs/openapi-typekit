@@ -1,0 +1,38 @@
+Changed
+  .github/workflows/types.yml
+    Rewrote 2 commands for the openapi-typekit packages.
+  Makefile
+    Rewrote 1 command for the openapi-typekit packages.
+  package.json
+    Replaced openapi-typescript with openapi-typekit ^2.0.1 in devDependencies.
+  scripts/gen.sh
+    Rewrote 1 command for the openapi-typekit packages.
+  scripts/generate.ts
+    Replaced openapi-typescript with openapi-typekit.
+  scripts/plain.ts
+    Replaced openapi-typescript with openapi-typekit.
+
+Regenerated
+  src/api.d.ts, from the command at .github/workflows/types.yml:15
+    Same apart from the header.
+  src/api.d.ts, from the command at Makefile:4
+    2 properties became optional, because a default no longer makes a property required unless the schema lists it in required. Check the code that reads them.
+      components.schemas.Pet.kind
+      components.schemas.Pet.owner.name
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required.
+
+Needs you
+  Dockerfile:4
+    This line names openapi-typescript. Change it by hand.
+  scripts/gen.sh:4
+    Regenerate the types from this command yourself, because the tool can't run the generator the way it's called.
+  scripts/generate.ts:8
+    The transform hook works on TypeScript syntax nodes in openapi-typescript and on type text in openapi-typekit. Rewrite it for type text.
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md#hooks.
+  scripts/plain.ts:3
+    openapi-typekit removed defaultNonNullable, so remove it here. A property with a default is now required only when the schema lists it as required.
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md#node-api.
+
+Next
+  Skipped the install, because the project has no lockfile. Install the new packages with your package manager.
+  Run npm run typecheck to find the code the changes break.

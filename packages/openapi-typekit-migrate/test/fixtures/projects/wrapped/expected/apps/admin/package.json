@@ -3,5 +3,8 @@
   "private": true,
   "dependencies": {
     "openapi-typekit-fetch": "^1.1.0"
+  },
+  "peerDependencies": {
+    "openapi-typekit-fetch": "*"
   }
 }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { exitCodeFor, migrate, MigrateError, type MigrateOptions, type MigrationOutcome } from "../src/migrate.ts";
@@ -38,15 +38,15 @@ interface Fixture {
   readonly name: string;
   /** The folders that get a `node_modules` link to the reference install of openapi-typescript 7.13.0. */
   readonly reference: readonly string[];
-  /** Whether `--write` leaves nothing for the person, so a second run has nothing to say. */
+  /** Whether `--write` leaves nothing for the person, so a second run has nothing to say and exits 0. */
   readonly complete: boolean;
 }
 
 const FIXTURES: readonly Fixture[] = [
   { name: "npm-basic", reference: ["."], complete: true },
-  { name: "pnpm-monorepo", reference: ["packages/api"], complete: true },
-  { name: "vue-app", reference: [], complete: true },
-  { name: "node-api", reference: ["."], complete: true },
+  { name: "pnpm-monorepo", reference: ["packages/api"], complete: false },
+  { name: "vue-app", reference: [], complete: false },
+  { name: "node-api", reference: ["."], complete: false },
   { name: "wrapped", reference: [], complete: false },
   { name: "generator-6", reference: [], complete: false },
 ];
@@ -74,31 +74,41 @@ describe.each(FIXTURES)("the $name fixture", (fixture) => {
 
       const outcome = await migrate(options(root));
 
-      expect(renderReport(outcome, false)).toBe(await expectedReport(fixture.name));
+      expect(renderReport(outcome, false)).toBe(await expectedReport(fixture.name, "report"));
       expect(await storedFiles(root)).toEqual(before);
     },
   );
 
-  it.skipIf(!runnable(fixture))(title(fixture, "write produces the expected files"), SLOW, async () => {
-    const root = await fixtureProject(fixture.name, fixture.reference);
+  it.skipIf(!runnable(fixture))(
+    title(fixture, "write produces the expected files and report, naming lines as rewritten"),
+    SLOW,
+    async () => {
+      const root = await fixtureProject(fixture.name, fixture.reference);
 
-    await migrate(options(root, { write: true }));
+      const outcome = await migrate(options(root, { write: true }));
 
-    expect(await storedFiles(root)).toEqual(await expectedFiles(fixture.name));
-  });
-});
+      expect(await storedFiles(root)).toEqual(await expectedFiles(fixture.name));
+      expect(renderReport(outcome, true)).toBe(await expectedReport(fixture.name, "write"));
+    },
+  );
 
-describe.each(FIXTURES.filter((fixture) => fixture.complete))("a second run after write, $name", (fixture) => {
-  it.skipIf(!runnable(fixture))(title(fixture, "has nothing to change and exits 0"), SLOW, async () => {
-    const root = await fixtureProject(fixture.name, fixture.reference);
-    await migrate(options(root, { write: true }));
+  it.skipIf(!runnable(fixture))(
+    title(
+      fixture,
+      `a second run after write changes nothing and ${fixture.complete ? "exits 0" : "repeats what is left"}`,
+    ),
+    SLOW,
+    async () => {
+      const root = await fixtureProject(fixture.name, fixture.reference);
+      await migrate(options(root, { write: true }));
 
-    const again = await migrate(options(root));
+      const again = await migrate(options(root));
 
-    expect(again).toMatchObject({ changes: [], regenerated: [], findings: [], notes: [], install: undefined });
-    expect(exitCodeFor(again)).toBe(0);
-    expect(renderReport(again, false)).toBe("Nothing to change.\n");
-  });
+      expect(again).toMatchObject({ changes: [], regenerated: [], install: undefined });
+      expect(renderReport(again, false)).toBe(await expectedReport(fixture.name, "rerun"));
+      expect(exitCodeFor(again)).toBe(fixture.complete ? 0 : 2);
+    },
+  );
 });
 
 describe("write safety", () => {
@@ -139,6 +149,80 @@ describe("write safety", () => {
     expect(await readFile(path.join(root, "src", "api.ts"), "utf8")).toBe(
       'import { createClient } from "openapi-typekit-fetch";\n',
     );
+  });
+
+  // A read-only file stops a write everywhere but for root, which CI doesn't run as.
+  it.skipIf(process.getuid?.() === 0).each<[string, Readonly<Record<string, string>>, string, string]>([
+    [
+      "a source file it can't write, before any manifest",
+      {
+        "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+        "src/a.ts": 'import createClient from "openapi-fetch";\n',
+        "src/b.ts": 'import createClient from "openapi-fetch";\n',
+      },
+      "src/b.ts",
+      "The tool couldn't write src/b.ts (CODE), so it stopped after changing 1 of 3 files. Fix that, then run this again with --allow-dirty, which finishes the rest.",
+    ],
+    [
+      "a manifest it can't write, after a Makefile whose command the rerun can't regenerate",
+      {
+        ...GENERATING,
+        Makefile: "types:\n\topenapi-typescript openapi.yaml -o src/api.d.ts\n",
+        "src/a.ts": 'import openapiTS from "openapi-typescript";\n',
+      },
+      "package.json",
+      "The tool couldn't write package.json (CODE), so it stopped after changing 2 of 3 files. Fix that, then run this again with --allow-dirty, which finishes the rest. The rerun can't regenerate the types from the commands already rewritten in Makefile, so regenerate those yourself.",
+    ],
+  ])("stops at %s, and the advised rerun finishes", async (_, files, locked, message) => {
+    const root = await createProject(files, { git: true, commit: true });
+    await chmod(path.join(root, locked), 0o444);
+
+    const error = await refusal(migrate(options(root, { write: true })));
+    const code = error instanceof Error ? /\(([A-Z]+)\)/.exec(error.message)?.[1] : undefined;
+
+    expect(error).toBeInstanceOf(MigrateError);
+    expect(error).toHaveProperty("message", message.replace("CODE", code ?? "no code"));
+    expect(await readFile(path.join(root, locked), "utf8")).toBe(files[locked]);
+    if (locked !== "package.json")
+      expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(files["package.json"]);
+
+    await chmod(path.join(root, locked), 0o644);
+    const rerun = await migrate(options(root, { write: true, allowDirty: true }));
+    const again = await migrate(options(root));
+
+    expect(rerun.changes.map((change) => change.file)).toContain(locked);
+    expect(again.changes).toEqual([]);
+    expect(await readFile(path.join(root, "package.json"), "utf8")).not.toMatch(/openapi-(?:fetch|typescript)"/);
+  });
+
+  it("refuses before writing anything when openapi-typekit's command isn't there", async () => {
+    const root = await createProject(GENERATING, { git: true, commit: true });
+    const missing = path.join(root, "missing", "cli.js");
+
+    const error = await refusal(migrate(options(root, { write: true, typekitCli: missing })));
+
+    expect(error).toBeInstanceOf(MigrateError);
+    expect(error).toHaveProperty(
+      "message",
+      `openapi-typekit's command isn't at ${missing}, so the tool changed nothing. Reinstall openapi-typekit-migrate and run this again.`,
+    );
+    expect(await readFile(path.join(root, "package.json"), "utf8")).toBe(GENERATING["package.json"]);
+  });
+
+  it("needs only the folder it migrates to be clean, inside a larger repository", async () => {
+    const root = await createProject(
+      { "notes.txt": "Notes.\n", "app/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }) },
+      { git: true, commit: true },
+    );
+    await writeFile(path.join(root, "notes.txt"), "Changed notes.\n");
+    const app = path.join(root, "app");
+
+    const outcome = await migrate(options(app, { write: true }));
+    const error = await refusal(migrate(options(app, { write: true })));
+
+    expect(outcome.changes.map((change) => change.file)).toEqual(["package.json"]);
+    // The first write left app/package.json changed, so the folder itself is dirty now.
+    expect(error).toHaveProperty("message", DIRTY);
   });
 
   it("refuses a folder that doesn't exist", async () => {

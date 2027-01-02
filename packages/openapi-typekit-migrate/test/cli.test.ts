@@ -105,6 +105,9 @@ describe("openapi-typekit-migrate", () => {
 
     expect({ code, stderr }).toEqual({ code: exitCodeFor(outcome), stderr: "Regenerating src/api.d.ts\n" });
     expect(stdout).toBe(renderReport(outcome, false));
+    // The test setup builds openapi-typekit, so the command's own copy regenerates the types.
+    expect(stdout).toContain("Regenerated\n  src/api.d.ts, from the command at package.json:3\n");
+    expect(stdout).not.toContain("failed to regenerate");
   });
 
   it("says it is running the install before it does", async () => {
@@ -117,6 +120,22 @@ describe("openapi-typekit-migrate", () => {
 
     expect({ code, stderr }).toEqual({ code: 2, stderr: "Regenerating src/api.d.ts\nRunning pnpm install\n" });
     expect(stdout).toMatch(/^Changed\n/);
+    expect(stdout).toContain("\n  pnpm install failed, so the new packages aren't installed.");
+    expect(stdout).not.toContain("failed to regenerate");
+  });
+
+  it("exits 2 for an install that failed, with nothing else left for the person", async () => {
+    const root = await createProject({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "_node_modules/openapi-fetch/package.json": json({ name: "openapi-fetch", version: "0.17.0" }),
+    });
+    const nothing = await createProject({});
+
+    const { code, stdout } = await cli(["--write", "--allow-dirty"], root, pathOnly(nothing));
+
+    expect(code).toBe(2);
+    expect(stdout).not.toContain("Needs you");
     expect(stdout).toContain("\n  pnpm install failed, so the new packages aren't installed.");
   });
 

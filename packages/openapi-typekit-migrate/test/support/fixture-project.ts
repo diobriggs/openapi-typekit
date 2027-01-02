@@ -74,7 +74,14 @@ export async function expectedFiles(name: string): Promise<Record<string, string
   return readTree(path.join(PROJECTS, name, "expected"), true);
 }
 
-/** The report a fixture project should give without `--write`. */
-export async function expectedReport(name: string): Promise<string> {
-  return readFile(path.join(PROJECTS, name, "expected-report.txt"), "utf8");
+/** The reports a fixture stores: without `--write`, with it, and from a run without it once `--write` is done. */
+const REPORTS = {
+  report: "expected-report.txt",
+  write: "expected-write-report.txt",
+  rerun: "expected-rerun-report.txt",
+};
+
+/** A report a fixture project should give. */
+export async function expectedReport(name: string, run: keyof typeof REPORTS): Promise<string> {
+  return readFile(path.join(PROJECTS, name, REPORTS[run]), "utf8");
 }

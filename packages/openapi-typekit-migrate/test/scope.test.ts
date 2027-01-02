@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { loadProject } from "../src/project.ts";
-import { planScope } from "../src/scope.ts";
+import { fileScope, planScope, projectScopeOf } from "../src/scope.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -228,5 +228,58 @@ describe("planScope notes", () => {
       "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.13.0"),
     });
     expect(scope.notes).toEqual([]);
+  });
+});
+
+describe("fileScope", () => {
+  async function scopesOf(files: Record<string, string>) {
+    const project = await loadProject(await createProject(files));
+    const scope = planScope(project, "24.11.0");
+    const shared = projectScopeOf(project, scope, new Map());
+    const scopeOf = fileScope(project, scope, shared);
+    return { shared, moved: (file: string): string[] => [...scopeOf(file)].sort() };
+  }
+
+  it("counts a workspace that declares a new package as moving the old one, so a second run repeats what is left", async () => {
+    const { shared, moved } = await scopesOf({
+      "package.json": json({
+        dependencies: { "openapi-typekit-fetch": "^1.1.0" },
+        devDependencies: { "openapi-typekit": "^2.0.1" },
+      }),
+      "_node_modules/openapi-typekit/package.json": pkg("openapi-typekit", "2.0.1"),
+    });
+
+    expect(moved("src/api.ts")).toEqual(["openapi-fetch", "openapi-typescript", "openapi-typescript-helpers"]);
+    expect([...shared.migratingAnywhere].sort()).toEqual([
+      "openapi-fetch",
+      "openapi-typescript",
+      "openapi-typescript-helpers",
+    ]);
+  });
+
+  it("keeps openapi-react-query and the helpers out of a workspace that keeps openapi-fetch", async () => {
+    const { moved } = await scopesOf({
+      "package.json": json({ private: true, workspaces: ["apps/*"] }),
+      "apps/web/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0", "swr-openapi": "^5.1.0" } }),
+      "apps/admin/package.json": json({
+        dependencies: {
+          "openapi-fetch": "^0.17.0",
+          "openapi-react-query": "^0.5.4",
+          "openapi-typescript-helpers": "^0.1.0",
+        },
+      }),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0"),
+      "_node_modules/swr-openapi/package.json": pkg("swr-openapi", "5.1.0", {
+        peerDependencies: { "openapi-fetch": "0.13.x" },
+      }),
+    });
+
+    expect(moved("apps/web/src/api.ts")).toEqual([]);
+    expect(moved("apps/admin/src/api.ts")).toEqual([
+      "openapi-fetch",
+      "openapi-react-query",
+      "openapi-typescript-helpers",
+    ]);
+    expect(moved("scripts/check.ts")).toEqual(["openapi-react-query", "openapi-typescript-helpers"]);
   });
 });

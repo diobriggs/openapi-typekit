@@ -57,6 +57,15 @@ export function replaceSpecifier(specifier: string): string | undefined {
   return name === undefined ? undefined : specifierReplacing(name);
 }
 
+/**
+ * The upstream package whose place a specifier already takes: `openapi-typekit-fetch` for openapi-fetch, and
+ * `openapi-typekit-fetch/helpers` for the helpers. Code that imports these was moved before, and is still checked for
+ * what the new packages lack.
+ */
+export function upstreamReplacedBy(specifier: string): UpstreamName | undefined {
+  return UPSTREAM_NAMES.find((name) => SPECIFIERS[name] === specifier);
+}
+
 /** The specifier that takes the place of an upstream package's bare name. */
 export function specifierReplacing(name: UpstreamName): string {
   return SPECIFIERS[name];

@@ -74,6 +74,16 @@ export async function readIfPresent(file: string): Promise<string | undefined> {
   }
 }
 
+/** Whether `file` is a file; false when it doesn't exist. */
+export async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isFile();
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
+}
+
 /** Whether `file` is a folder; false when it doesn't exist. */
 export async function isDirectory(file: string): Promise<boolean> {
   try {

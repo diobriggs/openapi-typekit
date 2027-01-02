@@ -1,9 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileProblem, isDirectory } from "./files.ts";
+import { commandFileKind } from "./command-files.ts";
+import { fileProblem, isDirectory, isFile } from "./files.ts";
 import { installCommand, runInstall } from "./install.ts";
 import { lineMapping } from "./line-map.ts";
-import type { FileChange, Finding } from "./model.ts";
+import { listOf } from "./mentions.ts";
+import type { FileChange, Finding, GeneratorRun } from "./model.ts";
 import { planMigration } from "./plan.ts";
 import { isRecord, loadProject, type Project } from "./project.ts";
 import { defaultTypekitCli, regenerate, type RegenerationResult } from "./regenerate.ts";
@@ -57,6 +59,9 @@ export class MigrateError extends Error {
 }
 
 const DIRTY = "Commit your changes first, so the migration is one diff you can review, or pass --allow-dirty.";
+const REINSTALL = "Reinstall openapi-typekit-migrate and run this again.";
+/** The files the package manager reads, written last (see `writeChanges`). */
+const DEPENDENCY_FILES: ReadonlySet<string> = new Set(["package.json", "pnpm-workspace.yaml"]);
 
 /**
  * Moves the project at `options.root` to the openapi-typekit packages, or with `write` false reports what that would
@@ -70,18 +75,21 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
   const root = path.resolve(options.root);
   if (!(await isDirectory(root))) throw new MigrateError(`There is no folder at ${root}.`);
   const project = await loadProject(root);
+  // Only the folder being migrated has to be clean: git's status is read below the root, so a workspace root inside a
+  // larger repository can be migrated while other folders there have changes.
   if (options.write && !options.allowDirty && !(project.git.inWorkTree && project.git.clean)) {
     throw new MigrateError(DIRTY);
   }
   const scope = planScope(project, options.nodeVersion ?? process.versions.node);
   const plan = await planMigration(project, scope);
-  if (options.write) await writeChanges(root, plan.changes);
+  const typekitCli = plan.generatorRuns.length === 0 ? undefined : await typekitCommand(options);
+  if (options.write) await writeChanges(root, plan.changes, plan.generatorRuns);
   const regenerated =
-    plan.generatorRuns.length === 0
+    typekitCli === undefined
       ? []
       : await regenerate(root, plan.generatorRuns, {
           write: options.write,
-          typekitCli: options.typekitCli ?? defaultTypekitCli(),
+          typekitCli,
           onRegenerate: (output) => options.onProgress?.(`Regenerating ${output}`),
         });
   const install = options.write && plan.changes.length > 0 ? await installAfter(project, options) : undefined;
@@ -108,21 +116,62 @@ export function exitCodeFor(outcome: MigrationOutcome): 0 | 2 {
 }
 
 /**
- * Writes each change. A file that can't be written stops the migration, saying how far it got, since the files after
- * it would be changed against a project that is already half moved.
+ * The openapi-typekit command the regenerations run, found and checked before anything is written, so a broken install
+ * refuses with the project as it was instead of failing each regeneration after the writes.
  */
-async function writeChanges(root: string, changes: readonly FileChange[]): Promise<void> {
-  for (const [index, change] of changes.entries()) {
+async function typekitCommand(options: MigrateOptions): Promise<string> {
+  let script: string;
+  try {
+    script = options.typekitCli ?? defaultTypekitCli();
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).split("\n")[0];
+    throw new MigrateError(
+      `The tool couldn't find openapi-typekit's command (${reason ?? ""}), so it changed nothing. ${REINSTALL}`,
+    );
+  }
+  if (!(await isFile(script))) {
+    throw new MigrateError(`openapi-typekit's command isn't at ${script}, so the tool changed nothing. ${REINSTALL}`);
+  }
+  return script;
+}
+
+/**
+ * Writes each change: sources first, then command files, and the files the package manager reads last. A file that
+ * can't be written stops the migration there, saying how far it got. The declarations are then still in place, so a
+ * rerun plans the rest from them, and finishes what is left. A command file it already rewrote no longer names
+ * openapi-typescript, though, so the rerun can't regenerate its types; the message names those files.
+ */
+async function writeChanges(
+  root: string,
+  changes: readonly FileChange[],
+  runs: readonly GeneratorRun[],
+): Promise<void> {
+  const ordered = changes.toSorted((a, b) => writeRank(a.file) - writeRank(b.file));
+  for (const [index, change] of ordered.entries()) {
     try {
       await writeFile(path.join(root, change.file), change.after);
     } catch (error) {
       const problem = fileProblem(error);
       if (problem === undefined) throw error;
+      const commands = new Set(runs.map((run) => run.source.file));
+      const rewritten = ordered
+        .slice(0, index)
+        .flatMap((written) => (commands.has(written.file) ? [written.file] : []));
+      const regenerate =
+        rewritten.length === 0
+          ? ""
+          : ` The rerun can't regenerate the types from the commands already rewritten in ${listOf(rewritten)}, so regenerate those yourself.`;
       throw new MigrateError(
-        `The tool couldn't write ${change.file} (${problem.code}), so it stopped after changing ${String(index)} of ${String(changes.length)} files. Fix that, then run this again with --allow-dirty, or undo the changes with git first.`,
+        `The tool couldn't write ${change.file} (${problem.code}), so it stopped after changing ${String(index)} of ${String(ordered.length)} files. Fix that, then run this again with --allow-dirty, which finishes the rest.${regenerate}`,
       );
     }
   }
+}
+
+/** Where a file comes in the writes: sources and other files, then command files, then the dependency files. */
+function writeRank(file: string): number {
+  if (DEPENDENCY_FILES.has(path.posix.basename(file))) return 2;
+  return commandFileKind(file) === undefined ? 0 : 1;
 }
 
 /** Runs the install with the package manager the lockfile names, unless `install` is false or there is no lockfile. */

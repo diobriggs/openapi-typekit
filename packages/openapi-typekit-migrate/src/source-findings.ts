@@ -24,9 +24,18 @@ import { keyName, nameOf, propertyName, targetOf, unwrap, walk } from "./source-
 /** openapi-typescript's hooks, which work on TypeScript syntax nodes there and on type text in openapi-typekit. */
 const HOOKS: ReadonlySet<string> = new Set(["transform", "postTransform", "transformProperty"]);
 
-/** A local name for openapi-typescript's default export, the Node API's `openapiTS`, and where it is bound. */
-interface GeneratorBinding {
+/** A local name for the Node API's `openapiTS`, the default export, and whether the import names openapi-typekit. */
+interface GeneratorName {
   readonly name: string;
+  /**
+   * Whether the code imports openapi-typekit already. Its hooks may be rewritten for type text by now, which the code
+   * can't show, so only `defaultNonNullable`, which openapi-typekit removed, is reported again.
+   */
+  readonly moved: boolean;
+}
+
+/** A local name for openapi-typescript's default export, the Node API's `openapiTS`, and where it is bound. */
+interface GeneratorBinding extends GeneratorName {
   readonly scope: Node;
   /** The nodes around `scope`, outermost first, where an options variable may be declared too. */
   readonly outer: readonly Node[];
@@ -47,16 +56,18 @@ export function reportSourceFindings(program: Program, migrating: ReadonlySet<Up
     readModuleNode(reads, node, scope);
     switch (node.type) {
       case "ImportDeclaration":
-        for (const name of readImport(migrating, report, node)) generators.push({ name, scope: program, outer: [] });
+        for (const named of readImport(migrating, report, node)) {
+          generators.push({ ...named, scope: program, outer: [] });
+        }
         break;
       case "ExportNamedDeclaration":
         readReexport(migrating, report, node);
         break;
       case "VariableDeclarator": {
-        const name = generatorName(migrating, node);
-        if (name === undefined) break;
+        const named = generatorName(migrating, node);
+        if (named === undefined) break;
         const bound = scope();
-        generators.push({ name, scope: bound, outer: ancestors.slice(0, ancestors.indexOf(bound)) });
+        generators.push({ ...named, scope: bound, outer: ancestors.slice(0, ancestors.indexOf(bound)) });
         break;
       }
       default:
@@ -71,16 +82,22 @@ export function reportSourceFindings(program: Program, migrating: ReadonlySet<Up
  * Reports named imports the new package lacks, and gives the local names of openapi-typescript's default export
  * (`import openapiTS` or `import { default as openapiTS }`).
  */
-function readImport(migrating: ReadonlySet<UpstreamName>, report: Report, declaration: ImportDeclaration): string[] {
+function readImport(
+  migrating: ReadonlySet<UpstreamName>,
+  report: Report,
+  declaration: ImportDeclaration,
+): GeneratorName[] {
   const target = targetOf(declaration.source, migrating);
   if (target === undefined) return [];
-  const generatorNames: string[] = [];
+  const generatorNames: GeneratorName[] = [];
   for (const specifier of declaration.specifiers) {
     if (specifier.type === "ImportNamespaceSpecifier") continue;
     // `{ default as x }` is the default import too, which the rewrite renames for the two client packages.
     const imported = specifier.type === "ImportDefaultSpecifier" ? "default" : nameOf(specifier.imported);
     if (imported !== "default") reportNotExported(report, target, imported, specifier);
-    else if (target.name === "openapi-typescript") generatorNames.push(specifier.local.name);
+    else if (target.name === "openapi-typescript") {
+      generatorNames.push({ name: specifier.local.name, moved: target.moved });
+    }
   }
   return generatorNames;
 }
@@ -98,22 +115,26 @@ function readReexport(migrating: ReadonlySet<UpstreamName>, report: Report, decl
  * `const { default: openapiTS } = await import(…)` or `const openapiTS = (await import(…)).default`, or the same
  * with `require()`.
  */
-function generatorName(migrating: ReadonlySet<UpstreamName>, declarator: VariableDeclarator): string | undefined {
+function generatorName(
+  migrating: ReadonlySet<UpstreamName>,
+  declarator: VariableDeclarator,
+): GeneratorName | undefined {
   const { id, init } = declarator;
   if (!init) return undefined;
   if (id.type === "ObjectPattern") {
-    if (moduleOf(migrating, init)?.name !== "openapi-typescript") return undefined;
+    const target = moduleOf(migrating, init);
+    if (target?.name !== "openapi-typescript") return undefined;
     const property = id.properties.find((candidate) => propertyName(candidate) === "default");
     return property?.type === "ObjectProperty" && property.value.type === "Identifier"
-      ? property.value.name
+      ? { name: property.value.name, moved: target.moved }
       : undefined;
   }
   const value = unwrap(init);
   if (id.type !== "Identifier" || (value.type !== "MemberExpression" && value.type !== "OptionalMemberExpression")) {
     return undefined;
   }
-  const defaultRead = keyName(value.property, value.computed) === "default";
-  return defaultRead && moduleOf(migrating, value.object)?.name === "openapi-typescript" ? id.name : undefined;
+  const target = keyName(value.property, value.computed) === "default" ? moduleOf(migrating, value.object) : undefined;
+  return target?.name === "openapi-typescript" ? { name: id.name, moved: target.moved } : undefined;
 }
 
 /** Reports the hooks and `defaultNonNullable` in the options of each call of a generator name, in its scope. */
@@ -123,15 +144,16 @@ function reportGeneratorCalls(report: Report, generator: GeneratorBinding): void
     (node, ancestors) => {
       if (node.type !== "CallExpression" || !isName(node.callee, generator.name)) return;
       const options = optionsObject(node.arguments[1], [...generator.outer, ...ancestors]);
-      for (const property of options?.properties ?? []) reportOption(report, property);
+      for (const property of options?.properties ?? []) reportOption(report, property, generator.moved);
     },
     (node) => node !== generator.scope && declares(node, generator.name),
   );
 }
 
-function reportOption(report: Report, property: Node): void {
+function reportOption(report: Report, property: Node, moved: boolean): void {
   const name = propertyName(property);
   if (name !== undefined && HOOKS.has(name)) {
+    if (moved) return;
     report(
       property,
       `The ${name} hook works on TypeScript syntax nodes in openapi-typescript and on type text in openapi-typekit. Rewrite it for type text.`,

@@ -121,15 +121,15 @@ function namedPackages(rewrite: Rewrite, location: CommandLocation): UpstreamNam
 
 /**
  * The folder a command runs in, relative to the project root, or undefined when that is outside the project. A
- * workflow runs from the root of the checkout, which the project root is taken to be.
+ * workflow runs from the root of the checkout, which the project root is taken to be. A `working-directory` written
+ * as an absolute path, in either the POSIX or the Windows form, is a place on the runner, not in the project.
  */
 function runFolder(file: string, location: CommandLocation): string | undefined {
-  const folder =
-    commandFileKind(file) === "workflow"
-      ? path.posix.join(".", location.workingDirectory ?? ".").replace(/(?<=.)\/+$/, "")
-      : path.posix.dirname(file);
-  const outside = path.posix.isAbsolute(folder) || folder === ".." || folder.startsWith("../");
-  return outside ? undefined : folder;
+  if (commandFileKind(file) !== "workflow") return path.posix.dirname(file);
+  const written = location.workingDirectory ?? ".";
+  if (path.posix.isAbsolute(written) || path.win32.isAbsolute(written)) return undefined;
+  const folder = path.posix.join(".", written).replace(/(?<=.)\/+$/, "");
+  return folder === ".." || folder.startsWith("../") ? undefined : folder;
 }
 
 function report(rewrite: Rewrite, location: CommandLocation, message: string): void {

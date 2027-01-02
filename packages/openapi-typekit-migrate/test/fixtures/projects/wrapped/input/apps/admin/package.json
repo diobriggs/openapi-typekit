@@ -2,6 +2,10 @@
   "name": "admin",
   "private": true,
   "dependencies": {
-    "openapi-fetch": "^0.17.0"
+    "openapi-fetch": "^0.17.0",
+    "openapi-typescript-helpers": "^0.1.0"
+  },
+  "peerDependencies": {
+    "openapi-fetch": "*"
   }
 }

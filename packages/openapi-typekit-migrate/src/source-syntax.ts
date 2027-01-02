@@ -11,7 +11,7 @@ import type {
   StringLiteral,
 } from "@babel/types";
 import type { UpstreamName } from "./model.ts";
-import { replaceSpecifier, upstreamOf } from "./packages.ts";
+import { replaceSpecifier, upstreamOf, upstreamReplacedBy } from "./packages.ts";
 import type { ScriptLang } from "./script-blocks.ts";
 import type { TextRange } from "./text-edits.ts";
 
@@ -44,6 +44,11 @@ interface Positioned {
 export interface Target {
   readonly name: UpstreamName;
   readonly replacement: string;
+  /**
+   * Whether the specifier names the replacement already, because the code was moved before. Nothing in it is renamed,
+   * but what the new package lacks is still reported.
+   */
+  readonly moved: boolean;
 }
 
 /**
@@ -201,11 +206,20 @@ export function targetOf(node: Node, migrating: ReadonlySet<UpstreamName>): Targ
   return specifier === undefined ? undefined : targetOfSpecifier(specifier, migrating);
 }
 
-/** The migrating package a specifier names by its bare name, with its replacement. */
+/**
+ * The migrating package a specifier names by its bare name, with its replacement, or whose replacement it names
+ * already (`moved`).
+ */
 export function targetOfSpecifier(specifier: string, migrating: ReadonlySet<UpstreamName>): Target | undefined {
   const name = upstreamOf(specifier);
   const replacement = replaceSpecifier(specifier);
-  return name !== undefined && replacement !== undefined && migrating.has(name) ? { name, replacement } : undefined;
+  if (name !== undefined && replacement !== undefined && migrating.has(name)) {
+    return { name, replacement, moved: false };
+  }
+  const replaced = upstreamReplacedBy(specifier);
+  return replaced !== undefined && migrating.has(replaced)
+    ? { name: replaced, replacement: specifier, moved: true }
+    : undefined;
 }
 
 /** The name a key spells out: `a` and `"a"`, or a computed `["a"]`. */

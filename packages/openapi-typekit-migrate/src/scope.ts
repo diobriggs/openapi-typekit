@@ -1,6 +1,6 @@
 import { listOf } from "./mentions.ts";
 import type { Finding, ProjectScope, UpstreamName } from "./model.ts";
-import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
+import { DOCS, FIRST_MIGRATED_GENERATOR, packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
 import {
   DEPENDENCY_SECTIONS,
   installedManifest,
@@ -223,16 +223,29 @@ export function projectScopeOf(
   for (const workspace of project.workspaces) {
     const migrating = scope.migrating(workspace);
     for (const name of workspace.declared) (migrating.has(name) ? migratingAnywhere : keptAnywhere).add(name);
+    for (const name of movedAlready(workspace)) migratingAnywhere.add(name);
   }
   return { migratingAnywhere, keptAnywhere, catalogs };
 }
 
 /**
+ * The upstream packages a workspace has moved already: it declares the replacement and not the package itself, as
+ * `--write` leaves it. It still counts as moving them, so a second run finishes what an interrupted one left and
+ * repeats what is left for the person.
+ */
+function movedAlready(workspace: Workspace): UpstreamName[] {
+  const names = new Set(dependencyNames(workspace));
+  return UPSTREAM_NAMES.filter((name) => !workspace.declared.has(name) && names.has(packageReplacing(name)));
+}
+
+/**
  * The upstream packages the tool moves in each file. A file follows its workspace (the nearest package.json above it),
- * so a package that workspace keeps stays as it is in its files. A package the workspace doesn't declare reaches the
- * file through another workspace's install, as a hoisted package or a root workflow's step into a workspace does, so it
- * moves when the project moves it: some workspace moves it and none keeps it. A file below no package.json moves every
- * package no workspace keeps, since nothing in the project installs it for that file.
+ * so a package that workspace keeps stays as it is in its files, and while it keeps openapi-fetch, so do the packages
+ * built on it. A package the workspace has moved already counts as moving (see `movedAlready`). A package the
+ * workspace doesn't declare reaches the file through another workspace's install, as a hoisted package or a root
+ * workflow's step into a workspace does, so it moves when the project moves it: some workspace moves it and none keeps
+ * it. A file below no package.json moves every package no workspace keeps, since nothing in the project installs it
+ * for that file.
  */
 export function fileScope(
   project: Project,
@@ -247,8 +260,10 @@ export function fileScope(
     if (workspace === undefined) return unowned;
     let migrating = byWorkspace.get(workspace);
     if (migrating === undefined) {
-      const undeclared = movedByProject.filter((name) => !workspace.declared.has(name));
-      migrating = new Set([...scope.migrating(workspace), ...undeclared]);
+      const own = scope.migrating(workspace);
+      const keepsFetch = workspace.declared.has("openapi-fetch") && !own.has("openapi-fetch");
+      const added = [...movedAlready(workspace), ...movedByProject.filter((name) => !workspace.declared.has(name))];
+      migrating = new Set([...own, ...added.filter((name) => !(keepsFetch && BUILT_ON_FETCH.includes(name)))]);
       byWorkspace.set(workspace, migrating);
     }
     return migrating;

@@ -1,0 +1,6 @@
+Needs you
+  Dockerfile:4
+    This line names openapi-typescript. Change it by hand.
+  scripts/plain.ts:3
+    openapi-typekit removed defaultNonNullable, so remove it here. A property with a default is now required only when the schema lists it as required.
+    See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/README.md#node-api.
