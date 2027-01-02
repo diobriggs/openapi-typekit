@@ -52,8 +52,7 @@ function changeLines(changes: readonly FileChange[]): string[] {
  * nothing to compare with. A command that didn't run, or whose openapi-typekit failed, has a finding that says so.
  */
 function isShown(result: RegenerationResult): result is Shown {
-  const ran = result.comparison !== undefined || result.findings.length === 0;
-  return ran && result.run.output !== undefined;
+  return result.ran && result.run.output !== undefined;
 }
 
 function byOutput(a: Shown, b: Shown): number {

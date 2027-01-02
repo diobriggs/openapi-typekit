@@ -271,6 +271,31 @@ describe("migrate", () => {
     );
   });
 
+  it("leaves a generator call after a cd to the person, and writes no types in the wrong folder", async () => {
+    const files = {
+      "package.json": json({
+        scripts: { generate: "cd api && openapi-typescript openapi.yaml -o ./src/lib/api/schema.d.ts" },
+        devDependencies: { "openapi-typescript": "^7.13.0" },
+      }),
+      "api/openapi.yaml": GENERATING["openapi.yaml"] ?? "",
+      "api/src/lib/api/schema.d.ts": "// generated\n",
+      "src/lib/api/schema.d.ts": "// the root's own\n",
+    };
+    const root = await createProject(files, { git: true, commit: true });
+
+    const outcome = await migrate(options(root, { write: true }));
+
+    expect(outcome.regenerated).toEqual([]);
+    expect(outcome.findings).toContainEqual({
+      file: "package.json",
+      line: 3,
+      message:
+        'Regenerate the types from the "generate" script yourself, because a cd or pushd before the generator changes the folder it runs in.',
+    });
+    expect(await readFile(path.join(root, "api", "src", "lib", "api", "schema.d.ts"), "utf8")).toBe("// generated\n");
+    expect(await readFile(path.join(root, "src", "lib", "api", "schema.d.ts"), "utf8")).toBe("// the root's own\n");
+  });
+
   it("names a finding's line in the file as it is without write, and as rewritten with write", async () => {
     const manifest = [
       "{",

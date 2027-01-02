@@ -532,6 +532,29 @@ describe("rewriteManifest", () => {
     ]);
   });
 
+  test("renames a generator call after a cd in its script, and leaves its types to the person", () => {
+    const result = rewriteManifest(
+      workspaceOf(
+        json({ scripts: { generate: "cd api && openapi-typescript openapi.yaml -o ./src/lib/api/schema.d.ts" } }),
+      ),
+      ALL,
+      scope(ALL),
+    );
+
+    expect(result.after).toBe(
+      json({ scripts: { generate: "cd api && openapi-typekit openapi.yaml -o ./src/lib/api/schema.d.ts" } }),
+    );
+    expect(result.generatorRuns).toEqual([]);
+    expect(result.findings).toEqual([
+      {
+        file: "package.json",
+        line: 3,
+        message:
+          'Regenerate the types from the "generate" script yourself, because a cd or pushd before the generator changes the folder it runs in.',
+      },
+    ]);
+  });
+
   test("keeps an output absolute when the platform reads it as absolute", () => {
     // On Windows `C:\…` is absolute, so it later falls under the rule for outputs outside the project.
     const absolute = process.platform === "win32" ? String.raw`C:\generated\api.d.ts` : "/generated/api.d.ts";

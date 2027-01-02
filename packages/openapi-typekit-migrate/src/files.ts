@@ -84,6 +84,20 @@ export async function isFile(file: string): Promise<boolean> {
   }
 }
 
+/**
+ * Whether nothing is at `file`. A path the tool can't look at isn't taken as absent, so writing to it reports its own
+ * problem.
+ */
+export async function isAbsent(file: string): Promise<boolean> {
+  try {
+    await lstat(file);
+    return false;
+  } catch (error) {
+    if (fileProblem(error) === undefined) throw error;
+    return isMissing(error);
+  }
+}
+
 /** Whether `file` is a folder; false when it doesn't exist. */
 export async function isDirectory(file: string): Promise<boolean> {
   try {
@@ -99,7 +113,7 @@ function isInside(folder: string, target: string): boolean {
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-/** The real path of `folder`, or of its nearest parent that exists, since missing folders are made when writing. */
+/** The real path of `folder`, or of its nearest parent that exists, so an output in a folder not made yet is placed. */
 async function nearestRealFolder(folder: string): Promise<string> {
   try {
     return await realpath(folder);

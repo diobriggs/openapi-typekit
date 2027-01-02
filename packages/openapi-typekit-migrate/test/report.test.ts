@@ -27,7 +27,7 @@ const RUN: GeneratorRun = {
 const COMPARISON: GeneratedComparison = { headerOnly: false, becameOptional: [], otherChangedLines: 0, exact: true };
 
 function regenerated(overrides: Partial<RegenerationResult> = {}): RegenerationResult {
-  return { run: RUN, baseline: "fresh", comparison: COMPARISON, written: false, findings: [], ...overrides };
+  return { run: RUN, ran: true, baseline: "fresh", comparison: COMPARISON, written: false, findings: [], ...overrides };
 }
 
 const lines = (text: readonly string[]): string => `${text.join("\n")}\n`;
@@ -201,11 +201,33 @@ describe("renderReport", () => {
     const finding = { file: "package.json", line: 5, message };
     const outcome: MigrationOutcome = {
       ...NOTHING,
-      regenerated: [regenerated({ baseline: "none", comparison: undefined, findings: [finding] })],
+      regenerated: [regenerated({ ran: false, baseline: "none", comparison: undefined, findings: [finding] })],
       findings: [finding],
     };
 
     expect(renderReport(outcome, false)).toBe(lines(["Needs you", "  package.json:5", `    ${message}`]));
+  });
+
+  it("describes a regeneration with nothing to compare with that write left unwritten", () => {
+    const message = "src/api.d.ts doesn't exist yet, so the tool doesn't create it. Regenerate it yourself.";
+    const finding = { file: "package.json", line: 5, message };
+    const outcome: MigrationOutcome = {
+      ...NOTHING,
+      regenerated: [regenerated({ baseline: "none", comparison: undefined, findings: [finding] })],
+      findings: [finding],
+    };
+
+    expect(renderReport(outcome, true)).toContain(
+      lines([
+        "Regenerated",
+        "  src/api.d.ts, from the command at package.json:5 (not written, see Needs you)",
+        "    Nothing to compare the new types with, since openapi-typescript didn't regenerate them and there was no file on disk.",
+        "",
+        "Needs you",
+        "  package.json:5",
+        `    ${message}`,
+      ]),
+    );
   });
 
   it.each<[string, InstallOutcome, string]>([

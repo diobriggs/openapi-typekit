@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileProblem, outputPlace, readIfPresent, type FileProblem } from "./files.ts";
+import { fileProblem, isAbsent, outputPlace, readIfPresent, type FileProblem } from "./files.ts";
 import { compareGenerated, type GeneratedComparison } from "./generated-diff.ts";
 import { generatorChecks, generatorInput } from "./generator-args.ts";
 import { generate } from "./generator-process.ts";
@@ -14,6 +14,8 @@ import { blockingConfig } from "./redocly-config.ts";
 /** What regenerating the types of one generator command gave. */
 export interface RegenerationResult {
   readonly run: GeneratorRun;
+  /** Whether openapi-typekit ran and gave types, so the report describes them; a finding says why not otherwise. */
+  readonly ran: boolean;
   /**
    * What openapi-typekit's output was compared with: a fresh run of the project's openapi-typescript, the output file
    * on disk when that isn't installed or fails, or nothing.
@@ -73,7 +75,8 @@ export function defaultTypekitCli(): string {
 /**
  * Regenerates the types of each command with openapi-typekit and compares them with openapi-typescript's, in the
  * order the commands come. Each generator writes to a temporary file outside the project; with `write`,
- * openapi-typekit's output then replaces the command's output file, unless git ignores that file. A command that can't
+ * openapi-typekit's output then replaces the command's output file, unless git ignores that file or it doesn't exist
+ * yet, since a file the project never had may belong somewhere else (a command whose folder the tool got wrong). A command that can't
  * be pointed at a temporary file, or that writes outside the project or through a link, isn't run. A generator that
  * fails is reported with the first lines it printed, and a file the tool can't read or write is reported on its
  * command, so one command's problem never stops the others.
@@ -162,7 +165,14 @@ async function prepare(
 function notRun(run: GeneratorRun, message: string): Prepared {
   return {
     kind: "done",
-    result: { run, baseline: "none", comparison: undefined, written: false, findings: [findingAt(run, message)] },
+    result: {
+      run,
+      ran: false,
+      baseline: "none",
+      comparison: undefined,
+      written: false,
+      findings: [findingAt(run, message)],
+    },
   };
 }
 
@@ -195,7 +205,10 @@ async function takeBaseline(
   };
 }
 
-/** Runs openapi-typekit, compares its output with the baseline, and writes it when asked and git doesn't ignore it. */
+/**
+ * Runs openapi-typekit, compares its output with the baseline, and writes it when asked, over an output file that is
+ * there already and that git doesn't ignore.
+ */
 async function finish(
   root: string,
   { run, cwd, target, output, baseline }: Ready,
@@ -208,25 +221,29 @@ async function finish(
     findings.push(
       findingAt(run, `${TYPEKIT} failed to regenerate ${output}, so the file stays as it is. ${candidate.failure}`),
     );
-    return { run, baseline: baseline.kind, comparison: undefined, written: false, findings };
+    return { run, ran: false, baseline: baseline.kind, comparison: undefined, written: false, findings };
   }
   const comparison = baseline.types === undefined ? undefined : compareGenerated(baseline.types, candidate.types);
   const ignored = await isIgnored(root, path.relative(root, target));
+  const missing = !ignored && (await isAbsent(target));
   if (ignored) {
     findings.push(findingAt(run, `Git ignores ${output}, so the tool leaves it for the build that makes it.`));
+  } else if (missing) {
+    findings.push(
+      findingAt(run, `${output} doesn't exist yet, so the tool doesn't create it. Regenerate it yourself.`),
+    );
   }
-  const writes = options.write && !ignored;
+  const writes = options.write && !ignored && !missing;
   const problem = writes ? await writeOutput(target, candidate.types) : undefined;
   if (problem !== undefined) {
     findings.push(findingAt(run, `The tool couldn't write ${output} (${problem.code}), so the file stays as it is.`));
   }
-  return { run, baseline: baseline.kind, comparison, written: writes && problem === undefined, findings };
+  return { run, ran: true, baseline: baseline.kind, comparison, written: writes && problem === undefined, findings };
 }
 
-/** Writes the output file, making its folders, or gives back the problem that stopped it. */
+/** Writes over the output file, or gives back the problem that stopped it. */
 async function writeOutput(target: string, types: string): Promise<FileProblem | undefined> {
   try {
-    await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, types);
     return undefined;
   } catch (error) {

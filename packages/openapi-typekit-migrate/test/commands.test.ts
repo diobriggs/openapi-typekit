@@ -149,6 +149,7 @@ describe("rewriteCommandLine", () => {
         readable: true,
         generatorCalls: [],
         manualGeneratorCalls: 0,
+        changesFolder: false,
       });
     }
   });
@@ -163,8 +164,9 @@ describe("rewriteCommandLine", () => {
       {
         args: ["./my api.yaml", "-o", "src/api.d.ts", "--alphabetize"],
         baselineArgs: ["./my api.yaml", "-o", "src/api.d.ts", "--default-non-nullable", "false", "--alphabetize"],
+        afterFolderChange: false,
       },
-      { args: ["b.yaml", "-o", "b.ts"] },
+      { args: ["b.yaml", "-o", "b.ts"], afterFolderChange: false },
     ]);
     expect(result.generatorCalls[1]).not.toHaveProperty("baselineArgs");
   });
@@ -189,6 +191,31 @@ describe("rewriteCommandLine", () => {
     }
   });
 
+  test("a generator call after a cd or pushd on its line is marked, and the line says it changes folder", () => {
+    for (const line of [
+      "cd api && openapi-typescript openapi.yaml -o src/api.d.ts",
+      "(pushd api; npx openapi-typescript openapi.yaml -o src/api.d.ts)",
+      "if cd api; then openapi-typescript openapi.yaml -o src/api.d.ts; fi",
+    ]) {
+      expect(rewriteCommandLine(line, ALL), line).toMatchObject({
+        changed: true,
+        readable: true,
+        changesFolder: true,
+        generatorCalls: [{ args: ["openapi.yaml", "-o", "src/api.d.ts"], afterFolderChange: true }],
+        manualGeneratorCalls: 0,
+      });
+    }
+    expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && cd docs", ALL)).toMatchObject({
+      changesFolder: true,
+      generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"], afterFolderChange: false }],
+    });
+    expect(rewriteCommandLine("echo cd && npm run cd", ALL).changesFolder).toBe(false);
+    expect(rewriteCommandLine("cd api && echo openapi-fetch", ALL)).toMatchObject({
+      readable: false,
+      changesFolder: true,
+    });
+  });
+
   test("a line it can't read is left whole, with its generator call for the person to run", () => {
     expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && echo openapi-fetch", ALL)).toEqual({
       text: "openapi-typescript a.yaml -o a.ts && echo openapi-fetch",
@@ -197,6 +224,7 @@ describe("rewriteCommandLine", () => {
       readable: false,
       generatorCalls: [],
       manualGeneratorCalls: 1,
+      changesFolder: false,
     });
   });
 
@@ -222,7 +250,7 @@ describe("rewriteCommandLine", () => {
 
     expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && openapi-typescript $B -o b.ts", ALL)).toMatchObject(
       {
-        generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"] }],
+        generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"], afterFolderChange: false }],
         manualGeneratorCalls: 1,
       },
     );
@@ -258,9 +286,14 @@ describe("rewriteCommandLine", () => {
       changed: true,
       readable: true,
       generatorCalls: [
-        { args: ["a.yaml", "-o", "b.ts"], baselineArgs: ["a.yaml", "-o", "b.ts", "--default-non-nullable"] },
+        {
+          args: ["a.yaml", "-o", "b.ts"],
+          baselineArgs: ["a.yaml", "-o", "b.ts", "--default-non-nullable"],
+          afterFolderChange: false,
+        },
       ],
       manualGeneratorCalls: 0,
+      changesFolder: false,
     });
   });
 
@@ -282,6 +315,7 @@ describe("rewriteCommandLine", () => {
       readable: true,
       generatorCalls: [],
       manualGeneratorCalls: 0,
+      changesFolder: false,
     });
   });
 });

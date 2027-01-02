@@ -34,6 +34,11 @@ export interface CommandLocation {
    * its job's or the workflow's `defaults.run.working-directory`. Undefined for the root and in other files.
    */
   readonly workingDirectory: string | undefined;
+  /**
+   * The script the command is part of, numbered in the file: one Makefile recipe, one workflow step's `run`, or the whole
+   * of a shell script. What a command does to the shell, such as a `cd`, can reach the commands after it in its script.
+   */
+  readonly script: number;
 }
 
 /** The files whose every line is reported when it names a migrating package, matched on the file name. */
@@ -54,7 +59,7 @@ export function commandLines(file: string, text: string): readonly CommandLocati
     case "makefile":
       return makefileRecipes(text, lines);
     case "shell":
-      return scriptLines(text, lines, { start: text.startsWith(BYTE_ORDER_MARK) ? 1 : 0, end: text.length }, []);
+      return scriptLines(text, lines, { start: text.startsWith(BYTE_ORDER_MARK) ? 1 : 0, end: text.length }, [], 0);
     case "workflow":
       return workflowLines(text, lines);
     case undefined:
@@ -144,6 +149,7 @@ function scriptLines(
   lines: readonly TextRange[],
   range: TextRange,
   folds: readonly TextRange[],
+  script: number,
   workingDirectory?: string,
 ): CommandLocation[] {
   const groups: ShellToken[][] = [[]];
@@ -157,12 +163,18 @@ function scriptLines(
     // A comment runs to the end of its line, so a line that starts with one holds no command.
     if (first === undefined || last === undefined || first.kind === "comment") return [];
     const command = { start: first.start, end: last.end };
-    return [{ ...location(view, lineAt(lines, first.start), command, folds), workingDirectory }];
+    return [{ ...location(view, lineAt(lines, first.start), command, folds, script), workingDirectory }];
   });
 }
 
 /** A readable location in the root folder; a workflow step fills in its own folder. */
-function location(view: string, line: number, range: TextRange, folds: readonly TextRange[]): CommandLocation {
+function location(
+  view: string,
+  line: number,
+  range: TextRange,
+  folds: readonly TextRange[],
+  script: number,
+): CommandLocation {
   const segments: CommandSegment[] = [];
   let position = range.start;
   for (const fold of folds.filter((each) => each.start >= range.start && each.end <= range.end)) {
@@ -171,24 +183,38 @@ function location(view: string, line: number, range: TextRange, folds: readonly 
   }
   segments.push({ textStart: position - range.start, fileStart: position, length: range.end - position });
   const text = view.slice(range.start, range.end);
-  return { line, start: range.start, end: range.end, text, segments, readable: true, workingDirectory: undefined };
+  return {
+    line,
+    start: range.start,
+    end: range.end,
+    text,
+    segments,
+    readable: true,
+    workingDirectory: undefined,
+    script,
+  };
 }
 
-/** Recipe lines: tab-led, continued by a trailing backslash, after make's `@`, `-` and `+` prefixes. */
+/**
+ * Recipe lines: tab-led, continued by a trailing backslash, after make's `@`, `-` and `+` prefixes. A recipe runs until
+ * the next line that is neither a recipe line, blank, nor a comment, such as the next rule.
+ */
 function makefileRecipes(text: string, lines: readonly TextRange[]): CommandLocation[] {
   const locations: CommandLocation[] = [];
   let recipe: { readonly line: number; readonly start: number } | undefined;
   let continued = false;
+  let script = 0;
   for (const [index, line] of lines.entries()) {
     const content = text.slice(line.start, line.end);
     if (!continued) {
       const prefix = /^\t[\s@+-]*/.exec(content);
       recipe = prefix === null ? undefined : { line: index + 1, start: line.start + prefix[0].length };
+      if (prefix === null && content.trim() !== "" && !content.startsWith("#")) script += 1;
     }
     continued = /(?<!\\)(?:\\\\)*\\$/.test(content);
     if (recipe !== undefined && (!continued || index === lines.length - 1)) {
       if (recipe.start < line.end && text.charAt(recipe.start) !== "#") {
-        locations.push(location(text, recipe.line, { start: recipe.start, end: line.end }, []));
+        locations.push(location(text, recipe.line, { start: recipe.start, end: line.end }, [], script));
       }
       recipe = undefined;
     }
@@ -206,9 +232,9 @@ function workflowLines(text: string, lines: readonly TextRange[]): CommandLocati
     text,
     folds.map((fold) => ({ ...fold, text: " ".repeat(fold.end - fold.start) })),
   );
-  return values.flatMap(({ range, readable, workingDirectory }) =>
+  return values.flatMap(({ range, readable, workingDirectory }, script) =>
     readable
-      ? scriptLines(view, lines, range, folds, workingDirectory)
-      : [{ ...location(view, lineAt(lines, range.start), range, folds), readable, workingDirectory }],
+      ? scriptLines(view, lines, range, folds, script, workingDirectory)
+      : [{ ...location(view, lineAt(lines, range.start), range, folds, script), readable, workingDirectory }],
   );
 }

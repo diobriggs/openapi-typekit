@@ -53,6 +53,7 @@ async function typesFrom(script: string, root: string, args: readonly string[]):
 function notRun(run: GeneratorRun, message: string): RegenerationResult {
   return {
     run,
+    ran: false,
     baseline: "none",
     comparison: undefined,
     written: false,
@@ -253,15 +254,39 @@ describe.skipIf(!HAS_REFERENCE)(
   HAS_REFERENCE ? "regenerate" : "regenerate, skipped until npm run reference:install -w openapi-typekit runs",
   () => {
     it("reports the default property as optional", async () => {
-      const root = await projectWith();
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
 
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          ran: true,
           baseline: "fresh",
           comparison: DEFAULTS_COMPARISON,
           written: false,
           findings: [],
+        },
+      ]);
+      expect((await readdir(root)).sort()).toEqual([".git", "node_modules", "openapi.yaml", "package.json", "src"]);
+      expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// stale\n");
+    });
+
+    it.each([false, true])("never creates an output that doesn't exist yet, with write %s", async (write) => {
+      const root = await projectWith();
+
+      expect(await regenerate(root, [RUN], { write, typekitCli: TYPEKIT_CLI })).toEqual([
+        {
+          run: RUN,
+          ran: true,
+          baseline: "fresh",
+          comparison: DEFAULTS_COMPARISON,
+          written: false,
+          findings: [
+            {
+              file: "package.json",
+              line: 3,
+              message: "src/api.d.ts doesn't exist yet, so the tool doesn't create it. Regenerate it yourself.",
+            },
+          ],
         },
       ]);
       expect((await readdir(root)).sort()).toEqual([".git", "node_modules", "openapi.yaml", "package.json"]);
@@ -276,7 +301,7 @@ describe.skipIf(!HAS_REFERENCE)(
     });
 
     it("writes the output with write and not without", async () => {
-      const root = await projectWith();
+      const root = await projectWith({ "src/generated/api.d.ts": "// stale\n" });
       const run: GeneratorRun = {
         ...RUN,
         args: ["openapi.yaml", "--output=src/generated/api.d.ts"],
@@ -285,8 +310,8 @@ describe.skipIf(!HAS_REFERENCE)(
       const output = path.join(root, "src", "generated", "api.d.ts");
 
       const [reported] = await regenerate(root, [run], { write: false, typekitCli: TYPEKIT_CLI });
-      expect(reported?.written).toBe(false);
-      expect(existsSync(output)).toBe(false);
+      expect(reported).toMatchObject({ written: false, findings: [] });
+      expect(await readFile(output, "utf8")).toBe("// stale\n");
 
       const [written] = await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI });
       expect(written).toMatchObject({ baseline: "fresh", written: true, findings: [] });
@@ -301,6 +326,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          ran: true,
           baseline: "file",
           comparison: DEFAULTS_COMPARISON,
           written: false,
@@ -313,7 +339,20 @@ describe.skipIf(!HAS_REFERENCE)(
       const root = await projectWith({}, { upstream: false });
 
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
-        { run: RUN, baseline: "none", comparison: undefined, written: false, findings: [] },
+        {
+          run: RUN,
+          ran: true,
+          baseline: "none",
+          comparison: undefined,
+          written: false,
+          findings: [
+            {
+              file: "package.json",
+              line: 3,
+              message: "src/api.d.ts doesn't exist yet, so the tool doesn't create it. Regenerate it yourself.",
+            },
+          ],
+        },
       ]);
     });
 
@@ -323,6 +362,7 @@ describe.skipIf(!HAS_REFERENCE)(
 
       expect(result).toEqual({
         run: RUN,
+        ran: true,
         baseline: "fresh",
         comparison: DEFAULTS_COMPARISON,
         written: false,
@@ -367,7 +407,7 @@ describe.skipIf(!HAS_REFERENCE)(
     });
 
     it("runs a command whose Redocly config lists no APIs", async () => {
-      const root = await projectWith({ "redocly.yaml": "rules: {}\n" });
+      const root = await projectWith({ "redocly.yaml": "rules: {}\n", "src/api.d.ts": "// stale\n" });
       const [result] = await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI });
 
       expect(result).toMatchObject({ baseline: "fresh", findings: [] });

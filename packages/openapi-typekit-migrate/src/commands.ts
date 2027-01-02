@@ -1,4 +1,5 @@
 import { commandRun, type PackageArgument } from "./command-invocation.ts";
+import { runOutput } from "./generator-args.ts";
 import { mentions } from "./mentions.ts";
 import type { GeneratorRun, UpstreamName } from "./model.ts";
 import {
@@ -14,8 +15,11 @@ import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type 
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
 import { VERSIONS } from "./versions.generated.ts";
 
-/** A generator call the tool can run, with the arguments for each generator. */
-export type GeneratorCall = Pick<GeneratorRun, "args" | "baselineArgs">;
+/** A generator call made only of plain words, with the arguments for each generator. */
+export interface GeneratorCall extends Pick<GeneratorRun, "args" | "baselineArgs"> {
+  /** Whether a `cd` or `pushd` earlier on the line moves the call to a folder the tool doesn't follow. */
+  readonly afterFolderChange: boolean;
+}
 
 /** What rewriting one command line gives. */
 export interface CommandLineResult {
@@ -39,6 +43,11 @@ export interface CommandLineResult {
    * features, and on a line that isn't `readable`, each place it names openapi-typescript.
    */
   readonly manualGeneratorCalls: number;
+  /**
+   * Whether the line changes folder with `cd` or `pushd`, which moves the commands after it: later on the line, and on
+   * the later lines of a script that runs in one shell.
+   */
+  readonly changesFolder: boolean;
 }
 
 /** The edits, the words the rules read (so a name in them isn't a stray mention), and the generator calls found. */
@@ -53,6 +62,8 @@ interface Rewrite {
 const GENERATOR = "openapi-typescript";
 const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
 const REMOVED_FLAG = "--default-non-nullable";
+/** The builtins that change the shell's folder. */
+const FOLDER_CHANGES: ReadonlySet<string> = new Set(["cd", "pushd"]);
 
 /** The major version of each openapi-typekit package, which takes the place of any version an old command names. */
 const MAJORS = new Map(
@@ -66,14 +77,16 @@ const MAJORS = new Map(
 export function rewriteCommandLine(line: string, migrating: ReadonlySet<UpstreamName>): CommandLineResult {
   const tokens = shellTokens(line);
   const rewrite: Rewrite = { edits: [], handled: [], generatorCalls: [], generatorCount: 0 };
+  let changesFolder = false;
   for (const command of simpleCommands(tokens)) {
-    const { program, packages, script } = commandRun(line, command.words);
+    const { start, program, packages, script } = commandRun(line, command.words);
     if (script !== undefined) rewrite.handled.push(script);
     rewritePackages(line, tokens, packages, migrating, rewrite);
     const value = program === undefined ? undefined : command.words[program]?.value;
     if (program !== undefined && value !== undefined && migrating.has(GENERATOR) && isGenerator(value)) {
-      rewriteGenerator(line, tokens, command, program, rewrite);
+      rewriteGenerator(line, tokens, command, program, rewrite, changesFolder);
     }
+    changesFolder ||= FOLDER_CHANGES.has(command.words[start]?.value ?? "");
   }
   const found = mentions(line, migrating);
   const readable = found.every((mention) =>
@@ -87,6 +100,7 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
       readable,
       generatorCalls: [],
       manualGeneratorCalls: found.filter((mention) => mention.name === GENERATOR).length,
+      changesFolder,
     };
   }
   const edits = [...rewrite.edits].sort((a, b) => a.start - b.start);
@@ -98,7 +112,14 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
     readable,
     generatorCalls: rewrite.generatorCalls,
     manualGeneratorCalls: rewrite.generatorCount - rewrite.generatorCalls.length,
+    changesFolder,
   };
+}
+
+/** The run of a generator call from `cwd` (relative to the project root), for the command written at `source`. */
+export function generatorRun(call: GeneratorCall, cwd: string, source: GeneratorRun["source"]): GeneratorRun {
+  const { args, baselineArgs } = call;
+  return { cwd, args, ...(baselineArgs === undefined ? {} : { baselineArgs }), output: runOutput(cwd, args), source };
 }
 
 function isGenerator(value: string): boolean {
@@ -111,6 +132,7 @@ function rewriteGenerator(
   command: SimpleCommand,
   program: number,
   rewrite: Rewrite,
+  afterFolderChange: boolean,
 ): void {
   const words = command.words;
   const word = words[program];
@@ -137,7 +159,9 @@ function rewriteGenerator(
   // Assignments count: `SPEC=$URL openapi-typescript …` runs with a value the shell fills in.
   if (command.redirected || !words.every((each) => each.plain)) return;
   const written = words.slice(program + 1).map((arg) => arg.value);
-  rewrite.generatorCalls.push(written.length === args.length ? { args } : { args, baselineArgs: written });
+  rewrite.generatorCalls.push(
+    written.length === args.length ? { args, afterFolderChange } : { args, baselineArgs: written, afterFolderChange },
+  );
 }
 
 /**

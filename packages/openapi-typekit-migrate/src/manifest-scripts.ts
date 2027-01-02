@@ -1,5 +1,5 @@
-import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
-import { attachedOutputFlag, runOutput } from "./generator-args.ts";
+import { generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { attachedOutputFlag } from "./generator-args.ts";
 import { valueAt, type JsonMember, type JsonString } from "./json-edit.ts";
 import { report, touchesDuplicate, type ManifestRewrite } from "./manifest-rewrite.ts";
 import { listOf, mentions } from "./mentions.ts";
@@ -39,12 +39,16 @@ function recordScript(rewrite: ManifestRewrite, { member, command, result }: Scr
       );
       continue;
     }
-    rewrite.generatorRuns.push({
-      cwd: workspace.dir,
-      ...call,
-      output: runOutput(workspace.dir, call.args),
-      source: { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) },
-    });
+    if (call.afterFolderChange) {
+      report(
+        rewrite,
+        member,
+        `Regenerate the types from the ${script} yourself, because a cd or pushd before the generator changes the folder it runs in.`,
+      );
+      continue;
+    }
+    const source = { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) };
+    rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source));
   }
   if (!result.readable) {
     const names = [...new Set(mentions(command.value, migrating).map((mention) => mention.name))];

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { applyCommandEdits, commandFileKind, commandLines, type CommandLocation } from "./command-files.ts";
-import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
-import { attachedOutputFlag, runOutput } from "./generator-args.ts";
+import { generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { attachedOutputFlag } from "./generator-args.ts";
 import { listOf, mentions } from "./mentions.ts";
 import type { Finding, GeneratorRun, UpstreamName } from "./model.ts";
 import type { TextEdit } from "./text-edits.ts";
@@ -22,6 +22,8 @@ interface Rewrite {
   readonly migrating: ReadonlySet<UpstreamName>;
   readonly findings: Finding[];
   readonly generatorRuns: GeneratorRun[];
+  /** The scripts of the file (see `CommandLocation.script`) whose commands so far changed folder. */
+  readonly movedScripts: Set<number>;
 }
 
 /** Where a command runs: a folder in the project, outside it, or somewhere the tool can't place. */
@@ -32,17 +34,19 @@ const GENERATOR: UpstreamName = "openapi-typescript";
 
 /**
  * Rewrites the command lines of a Makefile, shell script or GitHub workflow for the upstream packages the file moves
- * (`migrating`), and lists the generator calls the tool can run. A Makefile's or shell script's commands run in the
- * file's folder; a workflow step's run in the folder its `working-directory` names, or the root. Each command's edits
- * land on its own bytes, the last command's first, so the places of the ones before stay put. A command the tool
- * can't read is reported when it names a package the file moves.
+ * (`migrating`), and lists the generator calls the tool can run. A Makefile's commands run in the file's folder, as
+ * make runs them, and a workflow step's in the folder its `working-directory` names, or the root. A shell script's run
+ * in whatever folder its caller is in, and a call after a `cd` or `pushd` in its script in a folder the tool doesn't
+ * follow, so those are renamed and left for the person to run. Each command's edits land on its own bytes, the last
+ * command's first, so the places of the ones before stay put. A command the tool can't read is reported when it names
+ * a package the file moves.
  */
 export function rewriteCommandFile(
   file: string,
   text: string,
   migrating: ReadonlySet<UpstreamName>,
 ): CommandFileResult {
-  const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [] };
+  const rewrite: Rewrite = { file, migrating, findings: [], generatorRuns: [], movedScripts: new Set() };
   const edited: (readonly [CommandLocation, readonly TextEdit[]])[] = [];
   for (const location of commandLines(file, text)) {
     if (!location.readable) {
@@ -51,6 +55,7 @@ export function rewriteCommandFile(
     }
     const result = rewriteCommandLine(location.text, migrating);
     recordCalls(rewrite, location, result);
+    if (result.changesFolder) rewrite.movedScripts.add(location.script);
     if (result.changed) edited.push([location, result.edits]);
   }
   let after = text;
@@ -93,6 +98,7 @@ function recordRuns(
   place: RunFolder,
 ): void {
   const written = location.workingDirectory ?? ".";
+  const movedBefore = rewrite.movedScripts.has(location.script);
   for (const call of calls) {
     const attached = attachedOutputFlag(call.args);
     if (attached !== undefined) {
@@ -100,6 +106,18 @@ function recordRuns(
         rewrite,
         location,
         `This command names its output as ${attached}, which openapi-typekit refuses. Change it to -o ${attached.slice(2)}, then regenerate the types from the command yourself.`,
+      );
+    } else if (commandFileKind(rewrite.file) === "shell") {
+      report(
+        rewrite,
+        location,
+        "Regenerate the types from this command yourself, because the folder a shell script runs in depends on where it's called from.",
+      );
+    } else if (call.afterFolderChange || movedBefore) {
+      report(
+        rewrite,
+        location,
+        "Regenerate the types from this command yourself, because a cd or pushd before it changes the folder it runs in.",
       );
     } else if (place.kind === "outside") {
       report(
@@ -114,12 +132,7 @@ function recordRuns(
         `The tool can't tell which folder ${written} is, so it didn't run this step's command. Regenerate its types yourself.`,
       );
     } else {
-      rewrite.generatorRuns.push({
-        cwd: place.folder,
-        ...call,
-        output: runOutput(place.folder, call.args),
-        source: { file: rewrite.file, line: location.line },
-      });
+      rewrite.generatorRuns.push(generatorRun(call, place.folder, { file: rewrite.file, line: location.line }));
     }
   }
 }
