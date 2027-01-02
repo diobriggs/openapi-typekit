@@ -54,13 +54,23 @@ function generatorVersion(workspace: Workspace): string | undefined {
   return undefined;
 }
 
-export function dependencyNames(workspace: Workspace): string[] {
+function dependencyNames(workspace: Workspace): string[] {
   const names = new Set<string>();
   for (const section of DEPENDENCY_SECTIONS) {
     const entries = workspace.manifest[section];
     if (isRecord(entries)) for (const name of Object.keys(entries)) names.add(name);
   }
   return [...names];
+}
+
+/**
+ * The upstream packages a workspace has moved already: it declares the replacement and not the package itself, as
+ * `--write` leaves it. It still counts as moving them, so a second run finishes what an interrupted one left and
+ * repeats what is left for the person.
+ */
+export function movedAlready(workspace: Workspace): UpstreamName[] {
+  const names = new Set(dependencyNames(workspace));
+  return UPSTREAM_NAMES.filter((name) => !workspace.declared.has(name) && names.has(packageReplacing(name)));
 }
 
 /** The packages the workspace installs that list one of its declared upstream packages as a peer dependency. */
@@ -216,24 +226,40 @@ export function planScope(project: Project, nodeVersion: string): Scope {
     }
   }
 
-  const generatorWorkspaces = [...migrations].filter(([, names]) => names.has("openapi-typescript"));
-  if (generatorWorkspaces.length > 0 && belowGeneratorFloor(nodeVersion)) {
+  return {
+    migrating: (workspace) => migrations.get(workspace) ?? new Set(),
+    findings: [...findings, ...floorFindings(project, migrations, nodeVersion)],
+    notes: notesFor(migrations),
+  };
+}
+
+/**
+ * The versions the new packages need that the project falls short of: Node for openapi-typekit (the running one and
+ * each `engines.node`), and TypeScript and TanStack Query for the client packages. A workspace is held to the floors
+ * of what it moves and of what it has moved already, so a second run repeats a shortfall until it is fixed.
+ */
+function floorFindings(
+  project: Project,
+  migrations: ReadonlyMap<Workspace, ReadonlySet<UpstreamName>>,
+  nodeVersion: string,
+): Finding[] {
+  const findings: Finding[] = [];
+  const held = project.workspaces.flatMap((workspace) => {
+    const names = new Set([...(migrations.get(workspace) ?? []), ...movedAlready(workspace)]);
+    return names.size === 0 ? [] : [[workspace, names] as const];
+  });
+  if (held.some(([, names]) => names.has("openapi-typescript")) && belowGeneratorFloor(nodeVersion)) {
     const root = project.workspaces.find((workspace) => workspace.dir === ".");
     findings.push({
       file: root?.manifestPath ?? "package.json",
       message: `openapi-typekit needs Node ${GENERATOR_NODE_RANGE}, and this run uses Node ${nodeVersion}.`,
     });
   }
-  for (const [workspace, names] of migrations) {
+  for (const [workspace, names] of held) {
     const engines = names.has("openapi-typescript") ? enginesRequirement(workspace) : undefined;
     for (const message of [...(engines === undefined ? [] : [engines]), ...versionRequirements(workspace, names)]) {
       findings.push({ file: workspace.manifestPath, message });
     }
   }
-
-  return {
-    migrating: (workspace) => migrations.get(workspace) ?? new Set(),
-    findings,
-    notes: notesFor(migrations),
-  };
+  return findings;
 }

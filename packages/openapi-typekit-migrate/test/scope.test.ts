@@ -242,6 +242,47 @@ describe("planScope floors", () => {
     ]);
   });
 
+  it("checks the floors for packages a workspace has moved already, so a second run repeats them until they're met", async () => {
+    const { scope } = await scopeOf(
+      {
+        "package.json": json({
+          engines: { node: ">=20" },
+          dependencies: {
+            "openapi-typekit": `^${VERSIONS["openapi-typekit"]}`,
+            "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}`,
+            "openapi-typekit-react-query": `^${VERSIONS["openapi-typekit-react-query"]}`,
+            typescript: "5.3.3",
+            "@tanstack/react-query": "5.62.0",
+          },
+        }),
+        "_node_modules/typescript/package.json": pkg("typescript", "5.3.3"),
+        "_node_modules/@tanstack/react-query/package.json": pkg("@tanstack/react-query", "5.62.0"),
+      },
+      "24.7.0",
+    );
+
+    expect(scope.findings.map((finding) => finding.message)).toEqual([
+      "openapi-typekit needs Node ^22.20.0 || >=24.8.0, and this run uses Node 24.7.0.",
+      "openapi-typekit needs Node ^22.20.0 || >=24.8.0, and engines.node in this package.json allows Node 20.0.0.",
+      "openapi-typekit-react-query needs TypeScript 5.4 or newer, and this workspace has TypeScript 5.3.3.",
+      "openapi-typekit-react-query needs @tanstack/react-query 5.80.0 or newer, and this workspace has @tanstack/react-query 5.62.0.",
+    ]);
+    expect(scope.notes).toEqual([]);
+  });
+
+  it("asks for TypeScript 5.2 in a workspace that moved to openapi-typekit-fetch alone", async () => {
+    const { scope } = await scopeOf({
+      "package.json": json({
+        dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}`, typescript: "5.1.6" },
+      }),
+      "_node_modules/typescript/package.json": pkg("typescript", "5.1.6"),
+    });
+
+    expect(scope.findings.map((finding) => finding.message)).toEqual([
+      "openapi-typekit-fetch needs TypeScript 5.2 or newer, and this workspace has TypeScript 5.1.6.",
+    ]);
+  });
+
   it("accepts Node at the floor and versions with nothing to compare", async () => {
     const { scope } = await scopeOf(
       {

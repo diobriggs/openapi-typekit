@@ -1,8 +1,8 @@
 import { isProse } from "./command-files.ts";
 import type { ProjectScope, UpstreamName } from "./model.ts";
-import { packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
+import { UPSTREAM_NAMES } from "./packages.ts";
 import { owningWorkspace, type Project, type Workspace } from "./project.ts";
-import { BUILT_ON_FETCH, dependencyNames, type Scope } from "./scope.ts";
+import { BUILT_ON_FETCH, movedAlready, type Scope } from "./scope.ts";
 
 /**
  * What the project's workspaces do with each upstream package, for the settings they share, with the packages each
@@ -21,16 +21,6 @@ export function projectScopeOf(
     for (const name of movedAlready(workspace)) migratingAnywhere.add(name);
   }
   return { migratingAnywhere, keptAnywhere, catalogs };
-}
-
-/**
- * The upstream packages a workspace has moved already: it declares the replacement and not the package itself, as
- * `--write` leaves it. It still counts as moving them, so a second run finishes what an interrupted one left and
- * repeats what is left for the person.
- */
-function movedAlready(workspace: Workspace): UpstreamName[] {
-  const names = new Set(dependencyNames(workspace));
-  return UPSTREAM_NAMES.filter((name) => !workspace.declared.has(name) && names.has(packageReplacing(name)));
 }
 
 /**
