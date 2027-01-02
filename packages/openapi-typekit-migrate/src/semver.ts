@@ -60,7 +60,7 @@ export function isBelow(version: string | undefined, floor: string): boolean {
 
 /**
  * The oldest version a range names, for the forms `engines.node` and dependency ranges use (`>=x`, `^x`, `~x`, `x`,
- * `x.y.x`, and alternatives joined with `||`). It reads the first lower-bound comparator of each alternative (so
+ * `x.y.x`, and alternatives joined with `||`), with or without a `v` before the version, as npm allows. It reads the first lower-bound comparator of each alternative (so
  * `<25 >=20` gives 20.0.0) and returns the oldest of them. A range with no readable lower bound, such as `*`, gives
  * `undefined`.
  */
@@ -72,7 +72,7 @@ export function minVersionOfRange(range: string): string | undefined {
       .trim()
       .split(/\s+/);
     const lower = comparators.find((comparator) => !comparator.startsWith("<"));
-    const bare = lower?.replace(/^(?:>=|>|\^|~|=)+/, "");
+    const bare = lower?.replace(/^(?:>=|>|\^|~|=)*v?/, "");
     const parsed = bare !== undefined && /^\d/.test(bare) ? parse(bare) : undefined;
     if (parsed === undefined) continue;
     const text = parsed.numbers.join(".");

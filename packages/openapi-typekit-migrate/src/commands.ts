@@ -207,8 +207,8 @@ function rewriteGenerator(
   const word = words[program];
   if (word === undefined) return;
   const versioned = word.value.startsWith(`${GENERATOR}@`);
-  // Left unhandled, a call for openapi-typescript 6 or older makes the line unreadable.
-  if (versioned && unmigrated(word.value.slice(GENERATOR.length + 1))) return;
+  // Left unhandled, a call for a version the tool can't rewrite makes the line unreadable.
+  if (versioned && unrewritable(GENERATOR, word.value.slice(GENERATOR.length + 1))) return;
   rewrite.generatorCalls += 1;
   const typekit = newPackage(GENERATOR);
   replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
@@ -244,8 +244,8 @@ function rewritePackages(
     const spec = argument.word.value.slice(argument.offset);
     const name = UPSTREAM_NAMES.find((candidate) => candidate === packageName(spec));
     if (name === undefined || !migrating.has(name)) return [];
-    // Left unhandled, openapi-typescript 6 or older makes the line unreadable.
-    if (name === GENERATOR && spec !== name && unmigrated(spec.slice(name.length + 1))) return [];
+    // Left unhandled, a version the tool can't rewrite makes the line unreadable.
+    if (spec !== name && unrewritable(name, spec.slice(name.length + 1))) return [];
     return [{ ...argument, name, versioned: spec !== name }];
   });
   let installsHome =
@@ -263,9 +263,13 @@ function rewritePackages(
   }
 }
 
-/** Whether a version asks for openapi-typescript 6 or older. A dist-tag such as `latest` or `next` doesn't. */
-function unmigrated(version: string): boolean {
-  const minimum = minVersionOfRange(version);
+/**
+ * Whether a package's version leaves its command for the person: an `npm:` alias installs some other package, and
+ * openapi-typescript 6 or older doesn't migrate. A dist-tag such as `latest` or `next` becomes the new major.
+ */
+function unrewritable(name: UpstreamName, version: string): boolean {
+  if (version.startsWith("npm:")) return true;
+  const minimum = name === GENERATOR ? minVersionOfRange(version) : undefined;
   return minimum !== undefined && isBelow(minimum, FIRST_MIGRATED_GENERATOR);
 }
 

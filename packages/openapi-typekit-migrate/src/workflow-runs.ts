@@ -136,15 +136,23 @@ function nestedLines(text: string, lines: readonly TextRange[], index: number, c
   return nested.slice(0, nested.findLastIndex((line) => !isBlank(text, line)) + 1);
 }
 
-/** A scalar's value as YAML reads it, with its quotes, escapes and comment handled. */
+/**
+ * A working directory as YAML reads it, with its quotes, escapes and comment handled. It is unreadable when it is a
+ * block, holds a `${{ }}` expression, or is anything else YAML can't read alone, such as an alias.
+ */
 function directory(source: string): Directory {
+  const unreadable = { path: undefined, readable: false };
+  // A block's value is on the lines after it, which this doesn't read.
+  if (BLOCK_INDICATOR.test(source)) return unreadable;
   try {
     const value: unknown = load(source);
-    if (typeof value === "string" || typeof value === "number") return { path: String(value), readable: true };
+    // A folder GitHub fills in from an expression can't be known before the workflow runs.
+    const path = typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+    return path === undefined || path.includes("${{") ? unreadable : { path, readable: true };
   } catch {
     // An alias or other value YAML can't read alone is reported through the step's command.
+    return unreadable;
   }
-  return { path: undefined, readable: false };
 }
 
 /** A step's `run:` value, from the rest of its key's line and the lines nested under it; none when it is empty. */

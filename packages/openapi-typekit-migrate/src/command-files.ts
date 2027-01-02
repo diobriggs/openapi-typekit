@@ -125,10 +125,10 @@ function commandFileKind(file: string): "makefile" | "shell" | "workflow" | unde
   return undefined;
 }
 
-/** Each line's range, without its line break. */
+/** Each line's range, without its line break. A leading byte order mark belongs to no line, so it can't hide a key. */
 function physicalLines(text: string): TextRange[] {
   const lines: TextRange[] = [];
-  let start = 0;
+  let start = text.startsWith(BYTE_ORDER_MARK) ? 1 : 0;
   for (;;) {
     const lineBreak = text.indexOf("\n", start);
     const stop = lineBreak < 0 ? text.length : lineBreak;

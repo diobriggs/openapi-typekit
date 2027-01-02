@@ -99,6 +99,17 @@ describe("rewriteCommandLine", () => {
     ["openapi-typescript@6.7.6 a.yaml -o b.ts", "openapi-typescript@6.7.6 a.yaml -o b.ts", false],
     ["pnpm dlx openapi-typescript@^6 a.yaml", "pnpm dlx openapi-typescript@^6 a.yaml", false],
     ["npm i -D openapi-typescript@6 openapi-fetch", "npm i -D openapi-typescript@6 openapi-fetch", false],
+    ["npx openapi-typescript@v6 a.yaml", "npx openapi-typescript@v6 a.yaml", false],
+    ["npm i -D openapi-typescript@^v6.7.6", "npm i -D openapi-typescript@^v6.7.6", false],
+    ["npx openapi-typescript@v7 a.yaml", "npx openapi-typekit@2 a.yaml", true],
+    // An `npm:` alias installs some other package, so the tool can't tell what it is.
+    [
+      "npx openapi-typescript@npm:openapi-typescript@6 a.yaml",
+      "npx openapi-typescript@npm:openapi-typescript@6 a.yaml",
+      false,
+    ],
+    ["npm i openapi-typescript@npm:openapi-typescript@7", "npm i openapi-typescript@npm:openapi-typescript@7", false],
+    ["npm i openapi-fetch@npm:@acme/fetch@1", "npm i openapi-fetch@npm:@acme/fetch@1", false],
     // A version that isn't a number is a dist-tag, which becomes the new major.
     ["npx openapi-typescript@next a.yaml", "npx openapi-typekit@2 a.yaml", true],
     ["npm i -D openapi-typescript@beta", "npm i -D openapi-typekit@2", true],
@@ -107,6 +118,7 @@ describe("rewriteCommandLine", () => {
     // A name in a parameter's default, after `-`, is still a name.
     ["${GEN:-openapi-typescript} a.yaml", "${GEN:-openapi-typescript} a.yaml", false],
     ["echo ${X-openapi-fetch}", "echo ${X-openapi-fetch}", false],
+    ["${A:-${B:-openapi-typescript}} a.yaml", "${A:-${B:-openapi-typescript}} a.yaml", false],
 
     // `yarn run` and `bun run` fall back to a package's program when no script has the name, so they are ambiguous.
     ["yarn run openapi-typescript a.yaml", "yarn run openapi-typescript a.yaml", false],

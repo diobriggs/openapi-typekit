@@ -43,6 +43,10 @@ describe("minVersionOfRange", () => {
     [">=20 <23", "20.0.0"],
     ["^22.12.0 || >=24", "22.12.0"],
     ["<25", undefined],
+    // npm reads a `v` before a version, also after an operator.
+    ["v6.7.6", "6.7.6"],
+    ["^v6", "6.0.0"],
+    [">= v6.2", "6.2.0"],
     ["*", undefined],
     ["latest", undefined],
   ])("reads %s", (range, expected) => {

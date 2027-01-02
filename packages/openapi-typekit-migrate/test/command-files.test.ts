@@ -198,17 +198,50 @@ describe("workflow run values", () => {
       "      - run: npm run docs",
       "      - working-directory: ${{ matrix.dir }}",
       "        run: npm test",
+      "      - working-directory: >-",
+      "          packages/api",
+      "        run: npm run lint",
+      "  ci:",
+      "    defaults:",
+      "      run:",
+      "        working-directory: ${{ env.APP }}",
+      "    steps:",
+      "      - run: npm test",
     ]);
 
-    expect(commandLines(workflowFile, text).map(({ line, workingDirectory }) => ({ line, workingDirectory }))).toEqual([
-      { line: 10, workingDirectory: "apps/web" },
-      { line: 12, workingDirectory: "packages/api" },
-      { line: 16, workingDirectory: "top" },
-      { line: 18, workingDirectory: "${{ matrix.dir }}" },
+    expect(
+      commandLines(workflowFile, text).map(({ line, readable, workingDirectory }) => ({
+        line,
+        readable,
+        workingDirectory,
+      })),
+    ).toEqual([
+      { line: 10, readable: true, workingDirectory: "apps/web" },
+      { line: 12, readable: true, workingDirectory: "packages/api" },
+      { line: 16, readable: true, workingDirectory: "top" },
+      // A folder only GitHub fills in, or written as a block, can't be known, so the step is left for the person.
+      { line: 18, readable: false, workingDirectory: undefined },
+      { line: 21, readable: false, workingDirectory: undefined },
+      { line: 27, readable: false, workingDirectory: undefined },
     ]);
     expect(commandLines(workflowFile, step("npm ci"))[0]?.workingDirectory).toBeUndefined();
     expect(commandLines("Makefile", "a:\n\tnpm ci\n")[0]?.workingDirectory).toBeUndefined();
     expect(commandLines("x.sh", "npm ci\n")[0]?.workingDirectory).toBeUndefined();
+  });
+
+  test("a byte order mark before the first key doesn't hide the workflow", () => {
+    const defaultsFirst =
+      "\uFEFFdefaults:\n  run:\n    working-directory: web\njobs:\n  a:\n    steps:\n      - run: npm ci\n";
+    const jobsFirst =
+      "\uFEFFjobs:\n  a:\n    defaults:\n      run:\n        working-directory: api\n    steps:\n      - run: npm ci\n";
+
+    for (const [text, workingDirectory] of [
+      [defaultsFirst, "web"],
+      [jobsFirst, "api"],
+    ] as const) {
+      expect(located(workflowFile, text)).toEqual([{ line: 7, text: "npm ci" }]);
+      expect(commandLines(workflowFile, text)[0]).toMatchObject({ readable: true, workingDirectory });
+    }
   });
 
   test("only a step's own run key is a command", () => {

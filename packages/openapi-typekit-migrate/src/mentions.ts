@@ -7,8 +7,8 @@ export interface Mention extends TextRange {
   readonly name: UpstreamName;
 }
 
-/** `${NAME-word}` and `${NAME:-word}`: a name in the default after `-` would otherwise read as part of a longer one. */
-const PARAMETER_DEFAULT = /\$\{[A-Za-z_]\w*:?-([^}]*)\}/g;
+/** The start of `${NAME-word}` or `${NAME:-word}`, whose default after `-` would otherwise read as part of a longer name. */
+const PARAMETER_DEFAULT = String.raw`\$\{[A-Za-z_]\w*:?-`;
 
 /**
  * Where the text names each migrating package as a whole word. `-`, `/`, `.` and `@` count as part of a name, so
@@ -26,13 +26,29 @@ export function mentions(text: string, migrating: ReadonlySet<UpstreamName>): Me
     "g",
   );
   const found = namesIn(text, 0, pattern, names);
-  for (const match of text.matchAll(PARAMETER_DEFAULT)) {
-    const value = match[1] ?? "";
-    found.push(...namesIn(value, match.index + match[0].length - 1 - value.length, pattern, names));
+  // Each `${` is read to its own closing brace, so a default inside another default is read too.
+  const parameter = new RegExp(PARAMETER_DEFAULT, "y");
+  for (let start = text.indexOf("${"); start >= 0; start = text.indexOf("${", start + 2)) {
+    parameter.lastIndex = start;
+    const head = parameter.exec(text);
+    if (head === null) continue;
+    const value = text.slice(start + head[0].length, closingBrace(text, start + 1));
+    found.push(...namesIn(value, start + head[0].length, pattern, names));
   }
   return found
     .filter((mention, index) => found.findIndex((other) => other.start === mention.start) === index)
     .sort((a, b) => a.start - b.start);
+}
+
+/** Where the brace opened at `open` closes, counting the braces nested inside; the end of the text when it doesn't. */
+function closingBrace(text: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < text.length; index += 1) {
+    if (text.charAt(index) === "{") depth += 1;
+    if (text.charAt(index) === "}") depth -= 1;
+    if (depth === 0) return index;
+  }
+  return text.length;
 }
 
 /** The names `pattern` finds in `text`, which starts at `offset` in the text being searched. */
