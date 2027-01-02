@@ -58,7 +58,8 @@ const LOCKFILES = [
   ["bun.lockb", "bun"],
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Whether a parsed JSON or YAML value is an object with keys, as a manifest and its sections are. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

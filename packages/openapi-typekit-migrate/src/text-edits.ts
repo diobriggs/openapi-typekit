@@ -11,11 +11,14 @@ export interface TextEdit extends TextRange {
 
 export const BYTE_ORDER_MARK = "\uFEFF";
 
-/** Applies edits that don't overlap, given in any order, and leaves every other character as it was. */
+/**
+ * Applies edits that don't overlap, given in any order, and leaves every other character as it was. An insertion (an
+ * empty range) goes before an edit that starts at the same place.
+ */
 export function applyEdits(text: string, edits: readonly TextEdit[]): string {
   let result = "";
   let position = 0;
-  for (const edit of [...edits].sort((a, b) => a.start - b.start)) {
+  for (const edit of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
     result += text.slice(position, edit.start) + edit.text;
     position = edit.end;
   }

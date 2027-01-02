@@ -1,6 +1,13 @@
 import { mentions } from "./mentions.ts";
 import type { UpstreamName } from "./model.ts";
-import { FIRST_MIGRATED_GENERATOR, HELPERS_HOME, packageName, packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
+import {
+  FIRST_MIGRATED_GENERATOR,
+  HELPERS,
+  HELPERS_HOME,
+  packageName,
+  packageReplacing,
+  UPSTREAM_NAMES,
+} from "./packages.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
@@ -57,11 +64,12 @@ interface Invocation {
 type Role = "program" | "exec" | "install" | "script";
 
 const GENERATOR = "openapi-typescript";
-const HELPERS = "openapi-typescript-helpers";
 const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
 const REMOVED_FLAG = "--default-non-nullable";
 const RESERVED_WORDS = new Set(["!", "{", "if", "then", "else", "elif", "do", "while", "until"]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+/** `-o` alone, or the output flag with its value attached: `--output=out.ts`, `-o=out.ts`, `-oout.ts`. */
+const OUTPUT_FLAG = /^(?:--output=|-o=?)(.*)$/;
 
 /**
  * What the words after each runner are, keyed by the runner and its subcommand, or the runner alone. `yarn run` and
@@ -133,6 +141,23 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
     generatorArgs: rewrite.generatorArgs,
     manualGeneratorCalls: rewrite.generatorCalls - rewrite.generatorArgs.length,
   };
+}
+
+/**
+ * The output file a generator call's arguments name, read the way the generator reads them (with yargs-parser):
+ * `-o out.ts`, `--output out.ts`, `--output=out.ts`, `-o=out.ts` or `-oout.ts`. A flag after `-o` is no value. The
+ * first one counts, since a call that names two fails in the generator.
+ */
+export function generatorOutput(args: readonly string[]): string | undefined {
+  const at = args.findIndex((arg) => arg === "--output" || OUTPUT_FLAG.test(arg));
+  const flag = args[at];
+  if (flag === undefined) return undefined;
+  if (flag === "-o" || flag === "--output") {
+    const next = args[at + 1];
+    return next === undefined || next === "" || next.startsWith("-") ? undefined : next;
+  }
+  const attached = OUTPUT_FLAG.exec(flag)?.[1];
+  return attached === "" ? undefined : attached;
 }
 
 /** The index of the command's first word after reserved words (`if`, `then`, `!`) and `NAME=value` assignments. */

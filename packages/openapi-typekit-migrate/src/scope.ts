@@ -1,6 +1,6 @@
 import type { Finding, UpstreamName } from "./model.ts";
 import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
-import { installedManifest, type Project, type Workspace } from "./project.ts";
+import { DEPENDENCY_SECTIONS, installedManifest, isRecord, type Project, type Workspace } from "./project.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 
 /** What the tool may change, workspace by workspace, and what it found or wants to say about that. */
@@ -11,8 +11,6 @@ export interface Scope {
   /** Project-wide sentences, printed once. */
   readonly notes: readonly string[];
 }
-
-const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 
 /** Packages that wrap openapi-fetch's client block the packages built on it as well. */
 const BUILT_ON_FETCH: readonly UpstreamName[] = ["openapi-fetch", "openapi-react-query", "openapi-typescript-helpers"];
@@ -28,10 +26,6 @@ const FLOORS = {
 /** The Node versions openapi-typekit runs on, `^22.20.0 || >=24.8.0`, written once for the check and the message. */
 const GENERATOR_NODE = { twentyTwo: "22.20.0", nextMajor: "23.0.0", twentyFour: "24.8.0" } as const;
 const GENERATOR_NODE_RANGE = `^${GENERATOR_NODE.twentyTwo} || >=${GENERATOR_NODE.twentyFour}`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Whether a Node version is outside what openapi-typekit runs on (`^22.20.0 || >=24.8.0`). */
 function belowGeneratorFloor(version: string): boolean {

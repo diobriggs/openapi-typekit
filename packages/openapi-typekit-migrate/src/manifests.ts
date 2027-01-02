@@ -1,15 +1,6 @@
 import path from "node:path";
-import { rewriteCommandLine } from "./commands.ts";
-import {
-  describeChange,
-  keptRangeMessage,
-  listsHelpersHome,
-  overrideReason,
-  overrideScope,
-  planDependencies,
-  selectorPackages,
-  type DependencyChange,
-} from "./dependency-rules.ts";
+import { generatorOutput, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { describeChange, keptRangeMessage, planDependencies, type DependencyChange } from "./dependency-rules.ts";
 import {
   applyJsonChanges,
   jsonValueOf,
@@ -17,16 +8,15 @@ import {
   parseJson,
   replaceString,
   valueAt,
-  type JsonArray,
   type JsonChanges,
   type JsonMember,
   type JsonObject,
   type JsonString,
   type JsonValue,
 } from "./json-edit.ts";
+import { rewriteOverrides } from "./manifest-overrides.ts";
 import { mentions } from "./mentions.ts";
-import type { Finding, GeneratorRun, UpstreamName } from "./model.ts";
-import { UPSTREAM_NAMES } from "./packages.ts";
+import type { Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
 import { DEPENDENCY_SECTIONS, type Workspace } from "./project.ts";
 import { lineAt, physicalLines, type TextRange } from "./text-edits.ts";
 
@@ -40,11 +30,27 @@ export interface ManifestResult {
   readonly generatorRuns: readonly GeneratorRun[];
 }
 
-/** What the steps of one manifest's rewrite collect on the way. */
+type DependencySection = (typeof DEPENDENCY_SECTIONS)[number];
+
+/** A dependency section and the changes planned for its upstream entries. */
+interface SectionPlan {
+  readonly entries: JsonObject;
+  readonly changes: Map<string, DependencyChange>;
+}
+
+/** A script and what rewriting its command gives. */
+interface ScriptRewrite {
+  readonly member: JsonMember;
+  readonly command: JsonString;
+  readonly result: CommandLineResult;
+}
+
+/** What the steps of one manifest's rewrite share and collect on the way. */
 interface Rewrite {
   readonly workspace: Workspace;
   readonly migrating: ReadonlySet<UpstreamName>;
-  readonly projectMigrating: ReadonlySet<UpstreamName>;
+  readonly project: ProjectScope;
+  readonly root: JsonValue;
   readonly lines: readonly TextRange[];
   readonly changes: JsonChanges;
   readonly reasons: string[];
@@ -52,52 +58,48 @@ interface Rewrite {
   readonly generatorRuns: GeneratorRun[];
 }
 
-/**
- * The maps that override or allow the versions packages get: npm's and bun's, yarn's (which pnpm and bun read too),
- * and pnpm's.
- */
-const OVERRIDE_MAPS: readonly (readonly string[])[] = [
-  ["overrides"],
-  ["resolutions"],
-  ["pnpm", "overrides"],
-  ["pnpm", "peerDependencyRules", "allowedVersions"],
-];
-/** The lists of peer dependencies pnpm stops warning about. */
-const PEER_RULE_LISTS: readonly (readonly string[])[] = [
-  ["pnpm", "peerDependencyRules", "ignoreMissing"],
-  ["pnpm", "peerDependencyRules", "allowAny"],
-];
-const OUTPUT_EQUALS = "--output=";
+/** The sections that install a package for development, each kept over the ones after it when two list one package. */
+const INSTALLING_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
 
 /**
- * Rewrites a workspace's `package.json`: the dependency sections and scripts for the upstream packages the workspace
- * moves (`migrating`), and the overrides and peer rules for the ones any workspace moves (`projectMigrating`), since
- * those apply to the whole install. Each edit replaces its exact source range and nothing else in the file moves, so
- * the text comes back as it was when nothing changes.
+ * Rewrites a workspace's `package.json`. The dependency sections and scripts follow the upstream packages the
+ * workspace moves (`migrating`). The overrides and peer rules apply to the whole install, so they follow `project`: one
+ * goes when some workspace moves its package and none keeps it, and stays with a finding while one does. Each edit
+ * replaces its exact source range and nothing else in the file moves, so the text comes back as it was when nothing
+ * changes.
  */
 export function rewriteManifest(
   workspace: Workspace,
   migrating: ReadonlySet<UpstreamName>,
-  projectMigrating: ReadonlySet<UpstreamName>,
+  project: ProjectScope,
 ): ManifestResult {
   const text = workspace.manifestText;
-  const root = parseJson(text);
   const rewrite: Rewrite = {
     workspace,
     migrating,
-    projectMigrating,
+    project,
+    root: parseJson(text),
     lines: physicalLines(text),
     changes: { strings: new Map(), removed: new Set() },
     reasons: [],
     findings: [],
     generatorRuns: [],
   };
-  rewriteDependencies(root, rewrite);
-  rewriteOverrides(root, rewrite);
-  rewriteScripts(root, rewrite);
+  rewriteDependencies(rewrite);
+  rewriteOverrides(rewrite.root, project, {
+    remove: (target, reason) => {
+      rewrite.changes.removed.add(target);
+      rewrite.reasons.push(reason);
+    },
+    report: (at, message) => {
+      report(rewrite, at, message);
+    },
+    touchesDuplicate: (path, keys) => touchesDuplicate(rewrite, path, keys),
+  });
+  rewriteScripts(rewrite);
   return {
-    after: applyJsonChanges(text, root, rewrite.changes),
+    after: applyJsonChanges(text, rewrite.root, rewrite.changes),
     reasons: rewrite.reasons,
     findings: rewrite.findings,
     generatorRuns: rewrite.generatorRuns,
@@ -105,25 +107,24 @@ export function rewriteManifest(
 }
 
 /**
- * Replaces the upstream entries of each dependency section in place, and follows the peer dependencies in
- * peerDependenciesMeta. A package `dependencies` lists is installed for development too, so when it will list
- * openapi-typekit-fetch, the helpers in devDependencies and optionalDependencies go instead of listing it twice.
+ * Plans every dependency section, settles the plans across sections, then replaces the upstream entries in place
+ * and follows the peer dependencies in peerDependenciesMeta.
  */
-function rewriteDependencies(root: JsonValue, rewrite: Rewrite): void {
-  const dependencies = valueAt(root, ["dependencies"]);
-  const homeInDependencies =
-    dependencies?.kind === "object" && listsHelpersHome(keysOf(dependencies), rewrite.migrating);
-  let peerChanges: ReadonlyMap<string, DependencyChange> = new Map();
+function rewriteDependencies(rewrite: Rewrite): void {
+  const plans = new Map<DependencySection, SectionPlan>();
   for (const section of DEPENDENCY_SECTIONS) {
-    const entries = valueAt(root, [section]);
+    const entries = valueAt(rewrite.root, [section]);
     if (entries?.kind !== "object") continue;
-    const covered = homeInDependencies && (section === "devDependencies" || section === "optionalDependencies");
     const changes = planDependencies(
       entries.members.map((member) => [member.key.value, jsonValueOf(rewrite.workspace.manifestText, member.value)]),
       rewrite.migrating,
       section,
-      covered ? "dependencies" : undefined,
     );
+    if (!touchesDuplicate(rewrite, [section], changes.keys()))
+      plans.set(section, { entries, changes: new Map(changes) });
+  }
+  settleAcrossSections(rewrite, plans);
+  for (const [section, { entries, changes }] of plans) {
     for (const member of entries.members) {
       const change = changes.get(member.key.value);
       if (change === undefined) continue;
@@ -136,15 +137,48 @@ function rewriteDependencies(root: JsonValue, rewrite: Rewrite): void {
       if (change.range === undefined) report(rewrite, member, keptRangeMessage(change, section));
       else if (member.value.kind === "string") replaceString(rewrite.changes, member.value, change.range);
     }
-    if (section === "peerDependencies") peerChanges = changes;
   }
-  rewritePeerMeta(root, peerChanges, rewrite);
+  rewritePeerMeta(rewrite, plans.get("peerDependencies")?.changes ?? new Map());
+}
+
+/**
+ * Turns a replacement into a removal when a section before it in `INSTALLING_SECTIONS` will list the same package. A
+ * package `dependencies` lists is installed for development too, and devDependencies is kept over
+ * optionalDependencies, so the rewrite never lists one new package in two sections.
+ */
+function settleAcrossSections(rewrite: Rewrite, plans: ReadonlyMap<DependencySection, SectionPlan>): void {
+  const earlier: (readonly [DependencySection, ReadonlySet<string>])[] = [];
+  for (const section of INSTALLING_SECTIONS) {
+    const plan = plans.get(section);
+    for (const [name, change] of plan?.changes ?? []) {
+      const listedIn = change.kind === "replace" ? earlier.find(([, names]) => names.has(change.to))?.[0] : undefined;
+      if (change.kind === "replace" && listedIn !== undefined) {
+        plan?.changes.set(name, { kind: "remove", from: change.from, to: change.to, listedIn });
+      }
+    }
+    earlier.push([section, namesAfter(rewrite, section, plan)]);
+  }
+}
+
+/** The packages a section lists once its planned changes are made. */
+function namesAfter(rewrite: Rewrite, section: DependencySection, plan: SectionPlan | undefined): ReadonlySet<string> {
+  const entries = valueAt(rewrite.root, [section]);
+  if (entries?.kind !== "object") return new Set();
+  return new Set(
+    entries.members.flatMap((member) => {
+      const change = plan?.changes.get(member.key.value);
+      if (change === undefined) return [member.key.value];
+      return change.kind === "replace" ? [change.to] : [];
+    }),
+  );
 }
 
 /** Renames or removes each peerDependenciesMeta entry the way its peer dependency went. */
-function rewritePeerMeta(root: JsonValue, peerChanges: ReadonlyMap<string, DependencyChange>, rewrite: Rewrite): void {
-  const meta = valueAt(root, ["peerDependenciesMeta"]);
+function rewritePeerMeta(rewrite: Rewrite, peerChanges: ReadonlyMap<string, DependencyChange>): void {
+  const meta = valueAt(rewrite.root, ["peerDependenciesMeta"]);
   if (meta?.kind !== "object") return;
+  const touched = [...peerChanges.keys()].filter((name) => memberOf(meta, name) !== undefined);
+  if (touchesDuplicate(rewrite, ["peerDependenciesMeta"], touched)) return;
   for (const [name, change] of peerChanges) {
     const member = memberOf(meta, name);
     if (member === undefined) continue;
@@ -158,80 +192,22 @@ function rewritePeerMeta(root: JsonValue, peerChanges: ReadonlyMap<string, Depen
   }
 }
 
-/**
- * Removes the overrides and peer rules scoped to a package any workspace moves (see `overrideScope`), and reports the
- * ones that still name one while they change another package's dependencies.
- */
-function rewriteOverrides(root: JsonValue, rewrite: Rewrite): void {
-  for (const at of OVERRIDE_MAPS) {
-    const overrides = valueAt(root, at);
-    if (overrides?.kind === "object") pruneOverrides(overrides, at.join("."), rewrite);
-  }
-  for (const at of PEER_RULE_LISTS) {
-    const names = valueAt(root, at);
-    if (names?.kind === "array") prunePeerRules(names, at.join("."), rewrite);
-  }
-}
-
-function pruneOverrides(overrides: JsonObject, list: string, rewrite: Rewrite): void {
-  for (const member of overrides.members) {
-    const selector = member.key.value;
-    const scope = overrideScope(selector, rewrite.projectMigrating);
-    if (scope !== undefined) {
-      rewrite.changes.removed.add(member);
-      rewrite.reasons.push(overrideReason(selector, list, scope));
-      continue;
-    }
-    const named = namedUpstream(member, rewrite.projectMigrating);
-    if (named.length > 0) {
-      report(
-        rewrite,
-        member,
-        `The entry ${JSON.stringify(selector)} in ${list} names ${LIST.format(named)}, but it changes another package's dependencies, so it was kept. Check it by hand.`,
-      );
-    }
-  }
-}
-
-function prunePeerRules(names: JsonArray, list: string, rewrite: Rewrite): void {
-  for (const item of names.items) {
-    const scope = item.kind === "string" ? overrideScope(item.value, rewrite.projectMigrating) : undefined;
-    if (item.kind !== "string" || scope === undefined) continue;
-    rewrite.changes.removed.add(item);
-    rewrite.reasons.push(overrideReason(item.value, list, scope));
-  }
-}
-
-/** The migrating packages an override names anywhere: its selector, a nested selector, or a value such as `$name`. */
-function namedUpstream(override: JsonMember, migrating: ReadonlySet<UpstreamName>): UpstreamName[] {
-  const names = new Set<UpstreamName>();
-  const visit = (key: string, node: JsonValue): void => {
-    for (const name of selectorPackages(key)) {
-      const upstream = UPSTREAM_NAMES.find((candidate) => candidate === name && migrating.has(candidate));
-      if (upstream !== undefined) names.add(upstream);
-    }
-    if (node.kind === "string") {
-      for (const mention of mentions(node.value, migrating)) names.add(mention.name);
-    } else if (node.kind === "object") {
-      for (const member of node.members) visit(member.key.value, member.value);
-    }
-  };
-  visit(override.key.value, override.value);
-  return [...names];
-}
-
 /** Rewrites the commands in each script where they are written, and lists the generator calls the tool can run. */
-function rewriteScripts(root: JsonValue, rewrite: Rewrite): void {
-  const scripts = valueAt(root, ["scripts"]);
+function rewriteScripts(rewrite: Rewrite): void {
+  const scripts = valueAt(rewrite.root, ["scripts"]);
   if (scripts?.kind !== "object") return;
-  for (const member of scripts.members) {
-    if (member.value.kind === "string") rewriteScript(member, member.value, rewrite);
-  }
+  const rewritten = scripts.members.flatMap((member) =>
+    member.value.kind === "string"
+      ? [{ member, command: member.value, result: rewriteCommandLine(member.value.value, rewrite.migrating) }]
+      : [],
+  );
+  const changed = rewritten.filter(({ result }) => result.changed).map(({ member }) => member.key.value);
+  if (touchesDuplicate(rewrite, ["scripts"], changed)) return;
+  for (const script of rewritten) recordScript(rewrite, script);
 }
 
-function rewriteScript(member: JsonMember, command: JsonString, rewrite: Rewrite): void {
+function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewrite): void {
   const { workspace, migrating } = rewrite;
-  const result = rewriteCommandLine(command.value, migrating);
   const script = `${JSON.stringify(member.key.value)} script`;
   for (const args of result.generatorArgs) {
     rewrite.generatorRuns.push({
@@ -263,23 +239,53 @@ function rewriteScript(member: JsonMember, command: JsonString, rewrite: Rewrite
   }
 }
 
-/**
- * The output file a generator call names with `-o`, `--output` or `--output=`, relative to the project root. An
- * absolute path stays as it is.
- */
+/** The output file a generator call names, relative to the project root. An absolute path stays as it is. */
 function outputOf(dir: string, args: readonly string[]): string | undefined {
-  const at = args.findIndex((arg) => arg === "-o" || arg === "--output" || arg.startsWith(OUTPUT_EQUALS));
-  if (at < 0) return undefined;
-  const flag = args[at] ?? "";
-  const output = flag.startsWith(OUTPUT_EQUALS) ? flag.slice(OUTPUT_EQUALS.length) : args[at + 1];
-  if (output === undefined || output === "") return undefined;
+  const output = generatorOutput(args);
+  if (output === undefined) return undefined;
   return path.posix.isAbsolute(output) ? output : path.posix.join(dir, output);
 }
 
-function keysOf(object: JsonObject): string[] {
-  return object.members.map((member) => member.key.value);
+/**
+ * Whether the rewrite would touch a key written more than once, along `path` or among the `touched` keys of the
+ * object there. `JSON.parse` reads the last copy, so renaming or removing it (or emptying what holds it) would bring
+ * an earlier copy back; the object is left as it is, with a finding.
+ */
+function touchesDuplicate(rewrite: Rewrite, path: readonly string[], touched: Iterable<string>): boolean {
+  const keys = new Set(touched);
+  if (keys.size === 0) return false;
+  const steps: (readonly [JsonValue | undefined, ReadonlySet<string>])[] = [];
+  let node: JsonValue | undefined = rewrite.root;
+  for (const key of path) {
+    steps.push([node, new Set([key])]);
+    node = memberOf(node, key)?.value;
+  }
+  steps.push([node, keys]);
+  for (const [object, names] of steps) {
+    const repeated = object?.kind === "object" ? repeatedMember(object, names) : undefined;
+    if (repeated === undefined) continue;
+    report(
+      rewrite,
+      repeated,
+      `The key ${JSON.stringify(repeated.key.value)} is written more than once here, so the tool left ${path.join(".")} as it is. Keep one and run this again.`,
+    );
+    return true;
+  }
+  return false;
 }
 
-function report(rewrite: Rewrite, member: JsonMember, message: string): void {
-  rewrite.findings.push({ file: rewrite.workspace.manifestPath, line: lineAt(rewrite.lines, member.start), message });
+/** The last member of the object whose key is one of `keys` and was written before. */
+function repeatedMember(object: JsonObject, keys: ReadonlySet<string>): JsonMember | undefined {
+  const seen = new Set<string>();
+  let repeated: JsonMember | undefined;
+  for (const member of object.members) {
+    const key = member.key.value;
+    if (keys.has(key) && seen.has(key)) repeated = member;
+    seen.add(key);
+  }
+  return repeated;
+}
+
+function report(rewrite: Rewrite, node: TextRange, message: string): void {
+  rewrite.findings.push({ file: rewrite.workspace.manifestPath, line: lineAt(rewrite.lines, node.start), message });
 }

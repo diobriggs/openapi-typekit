@@ -1,5 +1,5 @@
-import type { UpstreamName } from "./model.ts";
-import { HELPERS_HOME, packageName, packageReplacing, UPSTREAM_NAMES, type TypekitName } from "./packages.ts";
+import type { ProjectScope, UpstreamName } from "./model.ts";
+import { HELPERS, packageName, packageReplacing, UPSTREAM_NAMES, type TypekitName } from "./packages.ts";
 import { VERSIONS } from "./versions.generated.ts";
 
 /** An upstream entry that takes its replacement's name, in place. */
@@ -14,17 +14,16 @@ export interface Replacement {
 }
 
 /** An upstream entry that goes, because a list already has its replacement. */
-export interface Removal {
+interface Removal {
   readonly kind: "remove";
   readonly from: UpstreamName;
   readonly to: TypekitName;
-  /** The list that has the replacement: this one, or `dependencies` for the helpers in devDependencies. */
+  /** The list that has the replacement: this one, or a section before it (`dependencies` for devDependencies). */
   readonly listedIn: string;
 }
 
 export type DependencyChange = Replacement | Removal;
 
-const HELPERS: UpstreamName = "openapi-typescript-helpers";
 const PRERELEASE_AND_BUILD = String.raw`(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
 const CARET_OR_TILDE = new RegExp(String.raw`^[\^~]\d+(?:\.(?:\d+|[xX*])){0,2}${PRERELEASE_AND_BUILD}$`);
 const EXACT = new RegExp(String.raw`^\d+\.\d+\.\d+${PRERELEASE_AND_BUILD}$`);
@@ -44,14 +43,13 @@ export function newRange(oldRange: string, version: string): string | undefined 
 /**
  * Plans the upstream entries of one dependency list (a manifest section or a pnpm catalog). Each takes its
  * replacement's name in place, unless the list already has the replacement. The helpers become openapi-typekit-fetch,
- * which holds their types, unless the list has it or gets it from openapi-fetch, whichever comes first; or unless
- * `homeListedIn` names another list that provides it here, as `dependencies` does for devDependencies.
+ * which holds their types, unless the list has it already or gets it from openapi-fetch, wherever in the list
+ * openapi-fetch is written: openapi-fetch keeps its own place and range, and the helpers go.
  */
 export function planDependencies(
   entries: readonly (readonly [string, unknown])[],
   migrating: ReadonlySet<UpstreamName>,
   list: string,
-  homeListedIn: string | undefined,
 ): ReadonlyMap<string, DependencyChange> {
   const names = new Set(entries.map(([name]) => name));
   const fetchMoves = migrating.has("openapi-fetch") && names.has("openapi-fetch");
@@ -60,22 +58,14 @@ export function planDependencies(
     const from = UPSTREAM_NAMES.find((upstream) => upstream === name && migrating.has(upstream));
     if (from === undefined) continue;
     const to = packageReplacing(from);
-    const listedHere = names.has(to) || (from === HELPERS && fetchMoves);
-    const listedIn = listedHere ? list : from === HELPERS ? homeListedIn : undefined;
-    const range = typeof old === "string" ? newRange(old, VERSIONS[to]) : undefined;
-    changes.set(
-      name,
-      listedIn === undefined ? { kind: "replace", from, to, old, range } : { kind: "remove", from, to, listedIn },
-    );
+    if (names.has(to) || (from === HELPERS && fetchMoves)) {
+      changes.set(name, { kind: "remove", from, to, listedIn: list });
+    } else {
+      const range = typeof old === "string" ? newRange(old, VERSIONS[to]) : undefined;
+      changes.set(name, { kind: "replace", from, to, old, range });
+    }
   }
   return changes;
-}
-
-/** Whether a list holds openapi-typekit-fetch once its upstream entries are replaced. */
-export function listsHelpersHome(names: readonly string[], migrating: ReadonlySet<UpstreamName>): boolean {
-  return names.some(
-    (name) => name === HELPERS_HOME || ((name === "openapi-fetch" || name === HELPERS) && migrating.has(name)),
-  );
 }
 
 /** The reason a reader checks a dependency change against. */
@@ -106,17 +96,31 @@ export function selectorPackages(selector: string): string[] {
     );
 }
 
-/**
- * The migrating package an override is scoped to: the first package its selector names. Once that package is gone
- * the override has nothing left to act on. An override scoped to another package (`some-lib>openapi-fetch`) still
- * acts on that package's own copy, so it stays.
- */
-export function overrideScope(selector: string, migrating: ReadonlySet<UpstreamName>): UpstreamName | undefined {
-  const [first] = selectorPackages(selector);
-  return UPSTREAM_NAMES.find((name) => name === first && migrating.has(name));
+/** What happens to an override or a peer rule that names a package the project moves. */
+interface OverrideChange {
+  /** Removed when no workspace keeps the package, since it then has nothing left to act on; otherwise kept. */
+  readonly remove: boolean;
+  /** The reason for a removal, or the finding for an override that stays. */
+  readonly text: string;
 }
 
-/** The reason for removing an override, or a peer rule, scoped to a migrating package. */
-export function overrideReason(selector: string, list: string, scope: UpstreamName): string {
-  return `Removed ${JSON.stringify(selector)} from ${list}, because it only affects ${scope}, which ${packageReplacing(scope)} replaces.`;
+/**
+ * Decides an override or peer rule by the first package its selector names. It goes when some workspace moves that
+ * package and none keeps it. While a workspace still uses it, it stays, with a finding. An override scoped to another
+ * package (`some-lib>openapi-fetch`) still acts on that package's own copy, so it isn't planned here.
+ */
+export function planOverride(selector: string, list: string, project: ProjectScope): OverrideChange | undefined {
+  const [first] = selectorPackages(selector);
+  const scope = UPSTREAM_NAMES.find((name) => name === first && project.migratingAnywhere.has(name));
+  if (scope === undefined) return undefined;
+  const entry = JSON.stringify(selector);
+  return project.keptAnywhere.has(scope)
+    ? {
+        remove: false,
+        text: `Kept ${entry} in ${list}, because a workspace still uses ${scope}. Remove it once none does.`,
+      }
+    : {
+        remove: true,
+        text: `Removed ${entry} from ${list}, because it only affects ${scope}, which ${packageReplacing(scope)} replaces.`,
+      };
 }

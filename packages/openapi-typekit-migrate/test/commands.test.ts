@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { rewriteCommandLine } from "../src/commands.ts";
+import { generatorOutput, rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
 
@@ -273,5 +273,23 @@ describe("rewriteCommandLine", () => {
       generatorArgs: [],
       manualGeneratorCalls: 0,
     });
+  });
+});
+
+describe("generatorOutput", () => {
+  it.each<[readonly string[], string | undefined]>([
+    [["a.yaml", "-o", "out.ts"], "out.ts"],
+    [["a.yaml", "--output", "out.ts"], "out.ts"],
+    [["a.yaml", "--output=out.ts"], "out.ts"],
+    [["a.yaml", "-o=out.ts"], "out.ts"],
+    [["a.yaml", "-o./out.ts"], "./out.ts"],
+    [["-o", "first.ts", "a.yaml", "-o", "second.ts"], "first.ts"],
+    [["a.yaml"], undefined],
+    [["a.yaml", "-o"], undefined],
+    [["a.yaml", "-o", "--alphabetize"], undefined],
+    [["a.yaml", "--output="], undefined],
+    [["a.yaml", "--alphabetize", "--output-format", "x"], undefined],
+  ])("%j", (args, expected) => {
+    expect(generatorOutput(args)).toBe(expected);
   });
 });

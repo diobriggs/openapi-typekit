@@ -31,3 +31,14 @@ export interface GeneratorRun {
   /** Where the command is written. */
   readonly source: { readonly file: string; readonly line: number };
 }
+
+/** What a project's workspaces do with each upstream package, for the settings they share (overrides, catalogs). */
+export interface ProjectScope {
+  /** The upstream packages some workspace moves. */
+  readonly migratingAnywhere: ReadonlySet<UpstreamName>;
+  /**
+   * The upstream packages some workspace declares and keeps, because a package wraps them there or its
+   * openapi-typescript is older than 7.
+   */
+  readonly keptAnywhere: ReadonlySet<UpstreamName>;
+}

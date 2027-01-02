@@ -16,7 +16,7 @@ export interface JsonObject extends TextRange {
   readonly members: readonly JsonMember[];
 }
 
-export interface JsonArray extends TextRange {
+interface JsonArray extends TextRange {
   readonly kind: "array";
   readonly items: readonly JsonValue[];
 }
@@ -210,10 +210,16 @@ function tokenAt(text: string, start: number): Token {
   throw new SyntaxError(`Unexpected ${JSON.stringify(char)} at offset ${start.toString()} of the JSON text.`);
 }
 
-/** The offset just past the closing quote of the string that opens at `start`. */
+/**
+ * The offset just past the closing quote of the string that opens at `start`. A string with no closing quote throws,
+ * so every token ends inside the text and the tokenizer always moves on.
+ */
 function stringEnd(text: string, start: number): number {
   let index = start + 1;
   while (index < text.length && text.charAt(index) !== '"') index += text.charAt(index) === "\\" ? 2 : 1;
+  if (index >= text.length) {
+    throw new SyntaxError(`The string at offset ${start.toString()} of the JSON text has no closing quote.`);
+  }
   return index + 1;
 }
 

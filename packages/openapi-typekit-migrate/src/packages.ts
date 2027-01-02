@@ -12,6 +12,9 @@ export const REPLACEMENTS: Readonly<Record<UpstreamName, TypekitName | undefined
   "openapi-typescript-helpers": undefined,
 };
 
+/** The upstream package with no replacement of its own; its types moved into openapi-typekit-fetch. */
+export const HELPERS = "openapi-typescript-helpers" satisfies UpstreamName;
+
 /** The package that holds openapi-typescript-helpers' types, since the helpers have no package of their own. */
 export const HELPERS_HOME: TypekitName = "openapi-typekit-fetch";
 

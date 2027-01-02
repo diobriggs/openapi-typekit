@@ -1,11 +1,11 @@
 import {
   describeChange,
   keptRangeMessage,
-  overrideReason,
-  overrideScope,
   planDependencies,
+  planOverride,
+  type Replacement,
 } from "./dependency-rules.ts";
-import type { Finding, UpstreamName } from "./model.ts";
+import type { Finding, ProjectScope } from "./model.ts";
 import { applyEdits, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
 
 /** What rewriting `pnpm-workspace.yaml` gives. */
@@ -20,6 +20,8 @@ export interface PnpmWorkspaceResult {
 interface Scalar {
   readonly text: string;
   readonly range: TextRange;
+  /** Where the scalar ends in the file, after its closing quote. */
+  readonly end: number;
 }
 
 /** A `key: value` line of a block mapping. */
@@ -35,12 +37,15 @@ interface Entry {
   readonly nested: boolean;
 }
 
+/** A catalog entry, whose value is on its own line. */
+type ScalarEntry = Entry & { readonly value: Scalar };
+
 /** What the rewrite collects on the way. */
 interface Rewrite {
   readonly file: string;
   readonly text: string;
   readonly lines: readonly TextRange[];
-  readonly projectMigrating: ReadonlySet<UpstreamName>;
+  readonly project: ProjectScope;
   readonly edits: TextEdit[];
   /** The lines to remove, as indexes into `lines`. */
   readonly removed: Set<number>;
@@ -49,40 +54,28 @@ interface Rewrite {
 }
 
 const KEY = String.raw`"([^"\\]*)"|'((?:[^']|'')*)'|([^\s?:,[\]{}#&*!|>'"%@\x60-][^:#]*?)`;
-const VALUE = String.raw`"([^"\\]*)"|'((?:[^']|'')*)'|([^\s#'"[\]{}&*!|>%@\x60][^#]*?)`;
+/** A plain value runs up to a `#` that follows blank space, which starts a comment, as YAML reads it. */
+const VALUE = String.raw`"([^"\\]*)"|'((?:[^']|'')*)'|([^\s#'"[\]{}&*!|>%@\x60](?:\S|[ \t]+(?=[^\s#]))*)`;
 /**
  * A `key: value` line, after its indentation, with an optional comment. Keys and values are plain, single-quoted, or
  * double-quoted without escapes; anything else (flow collections, anchors, aliases, tags, block scalars) doesn't match,
  * so the line is left as it is.
  */
-const ENTRY_LINE = new RegExp(String.raw`^(?:${KEY})[ \t]*:(?:[ \t]+(?:${VALUE}))?[ \t]*(?:#.*)?$`, "d");
+const ENTRY_LINE = new RegExp(String.raw`^(?:${KEY})[ \t]*:(?:[ \t]+(?:${VALUE}))?(?:[ \t]+#.*)?[ \t]*$`, "d");
 /** The groups of `ENTRY_LINE` that hold the key and the value, double-quoted, single-quoted and plain. */
 const KEY_GROUPS = [1, 2, 3] as const;
 const VALUE_GROUPS = [4, 5, 6] as const;
 
 /**
- * Rewrites `pnpm-workspace.yaml` line by line, so comments and layout stay: the overrides scoped to a migrating
- * package are removed, and the migrating packages in `catalog` and `catalogs` take their replacements' names, with the
- * version in the old range's style. Anything else is left as it is, for the report of the lines that still name a
- * migrating package. The file serves the whole workspace, so `projectMigrating` is the set of packages any workspace
- * moves.
+ * Rewrites `pnpm-workspace.yaml` line by line, so comments and layout stay. The file serves every workspace, so it
+ * follows `project`: an override scoped to a package some workspace moves goes when no workspace keeps that package,
+ * and stays with a finding while one does. In `catalog` and `catalogs`, such a package takes its replacement's name,
+ * with the version in the old range's style, or, while a workspace keeps it, gets its replacement added next to it.
+ * Anything else is left as it is, for the report of the lines that still name a package the project moves.
  */
-export function rewritePnpmWorkspace(
-  file: string,
-  text: string,
-  projectMigrating: ReadonlySet<UpstreamName>,
-): PnpmWorkspaceResult {
+export function rewritePnpmWorkspace(file: string, text: string, project: ProjectScope): PnpmWorkspaceResult {
   const lines = physicalLines(text);
-  const rewrite: Rewrite = {
-    file,
-    text,
-    lines,
-    projectMigrating,
-    edits: [],
-    removed: new Set(),
-    reasons: [],
-    findings: [],
-  };
+  const rewrite: Rewrite = { file, text, lines, project, edits: [], removed: new Set(), reasons: [], findings: [] };
   for (const entry of mappingEntries(rewrite, 0, lines.length)) {
     if (entry.value !== undefined) continue;
     if (entry.key.text === "overrides") {
@@ -103,19 +96,20 @@ export function rewritePnpmWorkspace(
 }
 
 /**
- * Removes the overrides scoped to a migrating package (see `overrideScope`). When that leaves none, the `overrides:`
+ * Removes the overrides `planOverride` removes and reports the ones it keeps. When that leaves none, the `overrides:`
  * key goes too, with the comments indented inside it, since an empty key would read as `null`.
  */
 function removeOverrides(rewrite: Rewrite, block: Entry): void {
   const removed: number[] = [];
   for (const override of mappingEntries(rewrite, block.line + 1, block.end)) {
-    const scope =
-      override.value === undefined || override.nested
-        ? undefined
-        : overrideScope(override.key.text, rewrite.projectMigrating);
-    if (scope === undefined) continue;
-    removed.push(override.line);
-    rewrite.reasons.push(overrideReason(override.key.text, "overrides", scope));
+    if (override.value === undefined || override.nested) continue;
+    const change = planOverride(override.key.text, "overrides", rewrite.project);
+    if (change?.remove === true) {
+      removed.push(override.line);
+      rewrite.reasons.push(change.text);
+    } else if (change !== undefined) {
+      rewrite.findings.push({ file: rewrite.file, line: override.line + 1, message: change.text });
+    }
   }
   if (removed.length === 0) return;
   const emptied = contentLines(rewrite, block.line + 1, block.end).every((line) => removed.includes(line));
@@ -123,32 +117,68 @@ function removeOverrides(rewrite: Rewrite, block: Entry): void {
   for (const line of lines) rewrite.removed.add(line);
 }
 
-/** Gives the migrating packages in one catalog their replacements, or removes them when it has those already. */
+/**
+ * Gives the packages the project moves in one catalog their replacements, or removes them when the catalog has those
+ * already. A package some workspace keeps stays, since that workspace's `catalog:` still names it, and its replacement
+ * is added on the line after it, so both `catalog:` references resolve.
+ */
 function rewriteCatalog(rewrite: Rewrite, block: Entry, list: string): void {
-  const entries = mappingEntries(rewrite, block.line + 1, block.end).flatMap((entry) =>
+  const entries = mappingEntries(rewrite, block.line + 1, block.end).flatMap((entry): ScalarEntry[] =>
     entry.value === undefined || entry.nested ? [] : [{ ...entry, value: entry.value }],
   );
   const changes = planDependencies(
     entries.map((entry) => [entry.key.text, entry.value.text]),
-    rewrite.projectMigrating,
+    rewrite.project.migratingAnywhere,
     list,
-    undefined,
   );
   for (const entry of entries) {
     const change = changes.get(entry.key.text);
     if (change === undefined) continue;
-    rewrite.reasons.push(describeChange(change, list));
+    const kept = rewrite.project.keptAnywhere.has(change.from);
     if (change.kind === "remove") {
+      if (kept) continue;
+      rewrite.reasons.push(describeChange(change, list));
       rewrite.removed.add(entry.line);
       continue;
     }
-    rewrite.edits.push({ ...entry.key.range, text: change.to });
+    if (kept) {
+      addNextTo(rewrite, entry, change, list);
+    } else {
+      rewrite.reasons.push(describeChange(change, list));
+      rewrite.edits.push(...replacementEdits(entry, change));
+    }
     if (change.range === undefined) {
       rewrite.findings.push({ file: rewrite.file, line: entry.line + 1, message: keptRangeMessage(change, list) });
-    } else {
-      rewrite.edits.push({ ...entry.value.range, text: change.range });
     }
   }
+}
+
+/** The edits that make an entry its replacement's: the key, and the version when the old range's style carries over. */
+function replacementEdits(entry: ScalarEntry, change: Replacement): TextEdit[] {
+  const key = { ...entry.key.range, text: change.to };
+  return change.range === undefined ? [key] : [key, { ...entry.value.range, text: change.range }];
+}
+
+/** Adds the replacement's entry on the line after the old one, in its indentation and quotes, without a comment. */
+function addNextTo(rewrite: Rewrite, entry: ScalarEntry, change: Replacement, list: string): void {
+  const line = rewrite.lines[entry.line];
+  if (line === undefined) return;
+  const copy = applyEdits(
+    rewrite.text.slice(line.start, entry.value.end),
+    replacementEdits(entry, change).map((edit) => ({
+      ...edit,
+      start: edit.start - line.start,
+      end: edit.end - line.start,
+    })),
+  );
+  const next = rewrite.lines[entry.line + 1];
+  const lineBreak =
+    next === undefined ? (rewrite.text.includes("\r\n") ? "\r\n" : "\n") : rewrite.text.slice(line.end, next.start);
+  rewrite.edits.push({ start: line.end, end: line.end, text: lineBreak + copy });
+  const version = change.range === undefined ? "" : ` ${change.range}`;
+  rewrite.reasons.push(
+    `Added ${change.to}${version} next to ${change.from} in ${list}, because a workspace still uses ${change.from}.`,
+  );
 }
 
 /**
@@ -213,7 +243,8 @@ function scalar(match: RegExpExecArray, groups: readonly [number, number, number
     if (text === undefined || span === undefined) continue;
     // A single-quoted scalar writes its quote twice.
     const decoded = group === groups[1] ? text.replaceAll("''", "'") : text;
-    return { text: decoded, range: { start: offset + span[0], end: offset + span[1] } };
+    const quote = group === groups[2] ? 0 : 1;
+    return { text: decoded, range: { start: offset + span[0], end: offset + span[1] }, end: offset + span[1] + quote };
   }
   return undefined;
 }
