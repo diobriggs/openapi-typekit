@@ -54,7 +54,12 @@ export function upstreamOf(specifier: string): UpstreamName | undefined {
  */
 export function replaceSpecifier(specifier: string): string | undefined {
   const name = UPSTREAM_NAMES.find((candidate) => candidate === specifier);
-  return name === undefined ? undefined : SPECIFIERS[name];
+  return name === undefined ? undefined : specifierReplacing(name);
+}
+
+/** The specifier that takes the place of an upstream package's bare name. */
+export function specifierReplacing(name: UpstreamName): string {
+  return SPECIFIERS[name];
 }
 
 /** The upstream packages whose default export becomes a named `createClient` export. */
