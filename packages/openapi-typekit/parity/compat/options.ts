@@ -23,8 +23,8 @@ Exit codes:
   2  a usage error, a missing reference or candidate, a harness failure, or with
      --no-download, a document missing or changed in .cache/, found before any
      case runs
-  A shard (--shard) exits with 0 where it would exit with 1, and npm run
-  compat:merge applies the rule to the whole run.
+  A shard (--shard) exits with 0 where a failed case would make it exit with 1,
+  and npm run compat:merge applies the rule to the whole run.
 
 Options:
   --candidate <path>    CLI script to compare with the reference (default: src/cli.ts)
