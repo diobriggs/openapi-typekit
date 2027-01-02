@@ -2,6 +2,8 @@
 
 openapi-typekit-react-query keeps openapi-react-query 0.5.4's hooks, with the same names and argument order. openapi-react-query's own test suite runs against it (`test/upstream`), changed only where this package means to differ; each difference is listed here with the change to make. The keys, errors and empty responses come from [openapi-typekit-query](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-query), whose guide lists the openapi-react-query bugs they fix.
 
+`npx openapi-typekit-migrate` switches the packages and makes the import changes below for you, openapi-fetch's included, and points at this guide for the rest ([openapi-typekit-migrate](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-migrate)).
+
 ## Imports
 
 | openapi-react-query                              | openapi-typekit-react-query                                                 |

@@ -42,6 +42,8 @@ decorators:
 4. Fix what the type check finds where your code reads a property that has a default and isn't required: it can now be `undefined`, as the document allows ([why](docs/differences.md#defaults-dont-make-properties-required)).
 5. If you use the Node API's hooks, rewrite them to return type text (see [Hooks](#hooks)).
 
+`npx openapi-typekit-migrate` does steps 1 to 3 for you, along with the switch from openapi-fetch and openapi-react-query, and lists the properties and hooks that steps 4 and 5 are about ([openapi-typekit-migrate](https://github.com/diobriggs/openapi-typekit/tree/main/packages/openapi-typekit-migrate)).
+
 [Differences from openapi-typescript](docs/differences.md) lists everything that changes, including the openapi-typescript bugs this fixes.
 
 ## OpenAPI 3.2
