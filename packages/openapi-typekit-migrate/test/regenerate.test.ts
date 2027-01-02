@@ -1,0 +1,294 @@
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GeneratorRun } from "../src/model.ts";
+import { defaultTypekitCli, regenerate, type RegenerationResult } from "../src/regenerate.ts";
+import { createProject, removeProjects } from "./support/temp-project.ts";
+
+afterEach(removeProjects);
+
+const execFileAsync = promisify(execFile);
+const PACKAGES = path.resolve(import.meta.dirname, "../..");
+/** openapi-typekit's command, run from its source the way the repo's own tests run it. */
+const TYPEKIT_CLI = path.join(PACKAGES, "openapi-typekit", "src", "cli.ts");
+/** The openapi-typescript 7.13.0 install that `npm run reference:install -w openapi-typekit` makes. */
+const REFERENCE_MODULES = path.join(PACKAGES, "openapi-typekit", "reference", "node_modules");
+const UPSTREAM_CLI = path.join(REFERENCE_MODULES, "openapi-typescript", "bin", "cli.js");
+const HAS_REFERENCE = existsSync(UPSTREAM_CLI);
+const SPEC = readFileSync(path.join(import.meta.dirname, "fixtures", "specs", "defaults.yaml"), "utf8");
+const DEFAULTS = ["components.schemas.Pet.kind", "components.schemas.Pet.owner.name"];
+
+const RUN: GeneratorRun = {
+  cwd: ".",
+  args: ["openapi.yaml", "-o", "src/api.d.ts"],
+  output: "src/api.d.ts",
+  source: { file: "package.json", line: 3 },
+};
+
+/**
+ * A git project holding the spec and `files`. With `upstream`, its `node_modules` is a link to the reference install,
+ * so the project's own openapi-typescript is 7.13.0.
+ */
+async function projectWith(
+  files: Readonly<Record<string, string>> = {},
+  { upstream = true }: { readonly upstream?: boolean } = {},
+): Promise<string> {
+  const root = await createProject({ "package.json": "{}\n", "openapi.yaml": SPEC, ...files }, { git: true });
+  // A junction needs no extra rights on Windows; elsewhere the type is ignored.
+  if (upstream) await symlink(REFERENCE_MODULES, path.join(root, "node_modules"), "junction");
+  return root;
+}
+
+/** What `script` writes for `args` in `root`, to standard output. */
+async function typesFrom(script: string, root: string, args: readonly string[]): Promise<string> {
+  return (await execFileAsync(process.execPath, [script, ...args], { cwd: root })).stdout;
+}
+
+function notRun(run: GeneratorRun, message: string): RegenerationResult {
+  return {
+    run,
+    baseline: "none",
+    comparison: undefined,
+    written: false,
+    findings: [{ file: run.source.file, line: run.source.line, message }],
+  };
+}
+
+describe("regenerate, commands it doesn't run", () => {
+  it.each<[string, Partial<GeneratorRun>, Readonly<Record<string, string>>, string]>([
+    [
+      "no output file",
+      { args: ["openapi.yaml"], output: undefined },
+      {},
+      "The command names no output file, so the tool didn't run it. Regenerate its types yourself.",
+    ],
+    [
+      "no input document",
+      { args: ["-o", "src/api.d.ts"] },
+      {},
+      "The command names no input document, so it reads standard input and the tool didn't run it. Regenerate its types yourself.",
+    ],
+    [
+      "an output outside the project",
+      { args: ["openapi.yaml", "-o", "../elsewhere/api.d.ts"], output: "../elsewhere/api.d.ts" },
+      {},
+      "The command writes ../elsewhere/api.d.ts, outside the project, so the tool didn't run it. Regenerate its types yourself.",
+    ],
+    [
+      "the APIs of a redocly.yaml in its folder",
+      {},
+      {
+        "redocly.yaml": "apis:\n  main:\n    root: ./openapi.yaml\n    x-openapi-ts:\n      output: ./src/main.d.ts\n",
+      },
+      "The command generates the APIs that redocly.yaml lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.",
+    ],
+    [
+      "the APIs of the Redocly config it names",
+      { args: ["openapi.yaml", "-o", "src/api.d.ts", "--redocly", "config"] },
+      { "config/redocly.yml": "apis:\n  main:\n    root: ../openapi.yaml\n" },
+      "The command generates the APIs that config/redocly.yml lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.",
+    ],
+    [
+      "--check",
+      { args: ["openapi.yaml", "-o", "src/api.d.ts", "--check"] },
+      {},
+      "The command checks the types with --check instead of writing them, so the tool didn't run it.",
+    ],
+  ])("%s", async (_, change, files, message) => {
+    const root = await projectWith(files, { upstream: false });
+    const run: GeneratorRun = { ...RUN, ...change };
+
+    expect(await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI })).toEqual([notRun(run, message)]);
+  });
+
+  it("an output reached through a link out of the project", async () => {
+    const outside = await realpath(await mkdtemp(path.join(tmpdir(), "typekit-migrate-outside-")));
+    try {
+      const root = await projectWith({}, { upstream: false });
+      await symlink(outside, path.join(root, "linked"), "junction");
+      const run: GeneratorRun = { ...RUN, args: ["openapi.yaml", "-o", "linked/api.d.ts"], output: "linked/api.d.ts" };
+
+      expect(await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI })).toEqual([
+        notRun(
+          run,
+          "The command writes linked/api.d.ts, outside the project, so the tool didn't run it. Regenerate its types yourself.",
+        ),
+      ]);
+      expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("regenerate, with a stand-in openapi-typekit that fails", () => {
+  it.each<[string, string, string]>([
+    [
+      "quotes what it printed, without what Node adds to an uncaught error",
+      [
+        "(node:123) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time",
+        "(Use `node --trace-warnings ...` to show where the warning was created)",
+        "file:///cli.js:10",
+        "  throw new Error(message);",
+        "  ^",
+        "",
+        "Error: The document is broken",
+        "    at main (file:///cli.js:10:9)",
+        "",
+        "Node.js v24.0.0",
+      ].join("\n"),
+      'It printed "Error: The document is broken".',
+    ],
+    ["gives the exit code when it printed nothing", "", "It exited with code 3."],
+  ])("%s", async (_, stderr, detail) => {
+    const root = await projectWith(
+      { "typekit.cjs": `process.stderr.write(${JSON.stringify(stderr)});\nprocess.exitCode = 3;\n` },
+      { upstream: false },
+    );
+    const [result] = await regenerate(root, [RUN], { write: true, typekitCli: path.join(root, "typekit.cjs") });
+
+    expect(result?.findings).toEqual([
+      {
+        file: "package.json",
+        line: 3,
+        message: `openapi-typekit failed to regenerate src/api.d.ts, so the file stays as it is. ${detail}`,
+      },
+    ]);
+  });
+});
+
+describe.skipIf(!HAS_REFERENCE)(
+  HAS_REFERENCE ? "regenerate" : "regenerate, skipped until npm run reference:install -w openapi-typekit runs",
+  () => {
+    it("reports the default property as optional", async () => {
+      const root = await projectWith();
+
+      expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
+        {
+          run: RUN,
+          baseline: "fresh",
+          comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+          written: false,
+          findings: [],
+        },
+      ]);
+      expect((await readdir(root)).sort()).toEqual([".git", "node_modules", "openapi.yaml", "package.json"]);
+    });
+
+    it("runs openapi-typescript with the arguments the command was written with", async () => {
+      const root = await projectWith();
+      const run: GeneratorRun = { ...RUN, baselineArgs: [...RUN.args, "--default-non-nullable", "false"] };
+      const [result] = await regenerate(root, [run], { write: false, typekitCli: TYPEKIT_CLI });
+
+      expect(result?.comparison).toEqual({ headerOnly: true, becameOptional: [], otherChangedLines: 0 });
+    });
+
+    it("writes the output with write and not without", async () => {
+      const root = await projectWith();
+      const run: GeneratorRun = {
+        ...RUN,
+        args: ["openapi.yaml", "--output=src/generated/api.d.ts"],
+        output: "src/generated/api.d.ts",
+      };
+      const output = path.join(root, "src", "generated", "api.d.ts");
+
+      const [reported] = await regenerate(root, [run], { write: false, typekitCli: TYPEKIT_CLI });
+      expect(reported?.written).toBe(false);
+      expect(existsSync(output)).toBe(false);
+
+      const [written] = await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI });
+      expect(written).toMatchObject({ baseline: "fresh", written: true, findings: [] });
+      expect(await readFile(output, "utf8")).toBe(await typesFrom(TYPEKIT_CLI, root, ["openapi.yaml"]));
+    });
+
+    it("falls back to the file on disk without openapi-typescript", async () => {
+      const root = await projectWith({}, { upstream: false });
+      await mkdir(path.join(root, "src"));
+      await execFileAsync(process.execPath, [UPSTREAM_CLI, ...RUN.args], { cwd: root });
+
+      expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
+        {
+          run: RUN,
+          baseline: "file",
+          comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+          written: false,
+          findings: [],
+        },
+      ]);
+    });
+
+    it("compares with nothing without openapi-typescript or a file on disk", async () => {
+      const root = await projectWith({}, { upstream: false });
+
+      expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
+        { run: RUN, baseline: "none", comparison: undefined, written: false, findings: [] },
+      ]);
+    });
+
+    it("doesn't write an ignored output", async () => {
+      const root = await projectWith({ _gitignore: "src/api.d.ts\n" });
+      const [result] = await regenerate(root, [RUN], { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toEqual({
+        run: RUN,
+        baseline: "fresh",
+        comparison: { headerOnly: false, becameOptional: DEFAULTS, otherChangedLines: 0 },
+        written: false,
+        findings: [
+          {
+            file: "package.json",
+            line: 3,
+            message: "Git ignores src/api.d.ts, so the tool leaves it for the build that makes it.",
+          },
+        ],
+      });
+      expect(existsSync(path.join(root, "src", "api.d.ts"))).toBe(false);
+    });
+
+    it("runs a command whose Redocly config lists no APIs", async () => {
+      const root = await projectWith({ "redocly.yaml": "rules: {}\n" });
+      const [result] = await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ baseline: "fresh", findings: [] });
+    });
+
+    it("reports what each generator printed when it fails", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// on disk\n" });
+      const run: GeneratorRun = { ...RUN, args: ["missing.yaml", "-o", "src/api.d.ts"] };
+      const [result] = await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ baseline: "file", comparison: undefined, written: false });
+      expect(result?.findings.map((finding) => finding.message)).toEqual([
+        expect.stringMatching(
+          /^openapi-typescript failed to regenerate src\/api\.d\.ts, so the report compares the new types with the file on disk\. It printed ".*ENOENT.*missing\.yaml.*"\.$/,
+        ),
+        expect.stringMatching(
+          /^openapi-typekit failed to regenerate src\/api\.d\.ts, so the file stays as it is\. It printed ".*ENOENT.*missing\.yaml.*"\.$/,
+        ),
+      ]);
+      expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// on disk\n");
+    });
+
+    it("stops a generator that runs past the timeout", async () => {
+      const root = await projectWith();
+      const [result] = await regenerate(root, [RUN], { write: true, typekitCli: TYPEKIT_CLI, timeoutMs: 1 });
+
+      expect(result?.findings.map((finding) => finding.message)).toEqual([
+        "openapi-typescript failed to regenerate src/api.d.ts, so the report has nothing to compare the new types with. It didn't finish within 0.001 seconds.",
+        "openapi-typekit failed to regenerate src/api.d.ts, so the file stays as it is. It didn't finish within 0.001 seconds.",
+      ]);
+    });
+  },
+);
+
+describe("defaultTypekitCli", () => {
+  it("names the command of the openapi-typekit this package depends on", async () => {
+    expect(defaultTypekitCli()).toBe(
+      path.join(await realpath(path.join(PACKAGES, "openapi-typekit")), "dist", "cli.js"),
+    );
+  });
+});

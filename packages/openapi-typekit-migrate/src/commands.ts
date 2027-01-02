@@ -1,5 +1,5 @@
 import { mentions } from "./mentions.ts";
-import type { UpstreamName } from "./model.ts";
+import type { GeneratorRun, UpstreamName } from "./model.ts";
 import {
   FIRST_MIGRATED_GENERATOR,
   HELPERS,
@@ -12,6 +12,9 @@ import { isBelow, minVersionOfRange } from "./semver.ts";
 import { shellTokens, simpleCommands, type ShellToken, type SimpleCommand, type WordToken } from "./shell-words.ts";
 import { applyEdits, type TextEdit, type TextRange } from "./text-edits.ts";
 import { VERSIONS } from "./versions.generated.ts";
+
+/** A generator call the tool can run, with the arguments for each generator. */
+export type GeneratorCall = Pick<GeneratorRun, "args" | "baselineArgs">;
 
 /** What rewriting one command line gives. */
 export interface CommandLineResult {
@@ -26,10 +29,10 @@ export interface CommandLineResult {
   /** False when a migrating package is named somewhere the rules don't read, so the line is left for the person. */
   readonly readable: boolean;
   /**
-   * The arguments of each generator call made only of plain words, as the generator receives them, without the flags
-   * openapi-typekit removed. A call with shell features (`$`, backticks, globs, redirections) is renamed, not listed.
+   * Each generator call made only of plain words, with its arguments as the generator receives them. A call with shell
+   * features (`$`, backticks, globs, redirections) is renamed, not listed.
    */
-  readonly generatorArgs: readonly (readonly string[])[];
+  readonly generatorCalls: readonly GeneratorCall[];
   /**
    * The generator calls found that the tool won't run, so the person regenerates their output: each call with shell
    * features, and on a line that isn't `readable`, each place it names openapi-typescript.
@@ -41,8 +44,9 @@ export interface CommandLineResult {
 interface Rewrite {
   readonly edits: TextEdit[];
   readonly handled: TextRange[];
-  readonly generatorArgs: string[][];
-  generatorCalls: number;
+  readonly generatorCalls: GeneratorCall[];
+  /** Every generator call rewritten, including the ones with shell features. */
+  generatorCount: number;
 }
 
 /** A package an install command names, which is `-p`'s value in `npx -p <package>`. */
@@ -68,10 +72,6 @@ const GENERATOR_PATH = /(?:^|\/)node_modules\/\.bin\/openapi-typescript$/;
 const REMOVED_FLAG = "--default-non-nullable";
 const RESERVED_WORDS = new Set(["!", "{", "if", "then", "else", "elif", "do", "while", "until"]);
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-/** The output flag with its value after `=`: `--output=out.ts` or `-o=out.ts`. */
-const OUTPUT_EQUALS = /^(?:--output|-o)=(.*)$/;
-/** `-o` with its value attached and no `=`, as in `-oout.ts`. */
-const OUTPUT_ATTACHED = /^-o[^=]/;
 
 /**
  * What the words after each runner are, keyed by the runner and its subcommand, or the runner alone. `yarn run` and
@@ -108,7 +108,7 @@ const MAJORS = new Map(
  */
 export function rewriteCommandLine(line: string, migrating: ReadonlySet<UpstreamName>): CommandLineResult {
   const tokens = shellTokens(line);
-  const rewrite: Rewrite = { edits: [], handled: [], generatorArgs: [], generatorCalls: 0 };
+  const rewrite: Rewrite = { edits: [], handled: [], generatorCalls: [], generatorCount: 0 };
   for (const command of simpleCommands(tokens)) {
     const start = commandStart(line, command.words);
     const { program, packages, script } = invocation(command.words, start);
@@ -129,7 +129,7 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
       edits: [],
       changed: false,
       readable,
-      generatorArgs: [],
+      generatorCalls: [],
       manualGeneratorCalls: found.filter((mention) => mention.name === GENERATOR).length,
     };
   }
@@ -140,34 +140,9 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
     edits,
     changed: text !== line,
     readable,
-    generatorArgs: rewrite.generatorArgs,
-    manualGeneratorCalls: rewrite.generatorCalls - rewrite.generatorArgs.length,
+    generatorCalls: rewrite.generatorCalls,
+    manualGeneratorCalls: rewrite.generatorCount - rewrite.generatorCalls.length,
   };
-}
-
-/**
- * The output file a generator call's arguments name, in the forms openapi-typekit reads: `-o out.ts`, `-o=out.ts`,
- * `--output out.ts` and `--output=out.ts`. A flag after `-o` or `--output` is no value. The first one counts, since
- * openapi-typekit refuses a call that names two.
- */
-export function generatorOutput(args: readonly string[]): string | undefined {
-  const at = args.findIndex((arg) => arg === "-o" || arg === "--output" || OUTPUT_EQUALS.test(arg));
-  const flag = args[at];
-  if (flag === undefined) return undefined;
-  if (flag === "-o" || flag === "--output") {
-    const next = args[at + 1];
-    return next === undefined || next === "" || next.startsWith("-") ? undefined : next;
-  }
-  const value = OUTPUT_EQUALS.exec(flag)?.[1];
-  return value === "" ? undefined : value;
-}
-
-/**
- * The `-o` a generator call writes with its value attached and no `=` (`-oout.ts`). openapi-typekit refuses it, so the
- * tool doesn't run such a call; the person writes `-o out.ts` instead.
- */
-export function attachedOutputFlag(args: readonly string[]): string | undefined {
-  return args.find((arg) => OUTPUT_ATTACHED.test(arg));
 }
 
 /** The index of the command's first word after reserved words (`if`, `then`, `!`) and `NAME=value` assignments. */
@@ -242,7 +217,7 @@ function rewriteGenerator(
   const versioned = word.value.startsWith(`${GENERATOR}@`);
   // Left unhandled, a call for a version the tool can't rewrite makes the line unreadable.
   if (versioned && unrewritable(GENERATOR, word.value.slice(GENERATOR.length + 1))) return;
-  rewrite.generatorCalls += 1;
+  rewrite.generatorCount += 1;
   const typekit = packageReplacing(GENERATOR);
   replaceValue(line, word, 0, versioned ? pinned(typekit) : word.value.slice(0, -GENERATOR.length) + typekit, rewrite);
   const args: string[] = [];
@@ -259,7 +234,9 @@ function rewriteGenerator(
     }
   }
   // Assignments count: `SPEC=$URL openapi-typescript …` runs with a value the shell fills in.
-  if (!command.redirected && words.every((each) => each.plain)) rewrite.generatorArgs.push(args);
+  if (command.redirected || !words.every((each) => each.plain)) return;
+  const written = words.slice(program + 1).map((arg) => arg.value);
+  rewrite.generatorCalls.push(written.length === args.length ? { args } : { args, baselineArgs: written });
 }
 
 /**

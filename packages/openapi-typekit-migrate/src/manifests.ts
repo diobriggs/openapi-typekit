@@ -1,6 +1,7 @@
 import path from "node:path";
-import { attachedOutputFlag, generatorOutput, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { describeChange, keptRangeMessage, planDependencies, type DependencyChange } from "./dependency-rules.ts";
+import { attachedOutputFlag, generatorOutput } from "./generator-args.ts";
 import {
   applyJsonChanges,
   jsonValueOf,
@@ -213,8 +214,8 @@ function rewriteScripts(rewrite: Rewrite): void {
 function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewrite): void {
   const { workspace, migrating } = rewrite;
   const script = `${JSON.stringify(member.key.value)} script`;
-  for (const args of result.generatorArgs) {
-    const attached = attachedOutputFlag(args);
+  for (const call of result.generatorCalls) {
+    const attached = attachedOutputFlag(call.args);
     if (attached !== undefined) {
       report(
         rewrite,
@@ -225,8 +226,8 @@ function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewri
     }
     rewrite.generatorRuns.push({
       cwd: workspace.dir,
-      args,
-      output: outputOf(workspace.dir, args),
+      ...call,
+      output: outputOf(workspace.dir, call.args),
       source: { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) },
     });
   }

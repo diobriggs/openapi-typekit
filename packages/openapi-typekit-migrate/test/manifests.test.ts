@@ -407,6 +407,7 @@ describe("rewriteManifest", () => {
       {
         cwd: "packages/api",
         args: ["./openapi.yaml", "-o", "./src/api.d.ts"],
+        baselineArgs: ["./openapi.yaml", "-o", "./src/api.d.ts", "--default-non-nullable", "false"],
         output: "packages/api/src/api.d.ts",
         source: { file, line: 3 },
       },
@@ -418,6 +419,8 @@ describe("rewriteManifest", () => {
       },
       { cwd: "packages/api", args: ["openapi.yaml"], output: undefined, source: { file, line: 6 } },
     ]);
+    // Only a script that passed a removed flag runs openapi-typescript with other arguments than openapi-typekit.
+    expect(result.generatorRuns[1]).not.toHaveProperty("baselineArgs");
     expect(result.findings).toEqual([
       {
         file,

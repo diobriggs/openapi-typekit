@@ -26,6 +26,11 @@ export interface GeneratorRun {
   readonly cwd: string;
   /** The arguments after the command word, with the flags openapi-typekit removed already dropped. */
   readonly args: readonly string[];
+  /**
+   * The arguments as the command was written, when they differ from `args` because a removed flag was dropped. The
+   * openapi-typescript baseline runs with these, so `--default-non-nullable false` keeps its effect there.
+   */
+  readonly baselineArgs?: readonly string[];
   /** The output file the arguments name, relative to the project root. */
   readonly output: string | undefined;
   /** Where the command is written. */

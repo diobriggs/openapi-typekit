@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { attachedOutputFlag, generatorOutput, rewriteCommandLine } from "../src/commands.ts";
+import { rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
 
@@ -143,25 +143,29 @@ describe("rewriteCommandLine", () => {
         edits: [],
         changed: false,
         readable: true,
-        generatorArgs: [],
+        generatorCalls: [],
         manualGeneratorCalls: 0,
       });
     }
   });
 
-  test("generatorArgs for a readable call", () => {
+  test("generatorCalls for a readable call, with the arguments as written when a removed flag was dropped", () => {
     const result = rewriteCommandLine(
       "npx openapi-typescript@7 \"./my api.yaml\" -o src/api.d.ts --default-non-nullable false --alphabetize && openapi-typescript b.yaml -o 'b.ts'",
       ALL,
     );
 
-    expect(result.generatorArgs).toEqual([
-      ["./my api.yaml", "-o", "src/api.d.ts", "--alphabetize"],
-      ["b.yaml", "-o", "b.ts"],
+    expect(result.generatorCalls).toEqual([
+      {
+        args: ["./my api.yaml", "-o", "src/api.d.ts", "--alphabetize"],
+        baselineArgs: ["./my api.yaml", "-o", "src/api.d.ts", "--default-non-nullable", "false", "--alphabetize"],
+      },
+      { args: ["b.yaml", "-o", "b.ts"] },
     ]);
+    expect(result.generatorCalls[1]).not.toHaveProperty("baselineArgs");
   });
 
-  test("generatorArgs leaves out calls with shell features, but still renames them", () => {
+  test("generatorCalls leaves out calls with shell features, but still renames them", () => {
     for (const line of [
       "openapi-typescript $SPEC -o a.ts",
       'openapi-typescript a.yaml -o "${OUT}"',
@@ -175,7 +179,7 @@ describe("rewriteCommandLine", () => {
       expect(rewriteCommandLine(line, ALL), line).toMatchObject({
         changed: true,
         readable: true,
-        generatorArgs: [],
+        generatorCalls: [],
         manualGeneratorCalls: 1,
       });
     }
@@ -187,7 +191,7 @@ describe("rewriteCommandLine", () => {
       edits: [],
       changed: false,
       readable: false,
-      generatorArgs: [],
+      generatorCalls: [],
       manualGeneratorCalls: 1,
     });
   });
@@ -200,7 +204,7 @@ describe("rewriteCommandLine", () => {
     ).toBe(2);
     expect(rewriteCommandLine("npx openapi-typescript@6 a.yaml -o b.ts", ALL)).toMatchObject({
       readable: false,
-      generatorArgs: [],
+      generatorCalls: [],
       manualGeneratorCalls: 1,
     });
     expect(rewriteCommandLine("npm uninstall openapi-fetch", ALL).manualGeneratorCalls).toBe(0);
@@ -214,12 +218,12 @@ describe("rewriteCommandLine", () => {
 
     expect(rewriteCommandLine("openapi-typescript a.yaml -o a.ts && openapi-typescript $B -o b.ts", ALL)).toMatchObject(
       {
-        generatorArgs: [["a.yaml", "-o", "a.ts"]],
+        generatorCalls: [{ args: ["a.yaml", "-o", "a.ts"] }],
         manualGeneratorCalls: 1,
       },
     );
     expect(rewriteCommandLine("openapi-typescript a.yaml > a.ts; openapi-typescript `b` -o b.ts", ALL)).toMatchObject({
-      generatorArgs: [],
+      generatorCalls: [],
       manualGeneratorCalls: 2,
     });
     expect(rewriteCommandLine("openapi-typescript $SPEC -o a.ts", clients).manualGeneratorCalls).toBe(0);
@@ -249,7 +253,9 @@ describe("rewriteCommandLine", () => {
       ],
       changed: true,
       readable: true,
-      generatorArgs: [["a.yaml", "-o", "b.ts"]],
+      generatorCalls: [
+        { args: ["a.yaml", "-o", "b.ts"], baselineArgs: ["a.yaml", "-o", "b.ts", "--default-non-nullable"] },
+      ],
       manualGeneratorCalls: 0,
     });
   });
@@ -270,41 +276,8 @@ describe("rewriteCommandLine", () => {
       edits: [{ start: fetchAt, end: fetchAt + "openapi-fetch".length, text: "openapi-typekit-fetch" }],
       changed: true,
       readable: true,
-      generatorArgs: [],
+      generatorCalls: [],
       manualGeneratorCalls: 0,
     });
-  });
-});
-
-describe("generatorOutput", () => {
-  it.each<[readonly string[], string | undefined]>([
-    [["a.yaml", "-o", "out.ts"], "out.ts"],
-    [["a.yaml", "--output", "out.ts"], "out.ts"],
-    [["a.yaml", "--output=out.ts"], "out.ts"],
-    [["a.yaml", "-o=out.ts"], "out.ts"],
-    [["a.yaml", "-o./out.ts"], undefined],
-    [["a.yaml", "-oout.ts"], undefined],
-    [["-o", "first.ts", "a.yaml", "-o", "second.ts"], "first.ts"],
-    [["a.yaml"], undefined],
-    [["a.yaml", "-o"], undefined],
-    [["a.yaml", "-o", "--alphabetize"], undefined],
-    [["a.yaml", "--output="], undefined],
-    [["a.yaml", "--alphabetize", "--output-format", "x"], undefined],
-  ])("%j", (args, expected) => {
-    expect(generatorOutput(args)).toBe(expected);
-  });
-});
-
-describe("attachedOutputFlag", () => {
-  it.each<[readonly string[], string | undefined]>([
-    [["a.yaml", "-oout.ts"], "-oout.ts"],
-    [["a.yaml", "-o./out.ts"], "-o./out.ts"],
-    [["-o", "a.ts", "b.yaml", "-ob.ts"], "-ob.ts"],
-    [["a.yaml", "-o", "out.ts"], undefined],
-    [["a.yaml", "-o=out.ts"], undefined],
-    [["a.yaml", "--output=out.ts"], undefined],
-    [["a.yaml", "--output", "out.ts"], undefined],
-  ])("%j", (args, expected) => {
-    expect(attachedOutputFlag(args)).toBe(expected);
   });
 });
