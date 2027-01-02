@@ -1,7 +1,7 @@
 import path from "node:path";
 import { rewriteCommandFile } from "./command-file-rewrite.ts";
 import { commandFileKind, otherMentions } from "./command-files.ts";
-import { fileProblem, readSearchable, readText, type FileProblem, type FileText } from "./files.ts";
+import { fileProblem, readSearchable, readText, relativePath, type FileProblem, type FileText } from "./files.ts";
 import { lineMapping } from "./line-map.ts";
 import { manifestMentions } from "./manifest-mentions.ts";
 import { rewriteManifest } from "./manifests.ts";
@@ -44,6 +44,8 @@ interface Collected {
 /** A file's text, or the problem that kept the tool from reading it. */
 type FileRead = FileText | FileProblem;
 
+const GENERATOR: UpstreamName = "openapi-typescript";
+
 /** The settings of a pnpm workspace, which serve all of its packages. */
 const PNPM_WORKSPACE = "pnpm-workspace.yaml";
 
@@ -52,7 +54,8 @@ const PNPM_WORKSPACE = "pnpm-workspace.yaml";
  * has them. Nothing is written. A manifest and pnpm-workspace.yaml are always read, since their overrides follow the
  * whole project; any other file only when it may name a package its workspace moves. The root pnpm-workspace.yaml is
  * read first, since its catalogs decide whether a manifest's `catalog:` range needs the person. A line that names a
- * package is reported on its own only when no other finding is on that line already.
+ * package is reported on its own only when no other finding is on that line already. A file that still holds
+ * openapi-typescript's output is reported when no run writes it (see `staleOutputs`).
  */
 export async function planMigration(project: Project, scope: Scope): Promise<MigrationPlan> {
   const settings = project.files.includes(PNPM_WORKSPACE)
@@ -66,6 +69,7 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
   const scopes = fileScope(project, scope, shared);
   const manifests = new Map(project.workspaces.map((workspace) => [workspace.manifestPath, workspace]));
   const collected: Collected = { changes: [], findings: [], mentions: [], generatorRuns: [] };
+  const generated: string[] = [];
   for (const file of project.files) {
     const workspace = manifests.get(file);
     const migrating = scopes.of(file);
@@ -81,15 +85,43 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
       );
     } else if (migrating.size > 0 && isPlanned(file)) {
       const read = await readOrProblem(project.root, file, isRewritten(file) ? readText : readSearchable);
+      if (read !== undefined && "text" in read && migrating.has(GENERATOR) && isGeneratedTypes(read.text)) {
+        generated.push(file);
+      }
       planFile(collected, file, migrating, read, (text) => fileResult(file, text, migrating, scopes.proseOf(file)));
     }
   }
   const reported = new Set(collected.findings.map(lineKey));
+  const stale = shared.migratingAnywhere.has(GENERATOR) ? staleOutputs(project.root, generated, collected) : [];
   return {
     changes: collected.changes,
-    findings: [...collected.findings, ...collected.mentions.filter((mention) => !reported.has(lineKey(mention)))],
+    findings: [
+      ...collected.findings,
+      ...collected.mentions.filter((mention) => !reported.has(lineKey(mention))),
+      ...stale,
+    ],
     generatorRuns: collected.generatorRuns,
   };
+}
+
+/**
+ * The files among `generated` (those that hold openapi-typescript's output where it moves) that no generator run of
+ * the plan writes. A run regenerates its output, or has a finding that names it; nothing else will say that these
+ * files still need openapi-typekit, such as on a rerun, once the commands name openapi-typekit, or for a command the
+ * tool left to the person, whose output it can't tell.
+ */
+function staleOutputs(root: string, generated: readonly string[], collected: Collected): Finding[] {
+  const written = new Set(
+    collected.generatorRuns.flatMap((run) =>
+      run.output === undefined ? [] : [relativePath(root, path.resolve(root, run.output))],
+    ),
+  );
+  return generated
+    .filter((file) => !written.has(file))
+    .map((file) => ({
+      file,
+      message: `${file} still holds openapi-typescript's output. Regenerate it with openapi-typekit.`,
+    }));
 }
 
 /** Whether the tool rewrites a file of this kind: a command file or a source. */

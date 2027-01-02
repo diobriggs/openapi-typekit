@@ -105,7 +105,7 @@ Progress lines, such as `Regenerating src/api.d.ts`, go to standard error, so yo
 - Untracked files aren't checked, but the command can still rewrite an untracked source or regenerate an untracked types file, and git can't undo those changes. Commit new files before you run it with `--write`.
 - It reads the files git lists, so `.gitignore` applies. Outside git it walks the folder, skipping `node_modules`, `.git`, `dist`, `build`, `coverage` and `.cache`. It never writes through a symbolic link, or to a file outside the project.
 - Every change is worked out before the first write. It writes your sources first, then the command files, and the files the package manager reads last, so if a write fails, it stops, says how far it got, and running it again with `--allow-dirty` finishes the rest.
-- Running it again after `--write` changes nothing. It repeats what is still left for you, or says "Nothing to change."
+- Running it again after `--write` changes nothing. It repeats what is still left for you, or says "Nothing to change." That includes each file that still holds openapi-typescript's output, such as the output of a command it left for you to run, until you regenerate it with openapi-typekit.
 
 ## Options
 
