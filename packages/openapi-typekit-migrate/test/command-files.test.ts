@@ -406,35 +406,34 @@ describe("otherMentions", () => {
     ]);
   });
 
-  test("otherMentions reads the listed kinds of files and no others", () => {
+  test("otherMentions reads every file but lockfiles and changelogs", () => {
     const text = "openapi-typescript\n";
     for (const file of [
       "docker-compose.yml",
       ".github/dependabot.yml",
       "tsconfig.json",
-      "tsconfig.build.json",
-      "jsconfig.json",
+      "project.json",
+      ".husky/pre-commit",
       "justfile",
-      "Taskfile.dist.yml",
       "scripts/gen.ps1",
-      "gen.cmd",
-      "gen.bat",
       "flake.nix",
       "netlify.toml",
       "README.md",
-      "docs/guide.md",
+      "docs/guide.mdx",
+      "src/index.html",
       "pnpm-workspace.yaml",
     ]) {
       expect(otherMentions(file, text, ALL), file).toHaveLength(1);
     }
-    // A changelog is history, and `.mdx` files are sources.
+    // A changelog is history, and a lockfile only records what is installed.
     for (const file of [
       "CHANGELOG.md",
-      "packages/web/CHANGELOG.md",
-      "docs/guide.mdx",
-      "src/index.ts",
-      "package.json",
+      "packages/web/changelog.txt",
+      "package-lock.json",
+      "npm-shrinkwrap.json",
       "pnpm-lock.yaml",
+      "yarn.lock",
+      "bun.lock",
     ]) {
       expect(otherMentions(file, text, ALL), file).toEqual([]);
     }

@@ -1,8 +1,9 @@
 import path from "node:path";
-import { listOf } from "./mentions.ts";
+import { mentionFindings } from "./mention-files.ts";
+import { listOf, mentions, type Mention } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { specifierReplacing, UPSTREAM_NAMES } from "./packages.ts";
-import { scriptBlocks } from "./script-blocks.ts";
+import { markupComments, scriptBlocks } from "./script-blocks.ts";
 import { reportSourceFindings } from "./source-findings.ts";
 import { parseScript, rangeOf, targetOfSpecifier } from "./source-syntax.ts";
 import {
@@ -13,7 +14,7 @@ import {
   rewriteSpecifiers,
   type SourceRewrite,
 } from "./specifier-rewrites.ts";
-import { applyEdits, lineAt, physicalLines } from "./text-edits.ts";
+import { applyEdits, lineAt, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
 import { typeReferences } from "./type-references.ts";
 
 /** What rewriting one source file gives. */
@@ -48,15 +49,25 @@ export function isGeneratedTypes(text: string): boolean {
  * Rewrites a source file, or the script blocks of a component, for the upstream packages the file's workspace moves
  * (`migrating`). Each edit replaces an exact range of the parsed code, so nothing else in the file moves. Imports of
  * the replacements themselves, from code moved before, are read too: what the new packages lack is reported again,
- * and a default import of a client package still becomes `createClient`. A file that names none of those packages or
- * their replacements isn't parsed, and neither are generated types. A file that doesn't parse is reported and left as
- * it is, with all of its blocks, when it names an upstream package; one that only names the replacements has nothing
- * to rewrite, so it isn't reported.
+ * and a default import of a client package still becomes `createClient`. Every other place that names a package the
+ * file moves is reported, one finding to a line, unless the line has a finding already: in code, strings and markup
+ * always, and in comments only for the packages in `commentScope`, the prose rule's (a credit can stay once a project
+ * has moved). A file that names none of those packages or their replacements isn't parsed, and neither are generated
+ * types. A file that doesn't parse is reported and left as it is, with all of its blocks, when it names an upstream
+ * package; one that only names the replacements has nothing to rewrite, so it isn't reported.
  */
-export function rewriteSource(file: string, text: string, migrating: ReadonlySet<UpstreamName>): SourceResult {
-  const named = packagesNamed(text, migrating);
+export function rewriteSource(
+  file: string,
+  text: string,
+  migrating: ReadonlySet<UpstreamName>,
+  commentScope: ReadonlySet<UpstreamName>,
+): SourceResult {
+  const unchanged: SourceResult = { after: text, reasons: [], findings: [] };
+  if (isGeneratedTypes(text)) return unchanged;
+  const found = mentions(text, migrating);
+  const named = [...new Set([...packagesNamed(text, migrating), ...found.map((mention) => mention.name)])];
   const moved = MOVED_MENTIONS.some(({ name, pattern }) => migrating.has(name) && pattern.test(text));
-  if ((named.length === 0 && !moved) || isGeneratedTypes(text)) return { after: text, reasons: [], findings: [] };
+  if (named.length === 0 && !moved) return unchanged;
   const rewrite: SourceRewrite = {
     file,
     text,
@@ -68,15 +79,18 @@ export function rewriteSource(file: string, text: string, migrating: ReadonlySet
   };
   const commonJs = path.posix.extname(file) === ".cjs";
   const declaration = DECLARATION_FILE.test(file);
-  for (const { start, end, lang, topLevelReturn } of scriptBlocks(file, text)) {
+  const blocks = scriptBlocks(file, text);
+  const comments: TextRange[] = markupComments(file, text, blocks);
+  for (const { start, end, lang, topLevelReturn } of blocks) {
     const settings = { lang, startIndex: start, commonJs, declaration, topLevelReturn };
     const parsed = parseScript(text.slice(start, end), settings);
     if (!parsed.ok) {
-      if (named.length === 0) return { after: text, reasons: [], findings: [] };
+      if (named.length === 0) return unchanged;
       const line = parsed.offset === undefined ? {} : { line: lineAt(rewrite.lines, parsed.offset) };
       const message = `The tool couldn't parse this file (${parsed.reason}), so it left it as it is. Change its imports of ${listOf(named)} by hand.`;
       return { after: text, reasons: [], findings: [{ file, ...line, message }] };
     }
+    comments.push(...parsed.comments.map(rangeOf));
     for (const { specifier, range } of typeReferences(parsed.program, parsed.comments)) {
       const target = targetOfSpecifier(specifier, migrating);
       if (target === undefined) reportPath(rewrite, specifier, range.start);
@@ -87,9 +101,31 @@ export function rewriteSource(file: string, text: string, migrating: ReadonlySet
       report(rewrite, rangeOf(node).start, message, docs);
     });
   }
+  const findings = [...rewrite.findings.values()];
+  const reported = new Set(findings.map((finding) => finding.line));
+  const left = leftOver(rewrite.edits, comments, found, mentions(text, commentScope));
+  const lineMentions = mentionFindings(file, text, left).filter((mention) => !reported.has(mention.line));
   return {
     after: applyEdits(text, rewrite.edits),
     reasons: [...rewrite.reasons],
-    findings: [...rewrite.findings.values()].sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
+    findings: [...findings, ...lineMentions].sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
   };
+}
+
+/**
+ * The mentions the rewrite left: those in code, strings and markup (`inCode`), and those in comments (`inComments`,
+ * found for the prose rule's packages), without the ones an edit replaced, such as a specifier it moved.
+ */
+function leftOver(
+  edits: readonly TextEdit[],
+  comments: readonly TextRange[],
+  inCode: readonly Mention[],
+  inComments: readonly Mention[],
+): Mention[] {
+  const within = (ranges: readonly TextRange[], mention: Mention): boolean =>
+    ranges.some((range) => range.start <= mention.start && mention.end <= range.end);
+  return [
+    ...inCode.filter((mention) => !within(comments, mention)),
+    ...inComments.filter((mention) => within(comments, mention)),
+  ].filter((mention) => !within(edits, mention));
 }

@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, open, readFile, realpath, stat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 /** Where a command's output file would be written: inside the project, outside it, or through a link. */
@@ -55,13 +55,51 @@ const LENIENT_UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
  * searched, but writing it back would change more than a rewrite did.
  */
 export async function readText(file: string): Promise<FileText> {
-  const bytes = await readFile(file);
+  return decode(await readFile(file));
+}
+
+function decode(bytes: Uint8Array): FileText {
   try {
     return { text: STRICT_UTF8.decode(bytes), utf8: true };
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return { text: LENIENT_UTF8.decode(bytes), utf8: false };
   }
+}
+
+/** The largest file the search for mentions reads; anything bigger is data or a bundle, not a file people edit. */
+const SEARCH_LIMIT_BYTES = 1024 * 1024;
+/** How much of a file is looked at for a NUL byte, which marks it as binary, as git decides. */
+const BINARY_CHECK_BYTES = 8 * 1024;
+
+/**
+ * The text of a file the search for mentions reads, or undefined for one it skips: larger than 1 MB, or binary (a NUL
+ * byte in its first 8 KB). A binary file is told apart from its first bytes alone, so an image is never read whole.
+ */
+export async function readSearchable(file: string): Promise<FileText | undefined> {
+  const handle = await open(file, "r");
+  try {
+    const { size } = await handle.stat();
+    if (size > SEARCH_LIMIT_BYTES) return undefined;
+    const head = await readRange(handle, 0, Math.min(size, BINARY_CHECK_BYTES));
+    if (head.includes(0)) return undefined;
+    const bytes = size <= head.length ? head : Buffer.concat([head, await readRange(handle, head.length, size)]);
+    return decode(bytes);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The bytes of a file from `start` up to `end`, or fewer when the file is shorter by now. */
+async function readRange(handle: FileHandle, start: number, end: number): Promise<Buffer> {
+  const buffer = Buffer.alloc(end - start);
+  let filled = 0;
+  while (filled < buffer.length) {
+    const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, start + filled);
+    if (bytesRead === 0) break;
+    filled += bytesRead;
+  }
+  return buffer.subarray(0, filled);
 }
 
 /** The file's text, or undefined when it doesn't exist. */

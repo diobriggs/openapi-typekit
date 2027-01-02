@@ -1,9 +1,11 @@
 import path from "node:path";
 import { rewriteCommandFile } from "./command-file-rewrite.ts";
-import { commandFileKind, otherMentions, readsMentions } from "./command-files.ts";
-import { fileProblem, readText, type FileProblem, type FileText } from "./files.ts";
+import { commandFileKind, otherMentions } from "./command-files.ts";
+import { fileProblem, readSearchable, readText, type FileProblem, type FileText } from "./files.ts";
 import { lineMapping } from "./line-map.ts";
+import { manifestMentions } from "./manifest-mentions.ts";
 import { rewriteManifest } from "./manifests.ts";
+import { mockRename, searchesMentions } from "./mention-files.ts";
 import { listOf, mentions } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
 import { pnpmCatalogs, rewritePnpmWorkspace } from "./pnpm-workspace.ts";
@@ -11,7 +13,7 @@ import type { Project, Workspace } from "./project.ts";
 import { fileScope, projectScopeOf } from "./file-scope.ts";
 import type { Scope } from "./scope.ts";
 import { isSourceFile } from "./script-blocks.ts";
-import { rewriteSource } from "./sources.ts";
+import { isGeneratedTypes, rewriteSource } from "./sources.ts";
 
 /** Everything a migration changes, reports and regenerates, worked out from the files as they are. */
 export interface MigrationPlan {
@@ -54,28 +56,32 @@ const PNPM_WORKSPACE = "pnpm-workspace.yaml";
  */
 export async function planMigration(project: Project, scope: Scope): Promise<MigrationPlan> {
   const settings = project.files.includes(PNPM_WORKSPACE)
-    ? await readOrProblem(project.root, PNPM_WORKSPACE)
+    ? await readOrProblem(project.root, PNPM_WORKSPACE, readText)
     : undefined;
   const catalogs =
     settings !== undefined && "text" in settings && settings.utf8
       ? pnpmCatalogs(settings.text)
       : new Map<string, ReadonlySet<string>>();
   const shared = projectScopeOf(project, scope, catalogs);
-  const scopeOf = fileScope(project, scope, shared);
+  const scopes = fileScope(project, scope, shared);
   const manifests = new Map(project.workspaces.map((workspace) => [workspace.manifestPath, workspace]));
   const collected: Collected = { changes: [], findings: [], mentions: [], generatorRuns: [] };
   for (const file of project.files) {
     const workspace = manifests.get(file);
-    const migrating = scopeOf(file);
+    const migrating = scopes.of(file);
+    const mock = mockRename(file, migrating);
+    if (mock !== undefined) collected.findings.push(mock);
     if (workspace !== undefined) {
-      collect(collected, file, workspace.manifestText, manifestResult(workspace, migrating, shared));
+      const result = manifestResult(workspace, migrating, scopes.proseOf(file), shared);
+      collect(collected, file, workspace.manifestText, result);
     } else if (path.posix.basename(file) === PNPM_WORKSPACE) {
-      const read = file === PNPM_WORKSPACE ? settings : undefined;
-      await planFile(collected, project.root, file, shared.migratingAnywhere, read, (text) =>
+      const read = file === PNPM_WORKSPACE ? settings : await readOrProblem(project.root, file, readText);
+      planFile(collected, file, shared.migratingAnywhere, read, (text) =>
         pnpmWorkspaceResult(file, text, migrating, shared),
       );
     } else if (migrating.size > 0 && isPlanned(file)) {
-      await planFile(collected, project.root, file, migrating, undefined, (text) => fileResult(file, text, migrating));
+      const read = await readOrProblem(project.root, file, isRewritten(file) ? readText : readSearchable);
+      planFile(collected, file, migrating, read, (text) => fileResult(file, text, migrating, scopes.proseOf(file)));
     }
   }
   const reported = new Set(collected.findings.map(lineKey));
@@ -86,24 +92,29 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
   };
 }
 
+/** Whether the tool rewrites a file of this kind: a command file or a source. */
+function isRewritten(file: string): boolean {
+  return commandFileKind(file) !== undefined || isSourceFile(file);
+}
+
 /** Whether the tool rewrites or searches a file of this kind. */
 function isPlanned(file: string): boolean {
-  return commandFileKind(file) !== undefined || isSourceFile(file) || readsMentions(file);
+  return isRewritten(file) || searchesMentions(file);
 }
 
 /**
- * Plans a file, reading it unless it was read already (`known`). A file the tool can't read is reported and left as it
- * is, and so is a file whose bytes aren't UTF-8 when it names one of the packages in `moving`.
+ * Plans a file from what reading it gave (`read`), which is nothing for a file the search skips (see `readSearchable`).
+ * A file the tool can't read is reported and left as it is, and so is a file whose bytes aren't UTF-8 when it names
+ * one of the packages in `moving`.
  */
-async function planFile(
+function planFile(
   collected: Collected,
-  root: string,
   file: string,
   moving: ReadonlySet<UpstreamName>,
-  known: FileRead | undefined,
+  read: FileRead | undefined,
   plan: (text: string) => FileResult,
-): Promise<void> {
-  const read = known ?? (await readOrProblem(root, file));
+): void {
+  if (read === undefined) return;
   if (!("text" in read)) {
     collected.findings.push({
       file,
@@ -124,10 +135,17 @@ async function planFile(
   }
 }
 
-/** Reads a file, or gives back the problem that stopped the read, so the caller can report it on that file. */
-async function readOrProblem(root: string, file: string): Promise<FileRead> {
+/**
+ * Reads a file with `reader`, or gives back the problem that stopped the read, so the caller can report it on that
+ * file; undefined when the reader skips the file.
+ */
+async function readOrProblem(
+  root: string,
+  file: string,
+  reader: (path: string) => Promise<FileText | undefined>,
+): Promise<FileRead | undefined> {
   try {
-    return await readText(path.join(root, file));
+    return await reader(path.join(root, file));
   } catch (error) {
     const problem = fileProblem(error);
     if (problem === undefined) throw error;
@@ -142,17 +160,36 @@ function collect(collected: Collected, file: string, before: string, result: Fil
   collected.generatorRuns.push(...result.generatorRuns);
 }
 
-function manifestResult(workspace: Workspace, migrating: ReadonlySet<UpstreamName>, shared: ProjectScope): FileResult {
-  return { ...rewriteManifest(workspace, migrating, shared), mentions: [] };
+/** Rewrites a manifest, and finds the mentions in the fields the rewrite doesn't handle (see `manifestMentions`). */
+function manifestResult(
+  workspace: Workspace,
+  migrating: ReadonlySet<UpstreamName>,
+  proseScope: ReadonlySet<UpstreamName>,
+  shared: ProjectScope,
+): FileResult {
+  const mentions = manifestMentions(workspace, migrating, proseScope);
+  return { ...rewriteManifest(workspace, migrating, shared), mentions };
 }
 
-/** Rewrites or searches a command file, a source file or another file that may name a package, by its kind. */
-function fileResult(file: string, text: string, migrating: ReadonlySet<UpstreamName>): FileResult {
+/**
+ * Rewrites or searches a command file, a source file or another file that may name a package, by its kind. A source
+ * reports the mentions it leaves itself, with the comments in it following the prose rule (`proseScope`). Generated
+ * types are regenerated, so their text isn't searched.
+ */
+function fileResult(
+  file: string,
+  text: string,
+  migrating: ReadonlySet<UpstreamName>,
+  proseScope: ReadonlySet<UpstreamName>,
+): FileResult {
   if (commandFileKind(file) !== undefined) {
     return { ...rewriteCommandFile(file, text, migrating), mentions: otherMentions(file, text, migrating) };
   }
-  if (isSourceFile(file)) return { ...rewriteSource(file, text, migrating), generatorRuns: [], mentions: [] };
-  return { after: text, reasons: [], findings: [], generatorRuns: [], mentions: otherMentions(file, text, migrating) };
+  if (isSourceFile(file)) {
+    return { ...rewriteSource(file, text, migrating, proseScope), generatorRuns: [], mentions: [] };
+  }
+  const mentions = isGeneratedTypes(text) ? [] : otherMentions(file, text, migrating);
+  return { after: text, reasons: [], findings: [], generatorRuns: [], mentions };
 }
 
 /**

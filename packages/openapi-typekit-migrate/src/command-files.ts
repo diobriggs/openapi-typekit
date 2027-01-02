@@ -1,4 +1,5 @@
-import { listOf, mentions } from "./mentions.ts";
+import { mentionFindings, searchesMentions } from "./mention-files.ts";
+import { mentions } from "./mentions.ts";
 import type { Finding, UpstreamName } from "./model.ts";
 import { shellTokens, type ShellToken } from "./shell-words.ts";
 import { applyEdits, BYTE_ORDER_MARK, lineAt, physicalLines, type TextEdit, type TextRange } from "./text-edits.ts";
@@ -43,17 +44,6 @@ export interface CommandLocation {
   readonly target: string | undefined;
 }
 
-/** The files whose every line is reported when it names a migrating package, matched on the file name. */
-const MENTION_FILES = [
-  /^Dockerfile/,
-  /^tsconfig.*\.json$/,
-  /^jsconfig\.json$/,
-  /^\.?justfile$/i,
-  /\.(?:ya?ml|ps1|cmd|bat|nix|toml|md)$/,
-];
-/** A lockfile only records what is installed, and a changelog is history that shouldn't be rewritten. */
-const UNREPORTED_FILES = [/^pnpm-lock\.yaml$/, /^CHANGELOG/i];
-
 /** The command lines in a Makefile, shell script or GitHub workflow; none for any other file. */
 export function commandLines(file: string, text: string): readonly CommandLocation[] {
   const lines = physicalLines(text);
@@ -86,43 +76,19 @@ export function applyCommandEdits(fileText: string, location: CommandLocation, e
 }
 
 /**
- * Each line that names a migrating package as a whole word, for the files the tool doesn't rewrite (Dockerfiles, YAML,
- * docs, tsconfig files and the other kinds listed in `MENTION_FILES`), and for the lines of command files that aren't
- * command lines (a Makefile variable, a workflow's `env:`, a comment).
+ * Each line that names a migrating package as a whole word, for the files the tool searches but doesn't rewrite
+ * (Dockerfiles, YAML, docs, tsconfig files and every other text file but lockfiles and changelogs), and for the lines
+ * of command files that aren't command lines (a Makefile variable, a workflow's `env:`, a comment).
  */
 export function otherMentions(file: string, text: string, migrating: ReadonlySet<UpstreamName>): readonly Finding[] {
-  if (!readsMentions(file)) return [];
+  if (!searchesMentions(file)) return [];
   const lines = physicalLines(text);
   const covered = new Set<number>();
   for (const location of commandLines(file, text)) {
     for (let line = location.line; line <= lineAt(lines, location.end); line += 1) covered.add(line);
   }
-  const named = new Map<number, UpstreamName[]>();
-  for (const mention of mentions(text, migrating)) {
-    const line = lineAt(lines, mention.start);
-    const names = named.get(line) ?? [];
-    if (!covered.has(line) && !names.includes(mention.name)) named.set(line, [...names, mention.name]);
-  }
-  return [...named].map(([line, names]) => ({
-    file,
-    line,
-    message: `This line names ${listOf(names)}. Change it by hand.`,
-  }));
-}
-
-/**
- * Whether a file is prose in docs (`*.md`), whose mentions neither run nor resolve a package: a credit line or a
- * history note that can stay once a project has moved.
- */
-export function isProse(file: string): boolean {
-  return /\.md$/i.test(file);
-}
-
-/** Whether `otherMentions` reads a file: a command file, or one of the kinds in `MENTION_FILES` it doesn't leave out. */
-export function readsMentions(file: string): boolean {
-  if (commandFileKind(file) !== undefined) return true;
-  const name = file.slice(file.lastIndexOf("/") + 1);
-  return MENTION_FILES.some((pattern) => pattern.test(name)) && !UNREPORTED_FILES.some((pattern) => pattern.test(name));
+  const uncovered = mentions(text, migrating).filter((mention) => !covered.has(lineAt(lines, mention.start)));
+  return mentionFindings(file, text, uncovered);
 }
 
 /** Where an offset into a location's text is in the file. An offset inside a folded break is at the break's start. */

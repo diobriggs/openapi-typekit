@@ -328,8 +328,12 @@ describe("fileScope", () => {
     const project = await loadProject(await createProject(files));
     const scope = planScope(project, "24.11.0");
     const shared = projectScopeOf(project, scope, new Map());
-    const scopeOf = fileScope(project, scope, shared);
-    return { shared, moved: (file: string): string[] => [...scopeOf(file)].sort() };
+    const scopes = fileScope(project, scope, shared);
+    return {
+      shared,
+      moved: (file: string): string[] => [...scopes.of(file)].sort(),
+      inProse: (file: string): string[] => [...scopes.proseOf(file)].sort(),
+    };
   }
 
   it("counts a workspace that declares a new package as moving the old one, so a second run repeats what is left", async () => {
@@ -405,6 +409,11 @@ describe("fileScope", () => {
     expect(declared.moved("README.md")).toEqual(["openapi-fetch"]);
     expect(moved.moved("README.md")).toEqual([]);
     expect(moved.moved("docs/setup.md")).toEqual([]);
+    expect(moved.moved("LICENSE")).toEqual([]);
     expect(moved.moved("Dockerfile")).toEqual(["openapi-fetch", "openapi-typescript-helpers"]);
+    // The comments in code are prose too.
+    expect(declared.inProse("src/api.ts")).toEqual(["openapi-fetch"]);
+    expect(moved.inProse("src/api.ts")).toEqual([]);
+    expect(moved.moved("src/api.ts")).toEqual(["openapi-fetch", "openapi-typescript-helpers"]);
   });
 });

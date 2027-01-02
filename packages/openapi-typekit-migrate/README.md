@@ -87,7 +87,8 @@ Next
   - reads of `.default` from openapi-fetch or openapi-react-query, mock factories it can't read, and imports of a package's inner files, such as `openapi-fetch/dist/index.js`;
   - commands it can't read with confidence, such as one behind a variable, inside quotes for another program, after `yarn run` or `bun run`, or pinned to openapi-typescript 6, and generator commands it can't run, such as one after a `cd`, one in a shell script, one without an output file, one with `--check`, one that generates every API in a `redocly.yaml`, or a Node API script;
   - generator commands whose script runs more after them, such as `prettier --write`, with the script to rerun, since the generator's output alone isn't what the script leaves;
-  - every other line that names an old package, in Dockerfiles, other YAML files, `tsconfig.json` and Markdown, for example;
+  - every other line that names an old package: a string in your code, such as a Jest `moduleNameMapper` entry or a Vite `optimizeDeps` list, another field of a `package.json`, such as `jest`, and any other text file, such as a Dockerfile, a YAML file, a `tsconfig.json` or a git hook. Lockfiles, changelogs, generated types, files over 1 MB and binary files are left out, and docs, license notices, comments and a `package.json`'s description are reported only until the old package is gone, so a credit line can stay;
+  - a manual mock named for an old package, such as `__mocks__/openapi-fetch.ts`, which Jest and Vitest find by the module's name, so you rename it;
   - ranges it kept that may not allow the new version, and an openapi-typekit range that leaves out the current version;
   - a package that wraps an old one (it lists it as a peer dependency, as swr-openapi does), which keeps that package in its workspace, together with openapi-react-query and the helpers when the wrapped package is openapi-fetch;
   - a Node.js, TypeScript or TanStack Query version the new packages don't support.

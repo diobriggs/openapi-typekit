@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { TextRange } from "./text-edits.ts";
 
 /** The language a block of code is parsed as, which decides the parser's plugins. */
 export type ScriptLang = "ts" | "tsx" | "js" | "jsx";
@@ -76,6 +77,18 @@ export function scriptBlocks(file: string, text: string): readonly ScriptBlock[]
       return lang === undefined ? [] : [{ start: 0, end: text.length, lang, topLevelReturn: false }];
     }
   }
+}
+
+/**
+ * The HTML comments in a component's markup, outside its script blocks (`blocks`), which are prose like the comments
+ * in its code; none in a file that isn't a component.
+ */
+export function markupComments(file: string, text: string, blocks: readonly ScriptBlock[]): TextRange[] {
+  if (!COMPONENT_EXTENSIONS.has(path.posix.extname(file).toLowerCase())) return [];
+  return [...text.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].flatMap(({ index, 0: comment }) => {
+    const range = { start: index, end: index + comment.length };
+    return blocks.some((block) => block.start < range.end && range.start < block.end) ? [] : [range];
+  });
 }
 
 function componentLang(attributes: ReadonlyMap<string, string>): ScriptLang | undefined {
