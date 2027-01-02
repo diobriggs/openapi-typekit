@@ -1078,6 +1078,42 @@ describe("rewriteSource", () => {
     });
   });
 
+  test("reports a file that doesn't parse only for a package it names as a module, and its other lines as text", () => {
+    const credit = lf([
+      `// @flow`,
+      `// Client modeled on openapi-fetch.`,
+      `const command = "npx openapi-typescript spec.yaml";`,
+      `function f(x: number): number { return x; }`,
+    ]);
+    const mention = (line: number, name: string): Finding => ({
+      file: "src/legacy.js",
+      line,
+      message: `This line names ${name}. Change it by hand.`,
+    });
+
+    // A moved project's comments report nothing; a string is reported on every run.
+    expect(rewriteSource("src/legacy.js", credit, ALL, NONE).findings).toEqual([mention(3, "openapi-typescript")]);
+    expect(rewriteSource("src/legacy.js", credit, ALL, ALL).findings).toEqual([
+      mention(2, "openapi-fetch"),
+      mention(3, "openapi-typescript"),
+    ]);
+    for (const quote of [`"`, `'`, "`"]) {
+      const imported = lf([
+        `const = 1;`,
+        `// openapi-fetch`,
+        `const { x } = require(${quote}openapi-fetch/dist/x.js${quote});`,
+      ]);
+      expect(rewriteSource("src/legacy.js", imported, ALL, NONE).findings, quote).toEqual([
+        {
+          file: "src/legacy.js",
+          line: 1,
+          message:
+            "The tool couldn't parse this file (Unexpected token), so it left it as it is. Change its imports of openapi-fetch by hand.",
+        },
+      ]);
+    }
+  });
+
   test("reports the error further into the file when neither decorator dialect parses it", () => {
     const text = lf([
       `import createClient from "openapi-fetch";`,
