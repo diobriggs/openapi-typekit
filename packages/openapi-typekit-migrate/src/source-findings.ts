@@ -8,9 +8,9 @@ import type {
 } from "@babel/types";
 import type { UpstreamName } from "./model.ts";
 import {
+  bindingScope,
   createModuleReads,
   declares,
-  innermostScope,
   isName,
   moduleOf,
   readModuleNode,
@@ -43,7 +43,7 @@ export function reportSourceFindings(program: Program, migrating: ReadonlySet<Up
   const reads = createModuleReads(migrating, report);
   const generators: GeneratorBinding[] = [];
   walk(program, (node, ancestors) => {
-    const scope = (): Node => innermostScope(ancestors, program);
+    const scope = (): Node => bindingScope(ancestors, program);
     readModuleNode(reads, node, scope);
     switch (node.type) {
       case "ImportDeclaration":

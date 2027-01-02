@@ -27,6 +27,9 @@ export type Report = (node: Node, message: string, docs: string) => void;
 /** The nodes that hold their own `const` and `let` declarations. */
 const SCOPE_TYPES: ReadonlySet<string> = new Set(["Program", "BlockStatement", "StaticBlock", "TSModuleBlock"]);
 
+/** The nodes apart from functions that hold their own `var` declarations. */
+const VAR_SCOPE_TYPES: ReadonlySet<string> = new Set(["Program", "StaticBlock", "TSModuleBlock"]);
+
 /** The package whose module object an expression gives, as one part of the code recognizes module objects. */
 type ModuleResolver = (expression: Node) => Target | undefined;
 
@@ -65,8 +68,8 @@ export function createModuleReads(migrating: ReadonlySet<UpstreamName>, report: 
  * Follows one node of the walk for what is read off module objects of migrating packages. A module object is a
  * namespace import, `import x = require()`, or what `require()`, `import()` or a test runner's `importActual` or
  * `requireActual` gives (awaited or not), used directly, through a variable, in a `.then` callback, or as what a mock
- * factory's `importOriginal()` gives inside the factory. `scope` gives the innermost node around this one that holds
- * its own declarations.
+ * factory's `importOriginal()` gives inside the factory. `scope` gives the part of the code a name declared at this
+ * node is visible in (`bindingScope`).
  */
 export function readModuleNode(reads: ModuleReads, node: Node, scope: () => Node): void {
   switch (node.type) {
@@ -193,7 +196,7 @@ function readOriginals(reads: ModuleReads, { name, target, factory }: OriginalLo
   walk(
     factory,
     (node, ancestors) => {
-      readModuleUse(reads, node, resolve, () => innermostScope(ancestors, factory));
+      readModuleUse(reads, node, resolve, () => bindingScope(ancestors, factory));
     },
     (node) => node !== factory && declares(node, name),
   );
@@ -255,9 +258,20 @@ function useOf(identifier: Node, parent: Node | undefined): "module" | "other" |
   return "other";
 }
 
-/** The innermost node around a node, given its ancestors, that holds its own declarations, or the walk's root. */
-export function innermostScope(ancestors: readonly Node[], root: Node): Node {
-  return ancestors.findLast((ancestor) => SCOPE_TYPES.has(ancestor.type)) ?? root;
+/**
+ * The part of the code a name declared at a node is visible in, given the node's ancestors: the innermost block for
+ * an import, `let` or `const`, and the whole function for a `var` (or the program, a class's static block or a
+ * namespace's body), as `declares` reads them. The walk's root when none of its ancestors is one.
+ */
+export function bindingScope(ancestors: readonly Node[], root: Node): Node {
+  const parent = ancestors.at(-1);
+  const hoisted = parent?.type === "VariableDeclaration" && parent.kind === "var";
+  const holds = hoisted ? holdsVar : (node: Node): boolean => SCOPE_TYPES.has(node.type);
+  return ancestors.findLast(holds) ?? root;
+}
+
+function holdsVar(node: Node): boolean {
+  return isFunction(node) || VAR_SCOPE_TYPES.has(node.type);
 }
 
 export function isName(node: Node | null | undefined, name: string): boolean {

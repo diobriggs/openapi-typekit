@@ -900,6 +900,36 @@ describe("rewriteSource", () => {
     ]);
   });
 
+  test("doesn't report names the new package has when a type reads them off the module", () => {
+    const text = lf([
+      `import * as fetchModule from "openapi-fetch";`,
+      `type Create = typeof fetchModule.createClient;`,
+      `type Options = fetchModule.ClientOptions;`,
+      `type Middleware = import("openapi-fetch").Middleware;`,
+      `export const pathBased = fetchModule.createPathBasedClient;`,
+    ]);
+    expect(rewriteSource("src/api.ts", text, ALL)).toEqual({
+      after: text.replaceAll(`"openapi-fetch"`, `"openapi-typekit-fetch"`),
+      reasons: ["Replaced openapi-fetch with openapi-typekit-fetch."],
+      findings: [],
+    });
+  });
+
+  test("follows a module bound with var in a block through its whole function", () => {
+    const text = lf([
+      `if (Math.random() > 0.5) { var createQueryClient = require("openapi-react-query"); }`,
+      `export const create = createQueryClient.default;`,
+      `function load() {`,
+      `  { var fetchModule = require("openapi-fetch"); }`,
+      `  return fetchModule.default;`,
+      `}`,
+    ]);
+    expect(findingsOf("src/api.ts", text).map((finding) => [finding.line, finding.docs])).toEqual([
+      [2, DOCS.reactQueryDifferences],
+      [5, DOCS.fetchDifferences],
+    ]);
+  });
+
   test("treats a var as declared for its whole function, not for its loop or block", () => {
     const text = lf([
       `import * as fetchModule from "openapi-fetch";`,
