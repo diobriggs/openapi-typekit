@@ -241,6 +241,48 @@ describe("rewriteManifest", () => {
     );
   });
 
+  it.each<[string, string, boolean]>([
+    ["a range that can't install the new version", ">=0.13 <0.18", true],
+    ["a range that allows the new version", ">=0.13", false],
+    ["any version", "*", false],
+  ])("keeps %s, and reports it only when it provably excludes the new version", (_, range, reported) => {
+    const result = rewriteManifest(
+      workspaceOf(json({ peerDependencies: { "openapi-fetch": range } })),
+      ALL,
+      scope(ALL),
+    );
+
+    expect(result.after).toBe(json({ peerDependencies: { "openapi-typekit-fetch": range } }));
+    expect(result.findings).toEqual(
+      reported
+        ? [
+            {
+              file: "package.json",
+              line: 3,
+              message: `openapi-typekit-fetch's range ${range} doesn't allow ${FETCH}. Change it to one that does.`,
+            },
+          ]
+        : [],
+    );
+  });
+
+  test("reports a new package's range that excludes its version on every run, and says nothing of one it can't read", () => {
+    const manifest = json({
+      dependencies: { "openapi-typekit-fetch": ">=0.13 <0.18", "openapi-typekit-react-query": "latest" },
+      devDependencies: { "openapi-typekit": `^${TYPEKIT}` },
+    });
+    const result = rewriteManifest(workspaceOf(manifest), NONE, scope(NONE));
+
+    expect(result.after).toBe(manifest);
+    expect(result.findings).toEqual([
+      {
+        file: "package.json",
+        line: 3,
+        message: `openapi-typekit-fetch's range >=0.13 <0.18 doesn't allow ${FETCH}. Change it to one that does.`,
+      },
+    ]);
+  });
+
   it.each<[string, Record<string, unknown>, Record<string, unknown>, string[]]>([
     [
       "dependencies over devDependencies",
@@ -899,6 +941,31 @@ describe("rewritePnpmWorkspace", () => {
     expect(result.after).toBe("catalog:\n  openapi-typekit-fetch: github:openapi-ts/openapi-typescript#v1 # a fork\n");
     expect(result.findings.map((finding) => finding.message)).toEqual([
       `Kept "github:openapi-ts/openapi-typescript#v1" as the version of openapi-typekit-fetch in the catalog, ${KEPT_BECAUSE}. Make sure it allows openapi-typekit-fetch ${FETCH}.`,
+    ]);
+  });
+
+  test("reports a catalog range that excludes the new version, when it moves and on every run after", () => {
+    const before = [
+      "catalog:",
+      '  openapi-fetch: ">=0.13 <0.18"',
+      "  openapi-typekit: ~2.0.0",
+      "  openapi-typekit-react-query: ~0.9.0",
+      "",
+    ].join("\n");
+    const result = rewritePnpmWorkspace("pnpm-workspace.yaml", before, scope(ALL));
+
+    expect(result.after).toBe(before.replace("openapi-fetch:", "openapi-typekit-fetch:"));
+    expect(result.findings).toEqual([
+      {
+        file: "pnpm-workspace.yaml",
+        line: 2,
+        message: `openapi-typekit-fetch's range >=0.13 <0.18 doesn't allow ${FETCH}. Change it to one that does.`,
+      },
+      {
+        file: "pnpm-workspace.yaml",
+        line: 4,
+        message: `openapi-typekit-react-query's range ~0.9.0 doesn't allow ${REACT_QUERY}. Change it to one that does.`,
+      },
     ]);
   });
 

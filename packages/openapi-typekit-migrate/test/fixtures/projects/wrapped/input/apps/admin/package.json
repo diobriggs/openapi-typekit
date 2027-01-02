@@ -6,6 +6,6 @@
     "openapi-typescript-helpers": "^0.1.0"
   },
   "peerDependencies": {
-    "openapi-fetch": "*"
+    "openapi-fetch": ">=0.13 <0.18"
   }
 }

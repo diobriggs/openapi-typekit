@@ -648,7 +648,7 @@ describe("rewriteSource", () => {
       text.replace("import createClient, { mergeHeaders }", "import { createClient, mergeHeaders }"),
     );
     expect(result.reasons).toEqual([
-      "Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.",
+      "Used createClient in place of the default import of openapi-typekit-fetch, which has no default export.",
     ]);
     expect(result.findings).toEqual([
       {
@@ -664,6 +664,24 @@ describe("rewriteSource", () => {
         docs: DOCS.fetchDifferences,
       },
     ]);
+  });
+
+  test("names the new package in what it reports of an import that names it already", () => {
+    const text = `import createClient, * as fetchModule from "openapi-typekit-fetch";\n`;
+
+    expect(rewriteSource("src/api.ts", text, ALL)).toEqual({
+      after: text,
+      reasons: [],
+      findings: [
+        {
+          file: "src/api.ts",
+          line: 1,
+          message:
+            'This import takes a default import and the namespace of openapi-typekit-fetch together, but openapi-typekit-fetch has no default export. Split it into `import { createClient } from "openapi-typekit-fetch"` and `import * as fetchModule from "openapi-typekit-fetch"`.',
+          docs: DOCS.fetchDifferences,
+        },
+      ],
+    });
   });
 
   test("repeats defaultNonNullable on openapi-typekit's Node API, but not a hook, which may be rewritten already", () => {

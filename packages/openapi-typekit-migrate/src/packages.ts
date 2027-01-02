@@ -4,6 +4,11 @@ import { VERSIONS } from "./versions.generated.ts";
 /** A package of openapi-typekit's, so the version table has its version. */
 export type TypekitName = keyof typeof VERSIONS;
 
+/** Whether a package is one of openapi-typekit's, so the version table has its version. */
+export function isTypekitName(name: string): name is TypekitName {
+  return Object.hasOwn(VERSIONS, name);
+}
+
 /** The package that takes each upstream package's place, or `undefined` for the one that has no package of its own. */
 export const REPLACEMENTS: Readonly<Record<UpstreamName, TypekitName | undefined>> = {
   "openapi-typescript": "openapi-typekit",

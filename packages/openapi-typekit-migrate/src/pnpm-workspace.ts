@@ -1,11 +1,13 @@
 import {
   describeChange,
-  keptRangeMessage,
+  excludedRangeFinding,
+  keptVersionFinding,
   planDependencies,
   planOverride,
   type Replacement,
 } from "./dependency-rules.ts";
 import type { Finding, ProjectScope } from "./model.ts";
+import { isTypekitName } from "./packages.ts";
 import { applyEdits, physicalLines, type TextEdit } from "./text-edits.ts";
 import {
   blockLines,
@@ -139,7 +141,10 @@ function rewriteCatalog(rewrite: Rewrite, block: Entry, list: string): void {
   );
   for (const entry of entries) {
     const change = changes.get(entry.key.text);
-    if (change === undefined) continue;
+    if (change === undefined) {
+      reportExcludedRange(rewrite, entry);
+      continue;
+    }
     const kept = rewrite.project.keptAnywhere.has(change.from);
     if (change.kind === "remove") {
       if (kept) continue;
@@ -153,10 +158,16 @@ function rewriteCatalog(rewrite: Rewrite, block: Entry, list: string): void {
       rewrite.reasons.push(describeChange(change, list));
       rewrite.edits.push(...replacementEdits(entry, change));
     }
-    if (change.range === undefined) {
-      rewrite.findings.push({ file: rewrite.file, line: entry.line + 1, message: keptRangeMessage(change, list) });
-    }
+    const finding = change.range === undefined ? keptVersionFinding(change, list) : undefined;
+    if (finding !== undefined) rewrite.findings.push({ file: rewrite.file, line: entry.line + 1, message: finding });
   }
+}
+
+/** Reports an openapi-typekit package a catalog lists already whose range can't install its current version. */
+function reportExcludedRange(rewrite: Rewrite, entry: ScalarEntry): void {
+  const name = entry.key.text;
+  const finding = isTypekitName(name) ? excludedRangeFinding(name, entry.value.text) : undefined;
+  if (finding !== undefined) rewrite.findings.push({ file: rewrite.file, line: entry.line + 1, message: finding });
 }
 
 /** The edits that make an entry its replacement's: the key, and the version when the old range's style carries over. */

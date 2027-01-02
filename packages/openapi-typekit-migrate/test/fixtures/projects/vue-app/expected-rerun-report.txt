@@ -1,6 +1,4 @@
 Needs you
-  README.md:3
-    This line names openapi-fetch. Change it by hand.
   src/headers.ts:1
     openapi-typekit-fetch doesn't export mergeHeaders. openapi-typekit-fetch keeps this internal; merge headers with the Headers API.
     See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.

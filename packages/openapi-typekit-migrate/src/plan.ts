@@ -8,7 +8,8 @@ import { listOf, mentions } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
 import { pnpmCatalogs, rewritePnpmWorkspace } from "./pnpm-workspace.ts";
 import type { Project, Workspace } from "./project.ts";
-import { fileScope, projectScopeOf, type Scope } from "./scope.ts";
+import { fileScope, projectScopeOf } from "./file-scope.ts";
+import type { Scope } from "./scope.ts";
 import { isSourceFile } from "./script-blocks.ts";
 import { rewriteSource } from "./sources.ts";
 

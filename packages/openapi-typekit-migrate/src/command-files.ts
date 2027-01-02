@@ -103,6 +103,14 @@ export function otherMentions(file: string, text: string, migrating: ReadonlySet
   }));
 }
 
+/**
+ * Whether a file is prose in docs (`*.md`), whose mentions neither run nor resolve a package: a credit line or a
+ * history note that can stay once a project has moved.
+ */
+export function isProse(file: string): boolean {
+  return /\.md$/i.test(file);
+}
+
 /** Whether `otherMentions` reads a file: a command file, or one of the kinds in `MENTION_FILES` it doesn't leave out. */
 export function readsMentions(file: string): boolean {
   if (commandFileKind(file) !== undefined) return true;

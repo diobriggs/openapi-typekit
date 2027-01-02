@@ -1,14 +1,7 @@
 import { listOf } from "./mentions.ts";
-import type { Finding, ProjectScope, UpstreamName } from "./model.ts";
-import { DOCS, FIRST_MIGRATED_GENERATOR, packageReplacing, UPSTREAM_NAMES } from "./packages.ts";
-import {
-  DEPENDENCY_SECTIONS,
-  installedManifest,
-  isRecord,
-  owningWorkspace,
-  type Project,
-  type Workspace,
-} from "./project.ts";
+import type { Finding, UpstreamName } from "./model.ts";
+import { DOCS, FIRST_MIGRATED_GENERATOR, UPSTREAM_NAMES } from "./packages.ts";
+import { DEPENDENCY_SECTIONS, installedManifest, isRecord, type Project, type Workspace } from "./project.ts";
 import { isBelow, minVersionOfRange } from "./semver.ts";
 
 /** What the tool may change, workspace by workspace, and what it found or wants to say about that. */
@@ -21,7 +14,11 @@ export interface Scope {
 }
 
 /** Packages that wrap openapi-fetch's client block the packages built on it as well. */
-const BUILT_ON_FETCH: readonly UpstreamName[] = ["openapi-fetch", "openapi-react-query", "openapi-typescript-helpers"];
+export const BUILT_ON_FETCH: readonly UpstreamName[] = [
+  "openapi-fetch",
+  "openapi-react-query",
+  "openapi-typescript-helpers",
+];
 
 const FLOORS = {
   fetchTypeScript: "5.2.0",
@@ -57,7 +54,7 @@ function generatorVersion(workspace: Workspace): string | undefined {
   return undefined;
 }
 
-function dependencyNames(workspace: Workspace): string[] {
+export function dependencyNames(workspace: Workspace): string[] {
   const names = new Set<string>();
   for (const section of DEPENDENCY_SECTIONS) {
     const entries = workspace.manifest[section];
@@ -206,66 +203,5 @@ export function planScope(project: Project, nodeVersion: string): Scope {
     migrating: (workspace) => migrations.get(workspace) ?? new Set(),
     findings,
     notes: notesFor(migrations),
-  };
-}
-
-/**
- * What the project's workspaces do with each upstream package, for the settings they share, with the packages each
- * pnpm catalog lists.
- */
-export function projectScopeOf(
-  project: Project,
-  scope: Scope,
-  catalogs: ReadonlyMap<string, ReadonlySet<string>>,
-): ProjectScope {
-  const migratingAnywhere = new Set<UpstreamName>();
-  const keptAnywhere = new Set<UpstreamName>();
-  for (const workspace of project.workspaces) {
-    const migrating = scope.migrating(workspace);
-    for (const name of workspace.declared) (migrating.has(name) ? migratingAnywhere : keptAnywhere).add(name);
-    for (const name of movedAlready(workspace)) migratingAnywhere.add(name);
-  }
-  return { migratingAnywhere, keptAnywhere, catalogs };
-}
-
-/**
- * The upstream packages a workspace has moved already: it declares the replacement and not the package itself, as
- * `--write` leaves it. It still counts as moving them, so a second run finishes what an interrupted one left and
- * repeats what is left for the person.
- */
-function movedAlready(workspace: Workspace): UpstreamName[] {
-  const names = new Set(dependencyNames(workspace));
-  return UPSTREAM_NAMES.filter((name) => !workspace.declared.has(name) && names.has(packageReplacing(name)));
-}
-
-/**
- * The upstream packages the tool moves in each file. A file follows its workspace (the nearest package.json above it),
- * so a package that workspace keeps stays as it is in its files, and while it keeps openapi-fetch, so do the packages
- * built on it. A package the workspace has moved already counts as moving (see `movedAlready`). A package the
- * workspace doesn't declare reaches the file through another workspace's install, as a hoisted package or a root
- * workflow's step into a workspace does, so it moves when the project moves it: some workspace moves it and none keeps
- * it. A file below no package.json moves every package no workspace keeps, since nothing in the project installs it
- * for that file.
- */
-export function fileScope(
-  project: Project,
-  scope: Scope,
-  shared: ProjectScope,
-): (file: string) => ReadonlySet<UpstreamName> {
-  const unowned: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES.filter((name) => !shared.keptAnywhere.has(name)));
-  const movedByProject = [...shared.migratingAnywhere].filter((name) => !shared.keptAnywhere.has(name));
-  const byWorkspace = new Map<Workspace, ReadonlySet<UpstreamName>>();
-  return (file) => {
-    const workspace = owningWorkspace(project, file);
-    if (workspace === undefined) return unowned;
-    let migrating = byWorkspace.get(workspace);
-    if (migrating === undefined) {
-      const own = scope.migrating(workspace);
-      const keepsFetch = workspace.declared.has("openapi-fetch") && !own.has("openapi-fetch");
-      const added = [...movedAlready(workspace), ...movedByProject.filter((name) => !workspace.declared.has(name))];
-      migrating = new Set([...own, ...added.filter((name) => !(keepsFetch && BUILT_ON_FETCH.includes(name)))]);
-      byWorkspace.set(workspace, migrating);
-    }
-    return migrating;
   };
 }

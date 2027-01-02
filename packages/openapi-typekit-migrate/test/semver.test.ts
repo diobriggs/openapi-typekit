@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersions, isBelow, minVersionOfRange } from "../src/semver.ts";
+import { allowsVersion, compareVersions, isBelow, minVersionOfRange } from "../src/semver.ts";
 
 describe("compareVersions", () => {
   it("compares numerically, not as text", () => {
@@ -51,5 +51,84 @@ describe("minVersionOfRange", () => {
     ["latest", undefined],
   ])("reads %s", (range, expected) => {
     expect(minVersionOfRange(range)).toBe(expected);
+  });
+});
+
+describe("allowsVersion", () => {
+  it.each<[string, string, boolean | undefined]>([
+    // Any version.
+    ["*", "1.1.0", true],
+    ["x", "1.1.0", true],
+    ["", "1.1.0", true],
+    ["  ", "1.1.0", true],
+    // Exact versions, with `=` or `v`.
+    ["1.1.0", "1.1.0", true],
+    ["=1.1.0", "1.1.0", true],
+    ["v1.1.0", "1.1.0", true],
+    ["= v1.1.0", "1.1.0", true],
+    ["1.0.9", "1.1.0", false],
+    // Caret.
+    ["^1.0.0", "1.1.0", true],
+    ["^1.2.0", "1.1.0", false],
+    ["^0.17.0", "1.1.0", false],
+    ["^0.17.0", "0.17.4", true],
+    ["^0.17.0", "0.18.0", false],
+    ["^0.0.3", "0.0.4", false],
+    ["^0.0.3", "0.0.3", true],
+    ["^1", "1.9.0", true],
+    ["^0.x", "0.9.0", true],
+    ["^0.x", "1.0.0", false],
+    ["^1.x", "2.0.0", false],
+    // Tilde, and `~>`.
+    ["~1.1.0", "1.1.9", true],
+    ["~1.0.0", "1.1.0", false],
+    ["~1", "1.9.0", true],
+    ["~1.1", "1.2.0", false],
+    ["~>1.1.0", "1.1.2", true],
+    // Comparators, with or without a space and a `v`.
+    [">=0.13 <0.18", "1.1.0", false],
+    [">=0.13 <0.18", "0.17.0", true],
+    [">= 0.13.0 < 0.18.0", "0.18.0", false],
+    [">=v1.0.0", "1.1.0", true],
+    [">1.1.0", "1.1.0", false],
+    [">1.1", "1.1.9", false],
+    [">1.1", "1.2.0", true],
+    [">1", "1.9.0", false],
+    ["<1.1.0", "1.1.0", false],
+    ["<1.2", "1.1.9", true],
+    ["<=1.1", "1.1.9", true],
+    ["<=1.1", "1.2.0", false],
+    ["<=1.1.0", "1.1.0", true],
+    ["<1", "0.9.0", true],
+    // X-ranges.
+    ["1", "1.1.0", true],
+    ["1.x", "1.1.0", true],
+    ["1.1.*", "1.1.5", true],
+    ["1.0.x", "1.1.0", false],
+    ["0", "1.0.0", false],
+    // Hyphen ranges.
+    ["1.0.0 - 1.1.0", "1.1.0", true],
+    ["1.0.0 - 1.0.9", "1.1.0", false],
+    ["1 - 1.1", "1.1.9", true],
+    ["1.2 - 2", "2.9.0", true],
+    ["0.13 - 0.17", "1.1.0", false],
+    // Alternatives.
+    ["^0.17.0 || ^1.0.0", "1.1.0", true],
+    ["^0.13.0 || ^0.17.0", "1.1.0", false],
+    ["^0.17.0 || latest", "1.1.0", undefined],
+    ["latest || ^1.0.0", "1.1.0", true],
+    // What it can't read, or what names no version range.
+    ["latest", "1.1.0", undefined],
+    ["workspace:*", "1.1.0", undefined],
+    ["catalog:", "1.1.0", undefined],
+    ["npm:openapi-typekit-fetch@^1.0.0", "1.1.0", undefined],
+    ["https://example.com/pkg.tgz", "1.1.0", undefined],
+    ["github:diobriggs/openapi-typekit#main", "1.1.0", undefined],
+    ["file:../fetch", "1.1.0", undefined],
+    [">=1.0.0 <", "1.1.0", undefined],
+    ["^1.0.0-beta.1", "1.1.0", true],
+    ["^1.0.0", "1.1.0-beta.1", undefined],
+  ])("%s allows %s: %s", (range, version, allowed) => {
+    expect(allowsVersion(range, version)).toBe(allowed);
   });
 });

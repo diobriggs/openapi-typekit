@@ -47,6 +47,9 @@ const FIXTURES: readonly Fixture[] = [
   { name: "pnpm-monorepo", reference: ["packages/api"], complete: false },
   { name: "vue-app", reference: [], complete: false },
   { name: "node-api", reference: ["."], complete: false },
+  // apps/admin's peer range >=0.13 <0.18 can't install openapi-typekit-fetch 1.1.0, so it is reported on every run: on
+  // line 9 before --write, and on line 8 once the helpers above it are gone. A range the new version satisfies, such
+  // as "*", needs nothing from the person, so it would be reported on neither run.
   { name: "wrapped", reference: [], complete: false },
   { name: "generator-6", reference: [], complete: false },
 ];
@@ -274,14 +277,16 @@ describe("migrate", () => {
       '    "openapi-fetch": "^0.17.0"',
       "  },",
       '  "peerDependencies": {',
-      '    "openapi-fetch": "*"',
+      '    "openapi-fetch": ">=0.13 <0.18"',
       "  }",
       "}",
       "",
     ].join("\n");
     const root = await createProject({ "package.json": manifest }, { git: true, commit: true });
     const keptRange = (outcome: MigrationOutcome): (number | undefined)[] =>
-      outcome.findings.filter((finding) => finding.message.startsWith('Kept "*"')).map((finding) => finding.line);
+      outcome.findings
+        .filter((finding) => finding.message.startsWith("openapi-typekit-fetch's range"))
+        .map((finding) => finding.line);
 
     expect(keptRange(await migrate(options(root)))).toEqual([7]);
     expect(keptRange(await migrate(options(root, { write: true })))).toEqual([6]);
@@ -335,6 +340,25 @@ describe("migrate", () => {
     await migrate(options(root, { onProgress: (message) => progress.push(message) }));
 
     expect(progress).toEqual(["Regenerating src/api.d.ts"]);
+  });
+
+  it("has nothing to change in a project that only ever used the new packages, whatever its docs credit", async () => {
+    const root = await createProject(
+      {
+        "package.json": json({
+          dependencies: { "openapi-typekit-fetch": "^1.1.0" },
+          devDependencies: { "openapi-typekit": "^2.0.1" },
+        }),
+        "README.md": "# app\n\nTypes by openapi-typekit, which follows openapi-typescript and openapi-fetch.\n",
+        "src/api.ts": 'import { createClient } from "openapi-typekit-fetch";\n',
+      },
+      { git: true, commit: true },
+    );
+
+    const outcome = await migrate(options(root));
+
+    expect(renderReport(outcome, false)).toBe("Nothing to change.\n");
+    expect(exitCodeFor(outcome)).toBe(0);
   });
 
   it("skips the install without a lockfile", async () => {

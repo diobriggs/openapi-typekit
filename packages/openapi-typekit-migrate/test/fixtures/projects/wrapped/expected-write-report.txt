@@ -9,7 +9,7 @@ Changed
 
 Needs you
   apps/admin/package.json:8
-    Kept "*" as the version of openapi-typekit-fetch in peerDependencies, because the tool only rewrites caret, tilde and exact versions. Make sure it allows openapi-typekit-fetch 1.1.0.
+    openapi-typekit-fetch's range >=0.13 <0.18 doesn't allow 1.1.0. Change it to one that does.
   apps/web/package.json
     swr-openapi wraps openapi-fetch, so openapi-fetch and openapi-typescript-helpers stay as they are in this workspace.
   package.json:8

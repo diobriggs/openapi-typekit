@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { loadProject } from "../src/project.ts";
-import { fileScope, planScope, projectScopeOf } from "../src/scope.ts";
+import { fileScope, projectScopeOf } from "../src/file-scope.ts";
+import { planScope } from "../src/scope.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -280,6 +281,37 @@ describe("fileScope", () => {
       "openapi-react-query",
       "openapi-typescript-helpers",
     ]);
-    expect(moved("scripts/check.ts")).toEqual(["openapi-react-query", "openapi-typescript-helpers"]);
+    // The root declares none of them, and while openapi-fetch stays in the project, so do the packages built on it.
+    expect(moved("scripts/check.ts")).toEqual([]);
+  });
+
+  it("keeps openapi-react-query and the helpers out of a file below no package.json while openapi-fetch stays", async () => {
+    const { moved } = await scopesOf({
+      "apps/web/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0", "swr-openapi": "^5.1.0" } }),
+      "apps/admin/package.json": json({
+        dependencies: { "openapi-fetch": "^0.17.0", "openapi-react-query": "^0.5.4" },
+        devDependencies: { "openapi-typescript": "^7.13.0" },
+      }),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0"),
+      "_node_modules/openapi-typescript/package.json": pkg("openapi-typescript", "7.13.0"),
+      "_node_modules/swr-openapi/package.json": pkg("swr-openapi", "5.1.0", {
+        peerDependencies: { "openapi-fetch": "0.13.x" },
+      }),
+    });
+
+    expect(moved("scripts/check.ts")).toEqual(["openapi-typescript"]);
+  });
+
+  it("reports prose in docs only while a workspace still declares the old package", async () => {
+    const declared = await scopesOf({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "_node_modules/openapi-fetch/package.json": pkg("openapi-fetch", "0.17.0"),
+    });
+    const moved = await scopesOf({ "package.json": json({ dependencies: { "openapi-typekit-fetch": "^1.1.0" } }) });
+
+    expect(declared.moved("README.md")).toEqual(["openapi-fetch"]);
+    expect(moved.moved("README.md")).toEqual([]);
+    expect(moved.moved("docs/setup.md")).toEqual([]);
+    expect(moved.moved("Dockerfile")).toEqual(["openapi-fetch", "openapi-typescript-helpers"]);
   });
 });

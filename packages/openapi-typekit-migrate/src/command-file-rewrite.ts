@@ -24,6 +24,10 @@ interface Rewrite {
   readonly generatorRuns: GeneratorRun[];
 }
 
+/** Where a command runs: a folder in the project, outside it, or somewhere the tool can't place. */
+type RunFolder =
+  { readonly kind: "inside"; readonly folder: string } | { readonly kind: "outside" } | { readonly kind: "unknown" };
+
 const GENERATOR: UpstreamName = "openapi-typescript";
 
 /**
@@ -65,29 +69,8 @@ export function rewriteCommandFile(
 
 /** Lists the generator calls of a command the tool read, and reports the ones it leaves to the person. */
 function recordCalls(rewrite: Rewrite, location: CommandLocation, result: CommandLineResult): void {
-  const folder = result.generatorCalls.length === 0 ? undefined : runFolder(rewrite.file, location);
-  for (const call of result.generatorCalls) {
-    const attached = attachedOutputFlag(call.args);
-    if (attached !== undefined) {
-      report(
-        rewrite,
-        location,
-        `This command names its output as ${attached}, which openapi-typekit refuses. Change it to -o ${attached.slice(2)}, then regenerate the types from the command yourself.`,
-      );
-    } else if (folder === undefined) {
-      report(
-        rewrite,
-        location,
-        `This step runs in ${location.workingDirectory ?? "."}, outside the project, so the tool didn't run its command. Regenerate its types yourself.`,
-      );
-    } else {
-      rewrite.generatorRuns.push({
-        cwd: folder,
-        ...call,
-        output: runOutput(folder, call.args),
-        source: { file: rewrite.file, line: location.line },
-      });
-    }
+  if (result.generatorCalls.length > 0) {
+    recordRuns(rewrite, location, result.generatorCalls, runFolder(rewrite.file, location));
   }
   if (!result.readable) {
     const names = listOf(namedPackages(rewrite, location));
@@ -99,6 +82,45 @@ function recordCalls(rewrite: Rewrite, location: CommandLocation, result: Comman
       location,
       "Regenerate the types from this command yourself, because the tool can't run the generator the way it's called.",
     );
+  }
+}
+
+/** Lists each generator call as a run in the folder the command runs in, or reports why it can't run. */
+function recordRuns(
+  rewrite: Rewrite,
+  location: CommandLocation,
+  calls: CommandLineResult["generatorCalls"],
+  place: RunFolder,
+): void {
+  const written = location.workingDirectory ?? ".";
+  for (const call of calls) {
+    const attached = attachedOutputFlag(call.args);
+    if (attached !== undefined) {
+      report(
+        rewrite,
+        location,
+        `This command names its output as ${attached}, which openapi-typekit refuses. Change it to -o ${attached.slice(2)}, then regenerate the types from the command yourself.`,
+      );
+    } else if (place.kind === "outside") {
+      report(
+        rewrite,
+        location,
+        `This step runs in ${written}, outside the project, so the tool didn't run its command. Regenerate its types yourself.`,
+      );
+    } else if (place.kind === "unknown") {
+      report(
+        rewrite,
+        location,
+        `The tool can't tell which folder ${written} is, so it didn't run this step's command. Regenerate its types yourself.`,
+      );
+    } else {
+      rewrite.generatorRuns.push({
+        cwd: place.folder,
+        ...call,
+        output: runOutput(place.folder, call.args),
+        source: { file: rewrite.file, line: location.line },
+      });
+    }
   }
 }
 
@@ -120,16 +142,18 @@ function namedPackages(rewrite: Rewrite, location: CommandLocation): UpstreamNam
 }
 
 /**
- * The folder a command runs in, relative to the project root, or undefined when that is outside the project. A
- * workflow runs from the root of the checkout, which the project root is taken to be. A `working-directory` written
- * as an absolute path, in either the POSIX or the Windows form, is a place on the runner, not in the project.
+ * The folder a command runs in, relative to the project root. A workflow runs from the root of the checkout, which the
+ * project root is taken to be. A `working-directory` written as an absolute path, in either the POSIX or the Windows
+ * form, or one that climbs out of the root, is outside the project. One that starts at the home folder (`~`), or at a
+ * drive's current folder on Windows (`C:work`), depends on the runner, so the tool can't place it.
  */
-function runFolder(file: string, location: CommandLocation): string | undefined {
-  if (commandFileKind(file) !== "workflow") return path.posix.dirname(file);
+function runFolder(file: string, location: CommandLocation): RunFolder {
+  if (commandFileKind(file) !== "workflow") return { kind: "inside", folder: path.posix.dirname(file) };
   const written = location.workingDirectory ?? ".";
-  if (path.posix.isAbsolute(written) || path.win32.isAbsolute(written)) return undefined;
+  if (written.startsWith("~") || /^[A-Za-z]:(?![\\/])/.test(written)) return { kind: "unknown" };
+  if (path.posix.isAbsolute(written) || path.win32.isAbsolute(written)) return { kind: "outside" };
   const folder = path.posix.join(".", written).replace(/(?<=.)\/+$/, "");
-  return folder === ".." || folder.startsWith("../") ? undefined : folder;
+  return folder === ".." || folder.startsWith("../") ? { kind: "outside" } : { kind: "inside", folder };
 }
 
 function report(rewrite: Rewrite, location: CommandLocation, message: string): void {

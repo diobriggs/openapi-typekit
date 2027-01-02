@@ -52,4 +52,20 @@ describe("rewriteCommandFile", () => {
       },
     ]);
   });
+
+  it.each([
+    ["a home folder", "~/app"],
+    ["a Windows folder relative to a drive's current folder", "C:work"],
+  ])("reports a step in %s as a folder it can't place, and doesn't run it", (_, workingDirectory) => {
+    const result = rewriteCommandFile(WORKFLOW, workflow(workingDirectory), GENERATOR_ONLY);
+
+    expect(result.generatorRuns).toEqual([]);
+    expect(result.findings).toEqual([
+      {
+        file: WORKFLOW,
+        line: 6,
+        message: `The tool can't tell which folder ${workingDirectory} is, so it didn't run this step's command. Regenerate its types yourself.`,
+      },
+    ]);
+  });
 });

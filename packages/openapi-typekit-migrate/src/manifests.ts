@@ -1,12 +1,11 @@
-import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import {
   describeChange,
-  keptRangeMessage,
+  excludedRangeFinding,
+  keptVersionFinding,
   planDependencies,
   resolvedByCatalog,
   type DependencyChange,
 } from "./dependency-rules.ts";
-import { attachedOutputFlag, runOutput } from "./generator-args.ts";
 import {
   applyJsonChanges,
   jsonValueOf,
@@ -14,17 +13,15 @@ import {
   parseJson,
   replaceString,
   valueAt,
-  type JsonChanges,
-  type JsonMember,
   type JsonObject,
-  type JsonString,
-  type JsonValue,
 } from "./json-edit.ts";
 import { rewriteOverrides } from "./manifest-overrides.ts";
-import { listOf, mentions } from "./mentions.ts";
+import { report, touchesDuplicate, type ManifestRewrite } from "./manifest-rewrite.ts";
+import { rewriteScripts } from "./manifest-scripts.ts";
 import type { Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
+import { isTypekitName } from "./packages.ts";
 import { DEPENDENCY_SECTIONS, type Workspace } from "./project.ts";
-import { lineAt, physicalLines, type TextRange } from "./text-edits.ts";
+import { physicalLines } from "./text-edits.ts";
 
 /** What rewriting one `package.json` gives. */
 export interface ManifestResult {
@@ -44,26 +41,6 @@ interface SectionPlan {
   readonly changes: Map<string, DependencyChange>;
 }
 
-/** A script and what rewriting its command gives. */
-interface ScriptRewrite {
-  readonly member: JsonMember;
-  readonly command: JsonString;
-  readonly result: CommandLineResult;
-}
-
-/** What the steps of one manifest's rewrite share and collect on the way. */
-interface Rewrite {
-  readonly workspace: Workspace;
-  readonly migrating: ReadonlySet<UpstreamName>;
-  readonly project: ProjectScope;
-  readonly root: JsonValue;
-  readonly lines: readonly TextRange[];
-  readonly changes: JsonChanges;
-  readonly reasons: string[];
-  readonly findings: Finding[];
-  readonly generatorRuns: GeneratorRun[];
-}
-
 /** The sections that install a package for development, each kept over the ones after it when two list one package. */
 const INSTALLING_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 
@@ -80,7 +57,7 @@ export function rewriteManifest(
   project: ProjectScope,
 ): ManifestResult {
   const text = workspace.manifestText;
-  const rewrite: Rewrite = {
+  const rewrite: ManifestRewrite = {
     workspace,
     migrating,
     project,
@@ -92,6 +69,7 @@ export function rewriteManifest(
     generatorRuns: [],
   };
   rewriteDependencies(rewrite);
+  reportExcludedRanges(rewrite);
   rewriteOverrides(rewrite.root, project, {
     remove: (target, reason) => {
       rewrite.changes.removed.add(target);
@@ -115,7 +93,7 @@ export function rewriteManifest(
  * Plans every dependency section, settles the plans across sections, then replaces the upstream entries in place
  * and follows the peer dependencies in peerDependenciesMeta.
  */
-function rewriteDependencies(rewrite: Rewrite): void {
+function rewriteDependencies(rewrite: ManifestRewrite): void {
   const plans = new Map<DependencySection, SectionPlan>();
   for (const section of DEPENDENCY_SECTIONS) {
     const entries = valueAt(rewrite.root, [section]);
@@ -140,9 +118,10 @@ function rewriteDependencies(rewrite: Rewrite): void {
       }
       replaceString(rewrite.changes, member.key, change.to);
       if (change.range === undefined) {
-        if (!resolvedByCatalog(change, rewrite.project.catalogs)) {
-          report(rewrite, member, keptRangeMessage(change, section));
-        }
+        const finding = resolvedByCatalog(change, rewrite.project.catalogs)
+          ? undefined
+          : keptVersionFinding(change, section);
+        if (finding !== undefined) report(rewrite, member, finding);
       } else if (member.value.kind === "string") {
         replaceString(rewrite.changes, member.value, change.range);
       }
@@ -152,11 +131,28 @@ function rewriteDependencies(rewrite: Rewrite): void {
 }
 
 /**
+ * Reports each openapi-typekit package the manifest lists already whose range can't install its current version, on
+ * every run, since nothing else would say so once the upstream packages are gone.
+ */
+function reportExcludedRanges(rewrite: ManifestRewrite): void {
+  for (const section of DEPENDENCY_SECTIONS) {
+    const entries = valueAt(rewrite.root, [section]);
+    if (entries?.kind !== "object") continue;
+    for (const member of entries.members) {
+      const name = member.key.value;
+      if (!isTypekitName(name)) continue;
+      const finding = excludedRangeFinding(name, jsonValueOf(rewrite.workspace.manifestText, member.value));
+      if (finding !== undefined) report(rewrite, member, finding);
+    }
+  }
+}
+
+/**
  * Turns a replacement into a removal when a section before it in `INSTALLING_SECTIONS` will list the same package. A
  * package `dependencies` lists is installed for development too, and devDependencies is kept over
  * optionalDependencies, so the rewrite never lists one new package in two sections.
  */
-function settleAcrossSections(rewrite: Rewrite, plans: ReadonlyMap<DependencySection, SectionPlan>): void {
+function settleAcrossSections(rewrite: ManifestRewrite, plans: ReadonlyMap<DependencySection, SectionPlan>): void {
   const earlier: (readonly [DependencySection, ReadonlySet<string>])[] = [];
   for (const section of INSTALLING_SECTIONS) {
     const plan = plans.get(section);
@@ -173,7 +169,11 @@ function settleAcrossSections(rewrite: Rewrite, plans: ReadonlyMap<DependencySec
 }
 
 /** The packages a section lists once its planned changes are made. */
-function namesAfter(rewrite: Rewrite, section: DependencySection, plan: SectionPlan | undefined): ReadonlySet<string> {
+function namesAfter(
+  rewrite: ManifestRewrite,
+  section: DependencySection,
+  plan: SectionPlan | undefined,
+): ReadonlySet<string> {
   const entries = valueAt(rewrite.root, [section]);
   if (entries?.kind !== "object") return new Set();
   return new Set(
@@ -186,7 +186,7 @@ function namesAfter(rewrite: Rewrite, section: DependencySection, plan: SectionP
 }
 
 /** Renames or removes each peerDependenciesMeta entry the way its peer dependency went. */
-function rewritePeerMeta(rewrite: Rewrite, peerChanges: ReadonlyMap<string, DependencyChange>): void {
+function rewritePeerMeta(rewrite: ManifestRewrite, peerChanges: ReadonlyMap<string, DependencyChange>): void {
   const meta = valueAt(rewrite.root, ["peerDependenciesMeta"]);
   if (meta?.kind !== "object") return;
   const touched = [...peerChanges.keys()].filter((name) => memberOf(meta, name) !== undefined);
@@ -202,104 +202,4 @@ function rewritePeerMeta(rewrite: Rewrite, peerChanges: ReadonlyMap<string, Depe
       rewrite.reasons.push(`Removed ${name} from peerDependenciesMeta.`);
     }
   }
-}
-
-/** Rewrites the commands in each script where they are written, and lists the generator calls the tool can run. */
-function rewriteScripts(rewrite: Rewrite): void {
-  const scripts = valueAt(rewrite.root, ["scripts"]);
-  if (scripts?.kind !== "object") return;
-  const rewritten = scripts.members.flatMap((member) =>
-    member.value.kind === "string"
-      ? [{ member, command: member.value, result: rewriteCommandLine(member.value.value, rewrite.migrating) }]
-      : [],
-  );
-  const changed = rewritten.filter(({ result }) => result.changed).map(({ member }) => member.key.value);
-  if (touchesDuplicate(rewrite, ["scripts"], changed)) return;
-  for (const script of rewritten) recordScript(rewrite, script);
-}
-
-function recordScript(rewrite: Rewrite, { member, command, result }: ScriptRewrite): void {
-  const { workspace, migrating } = rewrite;
-  const script = `${JSON.stringify(member.key.value)} script`;
-  for (const call of result.generatorCalls) {
-    const attached = attachedOutputFlag(call.args);
-    if (attached !== undefined) {
-      report(
-        rewrite,
-        member,
-        `The ${script} names its output as ${attached}, which openapi-typekit refuses. Change it to -o ${attached.slice(2)}, then regenerate the types from the script yourself.`,
-      );
-      continue;
-    }
-    rewrite.generatorRuns.push({
-      cwd: workspace.dir,
-      ...call,
-      output: runOutput(workspace.dir, call.args),
-      source: { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) },
-    });
-  }
-  if (!result.readable) {
-    const names = [...new Set(mentions(command.value, migrating).map((mention) => mention.name))];
-    const then = result.manualGeneratorCalls > 0 ? ", then regenerate the types it writes" : "";
-    report(
-      rewrite,
-      member,
-      `The ${script} names ${listOf(names)} in a way the tool can't rewrite. Change it by hand${then}.`,
-    );
-  } else if (result.manualGeneratorCalls > 0) {
-    report(
-      rewrite,
-      member,
-      `Regenerate the types from the ${script} yourself, because the tool can't run the generator the way the script calls it.`,
-    );
-  }
-  if (result.changed) {
-    // The edits are ranges of the script's text, which the changes put onto its source, escapes and all.
-    rewrite.changes.strings.set(command, result.edits);
-    rewrite.reasons.push(`Rewrote the ${script} for the openapi-typekit packages.`);
-  }
-}
-
-/**
- * Whether the rewrite would touch a key written more than once, along `path` or among the `touched` keys of the
- * object there. `JSON.parse` reads the last copy, so renaming or removing it (or emptying what holds it) would bring
- * an earlier copy back; the object is left as it is, with a finding.
- */
-function touchesDuplicate(rewrite: Rewrite, path: readonly string[], touched: Iterable<string>): boolean {
-  const keys = new Set(touched);
-  if (keys.size === 0) return false;
-  const steps: (readonly [JsonValue | undefined, ReadonlySet<string>])[] = [];
-  let node: JsonValue | undefined = rewrite.root;
-  for (const key of path) {
-    steps.push([node, new Set([key])]);
-    node = memberOf(node, key)?.value;
-  }
-  steps.push([node, keys]);
-  for (const [object, names] of steps) {
-    const repeated = object?.kind === "object" ? repeatedMember(object, names) : undefined;
-    if (repeated === undefined) continue;
-    report(
-      rewrite,
-      repeated,
-      `The key ${JSON.stringify(repeated.key.value)} is written more than once here, so the tool left ${path.join(".")} as it is. Keep one and run this again.`,
-    );
-    return true;
-  }
-  return false;
-}
-
-/** The last member of the object whose key is one of `keys` and was written before. */
-function repeatedMember(object: JsonObject, keys: ReadonlySet<string>): JsonMember | undefined {
-  const seen = new Set<string>();
-  let repeated: JsonMember | undefined;
-  for (const member of object.members) {
-    const key = member.key.value;
-    if (keys.has(key) && seen.has(key)) repeated = member;
-    seen.add(key);
-  }
-  return repeated;
-}
-
-function report(rewrite: Rewrite, node: TextRange, message: string): void {
-  rewrite.findings.push({ file: rewrite.workspace.manifestPath, line: lineAt(rewrite.lines, node.start), message });
 }

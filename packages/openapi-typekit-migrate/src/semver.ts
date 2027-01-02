@@ -80,3 +80,125 @@ export function minVersionOfRange(range: string): string | undefined {
   }
   return oldest;
 }
+
+/** A version as a range writes it: each part a number, or undefined where it is left out or a wildcard (`x`, `*`). */
+interface PartialVersion {
+  readonly major: number | undefined;
+  readonly minor: number | undefined;
+  readonly patch: number | undefined;
+  /** Only a version with all three parts may have one. */
+  readonly prerelease: string | undefined;
+}
+
+/** One end of the versions a comparator allows. */
+interface Bound {
+  readonly version: string;
+  readonly inclusive: boolean;
+}
+
+/** The versions one comparator allows, between its bounds; a missing bound leaves that side open. */
+interface Interval {
+  readonly lower: Bound | undefined;
+  readonly upper: Bound | undefined;
+}
+
+const ANY: Interval = { lower: undefined, upper: undefined };
+/** What `<*` and `>*` allow: no version is both above and below 0.0.0. */
+const NOTHING: Interval = {
+  lower: { version: "0.0.0", inclusive: false },
+  upper: { version: "0.0.0", inclusive: false },
+};
+const PARTIAL_VERSION =
+  /^v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+/** An operator and the version after it, which npm lets a space part. */
+const OPERATOR = /^(<=|>=|~>|[<>=^~])?(.*)$/;
+const RELEASE = /^\d+\.\d+\.\d+$/;
+
+/**
+ * Whether an npm range allows `version`, for the range syntax npm reads: `*`, `x` or nothing; an exact version; `^`
+ * and `~` (and `~>`); the comparators `>=`, `>`, `<`, `<=` and `=`, with or without a space or a `v` before the
+ * version; x-ranges (`1`, `1.x`, `1.2.*`); hyphen ranges (`1.0.0 - 1.2`); and alternatives joined with `||`. It gives
+ * undefined for anything it can't read, such as a tag, `workspace:`, `catalog:`, an `npm:` alias or a URL, and for a
+ * prerelease `version`, which npm matches only where the range names a prerelease of the same version.
+ */
+export function allowsVersion(range: string, version: string): boolean | undefined {
+  if (!RELEASE.test(version)) return undefined;
+  let allowed: boolean | undefined = false;
+  for (const alternative of range.split("||")) {
+    const intervals = comparatorSet(alternative);
+    if (intervals === undefined) allowed = undefined;
+    else if (intervals.every((interval) => within(version, interval))) return true;
+  }
+  return allowed;
+}
+
+/** The intervals a set of comparators joined by spaces allows together, or undefined when one can't be read. */
+function comparatorSet(alternative: string): Interval[] | undefined {
+  const text = alternative.trim();
+  if (text === "") return [];
+  const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(text);
+  if (hyphen !== null) {
+    const from = partialVersion(hyphen[1] ?? "");
+    const to = partialVersion(hyphen[2] ?? "");
+    return from === undefined || to === undefined ? undefined : [interval(">=", from), interval("<=", to)];
+  }
+  const intervals: Interval[] = [];
+  for (const comparator of text.replace(/(<=|>=|~>|[<>=^~])\s+/g, "$1").split(/\s+/)) {
+    const [, operator = "", written = ""] = OPERATOR.exec(comparator) ?? [];
+    const partial = partialVersion(written);
+    if (partial === undefined) return undefined;
+    intervals.push(interval(operator, partial));
+  }
+  return intervals;
+}
+
+/** Reads a version as a range writes it; undefined when a number follows a wildcard or a partial one has a prerelease. */
+function partialVersion(text: string): PartialVersion | undefined {
+  const match = PARTIAL_VERSION.exec(text);
+  if (match === null) return undefined;
+  const [major, minor, patch] = [match[1], match[2], match[3]].map((part) =>
+    part === undefined || /^[xX*]$/.test(part) ? undefined : Number(part),
+  );
+  const prerelease = match[4];
+  if ((major === undefined && minor !== undefined) || (minor === undefined && patch !== undefined)) return undefined;
+  if (prerelease !== undefined && patch === undefined) return undefined;
+  return { major, minor, patch, prerelease };
+}
+
+/** The versions one comparator allows, as npm reads each operator with a version that may leave parts out. */
+function interval(operator: string, { major, minor, patch, prerelease }: PartialVersion): Interval {
+  if (major === undefined) return operator === "<" || operator === ">" ? NOTHING : ANY;
+  const at = (...parts: number[]): string => parts.join(".");
+  const exact = `${at(major, minor ?? 0, patch ?? 0)}${prerelease === undefined ? "" : `-${prerelease}`}`;
+  const from = (inclusive = true): Bound => ({ version: exact, inclusive });
+  const below = (version: string): Bound => ({ version, inclusive: false });
+  // The first version after the ones the written parts cover: `1` covers 1.x.x, so 2.0.0 comes next.
+  const next = minor === undefined ? at(major + 1, 0, 0) : patch === undefined ? at(major, minor + 1, 0) : undefined;
+  switch (operator) {
+    case "^": {
+      if (minor === undefined || major > 0) return { lower: from(), upper: below(at(major + 1, 0, 0)) };
+      if (patch === undefined || minor > 0) return { lower: from(), upper: below(at(0, minor + 1, 0)) };
+      return { lower: from(), upper: below(at(0, 0, patch + 1)) };
+    }
+    case "~":
+    case "~>":
+      return { lower: from(), upper: below(minor === undefined ? at(major + 1, 0, 0) : at(major, minor + 1, 0)) };
+    case ">":
+      return { lower: next === undefined ? from(false) : { version: next, inclusive: true }, upper: undefined };
+    case ">=":
+      return { lower: from(), upper: undefined };
+    case "<":
+      return { lower: undefined, upper: below(exact) };
+    case "<=":
+      return { lower: undefined, upper: next === undefined ? { version: exact, inclusive: true } : below(next) };
+    default:
+      return { lower: from(), upper: next === undefined ? { version: exact, inclusive: true } : below(next) };
+  }
+}
+
+/** Whether a version lies between an interval's bounds. */
+function within(version: string, { lower, upper }: Interval): boolean {
+  const above = lower === undefined || compareVersions(version, lower.version) > (lower.inclusive ? -1 : 0);
+  const belowUpper = upper === undefined || compareVersions(version, upper.version) < (upper.inclusive ? 1 : 0);
+  return above && belowUpper;
+}

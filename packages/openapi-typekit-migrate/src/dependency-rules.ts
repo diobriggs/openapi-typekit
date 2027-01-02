@@ -1,5 +1,6 @@
 import type { ProjectScope, UpstreamName } from "./model.ts";
 import { HELPERS, packageName, packageReplacing, UPSTREAM_NAMES, type TypekitName } from "./packages.ts";
+import { allowsVersion } from "./semver.ts";
 import { VERSIONS } from "./versions.generated.ts";
 
 /** An upstream entry that takes its replacement's name, in place. */
@@ -93,9 +94,32 @@ export function resolvedByCatalog(change: Replacement, catalogs: ReadonlyMap<str
   return catalogs.get(name === "" ? "default" : name)?.has(change.from) ?? false;
 }
 
-/** The finding for a replacement that kept a version the tool doesn't rewrite. */
-export function keptRangeMessage(change: Replacement, list: string): string {
+/**
+ * The finding for a replacement that kept its old version, or undefined when it needs nothing. A range that allows the
+ * new version needs nothing; one that provably doesn't is reported as such; and one the tool can't read is reported
+ * as kept, for the person to check.
+ */
+export function keptVersionFinding(change: Replacement, list: string): string | undefined {
+  if (typeof change.old === "string") {
+    const allowed = allowsVersion(change.old, VERSIONS[change.to]);
+    if (allowed === true) return undefined;
+    if (allowed === false) return excludedMessage(change.to, change.old);
+  }
   return `Kept ${JSON.stringify(change.old)} as the version of ${change.to} in ${list}, because the tool only rewrites caret, tilde and exact versions. Make sure it allows ${change.to} ${VERSIONS[change.to]}.`;
+}
+
+/**
+ * The finding for an openapi-typekit package whose range provably doesn't allow its current version, which every run
+ * reports; undefined for a range that allows it, or one the tool can't read.
+ */
+export function excludedRangeFinding(name: TypekitName, range: unknown): string | undefined {
+  return typeof range === "string" && allowsVersion(range, VERSIONS[name]) === false
+    ? excludedMessage(name, range)
+    : undefined;
+}
+
+function excludedMessage(name: TypekitName, range: string): string {
+  return `${name}'s range ${range} doesn't allow ${VERSIONS[name]}. Change it to one that does.`;
 }
 
 /**
