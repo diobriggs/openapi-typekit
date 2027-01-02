@@ -46,4 +46,10 @@ export interface ProjectScope {
    * openapi-typescript is older than 7.
    */
   readonly keptAnywhere: ReadonlySet<UpstreamName>;
+  /**
+   * The packages each catalog of the root pnpm-workspace.yaml lists, by catalog name (`default` for what a `catalog:`
+   * range names). The rewrite of that file takes care of these entries, so a `catalog:` range that resolves to one needs
+   * nothing from the person.
+   */
+  readonly catalogs: ReadonlyMap<string, ReadonlySet<string>>;
 }

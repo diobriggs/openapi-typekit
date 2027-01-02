@@ -79,6 +79,20 @@ export function describeChange(change: DependencyChange, list: string): string {
   return `Replaced ${change.from} with ${change.to}${version} in ${list}${holds}.`;
 }
 
+/** The range prefix that takes a package's version from a pnpm catalog. */
+const CATALOG_RANGE = "catalog:";
+
+/**
+ * Whether a replacement's kept range is a `catalog:` range (`catalog:` or `catalog:<name>`) whose catalog lists the
+ * package. The pnpm-workspace.yaml rewrite renames that entry, or adds the replacement next to it, so the renamed
+ * dependency resolves and the kept range needs nothing from the person.
+ */
+export function resolvedByCatalog(change: Replacement, catalogs: ReadonlyMap<string, ReadonlySet<string>>): boolean {
+  if (typeof change.old !== "string" || !change.old.startsWith(CATALOG_RANGE)) return false;
+  const name = change.old.slice(CATALOG_RANGE.length).trim();
+  return catalogs.get(name === "" ? "default" : name)?.has(change.from) ?? false;
+}
+
 /** The finding for a replacement that kept a version the tool doesn't rewrite. */
 export function keptRangeMessage(change: Replacement, list: string): string {
   return `Kept ${JSON.stringify(change.old)} as the version of ${change.to} in ${list}, because the tool only rewrites caret, tilde and exact versions. Make sure it allows ${change.to} ${VERSIONS[change.to]}.`;

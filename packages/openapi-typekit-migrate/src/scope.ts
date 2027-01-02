@@ -209,15 +209,22 @@ export function planScope(project: Project, nodeVersion: string): Scope {
   };
 }
 
-/** What the project's workspaces do with each upstream package, for the settings they share. */
-export function projectScopeOf(project: Project, scope: Scope): ProjectScope {
+/**
+ * What the project's workspaces do with each upstream package, for the settings they share, with the packages each
+ * pnpm catalog lists.
+ */
+export function projectScopeOf(
+  project: Project,
+  scope: Scope,
+  catalogs: ReadonlyMap<string, ReadonlySet<string>>,
+): ProjectScope {
   const migratingAnywhere = new Set<UpstreamName>();
   const keptAnywhere = new Set<UpstreamName>();
   for (const workspace of project.workspaces) {
     const migrating = scope.migrating(workspace);
     for (const name of workspace.declared) (migrating.has(name) ? migratingAnywhere : keptAnywhere).add(name);
   }
-  return { migratingAnywhere, keptAnywhere };
+  return { migratingAnywhere, keptAnywhere, catalogs };
 }
 
 /**

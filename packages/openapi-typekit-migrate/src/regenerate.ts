@@ -2,14 +2,14 @@ import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { load } from "js-yaml";
-import { fileProblem, isDirectory, outputPlace, readIfPresent, type FileProblem } from "./files.ts";
+import { fileProblem, outputPlace, readIfPresent, type FileProblem } from "./files.ts";
 import { compareGenerated, type GeneratedComparison } from "./generated-diff.ts";
-import { generatorChecks, generatorConfig, generatorInput } from "./generator-args.ts";
+import { generatorChecks, generatorInput } from "./generator-args.ts";
 import { generate } from "./generator-process.ts";
 import { isIgnored } from "./git.ts";
 import type { Finding, GeneratorRun } from "./model.ts";
 import { isRecord } from "./project.ts";
+import { blockingConfig } from "./redocly-config.ts";
 
 /** What regenerating the types of one generator command gave. */
 export interface RegenerationResult {
@@ -33,6 +33,8 @@ export interface RegenerateOptions {
   readonly typekitCli: string;
   /** How long each generator run may take; 120 seconds unless given. */
   readonly timeoutMs?: number;
+  /** Called with a command's output file just before its generators run, so a caller can show progress. */
+  readonly onRegenerate?: (output: string) => void;
 }
 
 /** What is taken for one command before anything is written. */
@@ -55,17 +57,9 @@ interface Ready {
 
 type Prepared = Ready | { readonly kind: "done"; readonly result: RegenerationResult };
 
-/** A Redocly config that keeps a command from running: one that lists APIs, or one the tool can't read. */
-interface BlockingConfig {
-  readonly file: string;
-  readonly readable: boolean;
-}
-
 const GENERATOR = "openapi-typescript";
 const TYPEKIT = "openapi-typekit";
 const DEFAULT_TIMEOUT_MS = 120_000;
-/** The Redocly config files both generators look for in the folder a command runs in, in their order. */
-const CONFIG_FILE_NAMES = ["redocly.yaml", "redocly.yml", ".redocly.yaml", ".redocly.yml"] as const;
 const YOURSELF = "Regenerate its types yourself.";
 
 /** The command-line script of the openapi-typekit this package depends on. */
@@ -92,7 +86,7 @@ export async function regenerate(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   // Every baseline is taken before any output is written, so a file that two commands write is compared as it was.
   const prepared: Prepared[] = [];
-  for (const run of runs) prepared.push(await prepareOrReport(root, run, timeoutMs));
+  for (const run of runs) prepared.push(await prepareOrReport(root, run, options, timeoutMs));
   const results: RegenerationResult[] = [];
   for (const step of prepared) {
     results.push(step.kind === "done" ? step.result : await finish(root, step, options, timeoutMs));
@@ -104,9 +98,14 @@ export async function regenerate(
  * Prepares a command. A file the tool can't read on the way, such as a folder where the output file should be, is a
  * finding on that command, so the other commands still run.
  */
-async function prepareOrReport(root: string, run: GeneratorRun, timeoutMs: number): Promise<Prepared> {
+async function prepareOrReport(
+  root: string,
+  run: GeneratorRun,
+  options: RegenerateOptions,
+  timeoutMs: number,
+): Promise<Prepared> {
   try {
-    return await prepare(root, run, timeoutMs);
+    return await prepare(root, run, options, timeoutMs);
   } catch (error) {
     const problem = fileProblem(error);
     if (problem === undefined) throw error;
@@ -117,8 +116,13 @@ async function prepareOrReport(root: string, run: GeneratorRun, timeoutMs: numbe
   }
 }
 
-/** Checks that the command can run, then takes its baseline. */
-async function prepare(root: string, run: GeneratorRun, timeoutMs: number): Promise<Prepared> {
+/** Checks that the command can run, then says it is starting and takes its baseline. */
+async function prepare(
+  root: string,
+  run: GeneratorRun,
+  options: RegenerateOptions,
+  timeoutMs: number,
+): Promise<Prepared> {
   const cwd = path.resolve(root, run.cwd);
   const config = await blockingConfig(cwd, run.args);
   if (config !== undefined) {
@@ -150,6 +154,7 @@ async function prepare(root: string, run: GeneratorRun, timeoutMs: number): Prom
       `The command names no input document for ${output}, so it reads standard input and the tool didn't run it. ${YOURSELF}`,
     );
   }
+  options.onRegenerate?.(output);
   const baseline = await takeBaseline(run, cwd, place.target, output, timeoutMs);
   return { kind: "ready", run, cwd, target: place.target, output, baseline };
 }
@@ -248,44 +253,6 @@ function packageCommand(manifestPath: string, name: string): string | undefined 
   const bin = isRecord(manifest) ? manifest.bin : undefined;
   const command = isRecord(bin) ? bin[name] : bin;
   return typeof command === "string" ? path.resolve(path.dirname(manifestPath), command) : undefined;
-}
-
-/**
- * The Redocly config a command reads, when it keeps the command from running: the `--redocly` path (a file, or a
- * folder to look in), or else a config in the folder the command runs in. When the config lists APIs, both generators
- * write each API to the output file the config gives it, whatever input and output the command names, so the command
- * can't be pointed at a temporary file. When the tool can't read the config, it can't tell.
- */
-async function blockingConfig(cwd: string, args: readonly string[]): Promise<BlockingConfig | undefined> {
-  const named = generatorConfig(args);
-  const location = named === undefined ? cwd : path.resolve(cwd, named);
-  const files = (await isDirectory(location)) ? CONFIG_FILE_NAMES.map((name) => path.join(location, name)) : [location];
-  for (const file of files) {
-    let text: string | undefined;
-    try {
-      text = await readIfPresent(file);
-    } catch (error) {
-      if (fileProblem(error) === undefined) throw error;
-      return { file, readable: false };
-    }
-    if (text === undefined) continue;
-    const apis = listsApis(text);
-    if (apis === undefined) return { file, readable: false };
-    return apis ? { file, readable: true } : undefined;
-  }
-  return undefined;
-}
-
-/** Whether a config lists APIs; undefined when it isn't YAML, or its `apis` isn't a map of them. */
-function listsApis(configText: string): boolean | undefined {
-  let config: unknown;
-  try {
-    config = load(configText);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(config) || config.apis === undefined || config.apis === null) return false;
-  return isRecord(config.apis) ? Object.keys(config.apis).length > 0 : undefined;
 }
 
 /** A path relative to the project root, with `/` separators. */

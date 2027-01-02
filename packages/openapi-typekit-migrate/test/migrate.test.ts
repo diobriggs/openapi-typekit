@@ -7,6 +7,7 @@ import {
   expectedFiles,
   expectedReport,
   fixtureProject,
+  GENERATING,
   HAS_REFERENCE,
   storedFiles,
   TYPEKIT_CLI,
@@ -241,6 +242,15 @@ describe("migrate", () => {
         "The tool couldn't read this file as UTF-8 text, so it left it as it is. Change what it says about openapi-fetch by hand.",
     });
     expect(await readFile(path.join(root, "api.ts"))).toEqual(latin1);
+  });
+
+  it("says before each regeneration which file it regenerates", async () => {
+    const root = await createProject(GENERATING);
+    const progress: string[] = [];
+
+    await migrate(options(root, { onProgress: (message) => progress.push(message) }));
+
+    expect(progress).toEqual(["Regenerating src/api.d.ts"]);
   });
 
   it("skips the install without a lockfile", async () => {

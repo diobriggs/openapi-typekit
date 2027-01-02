@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile, symlink } from "node:fs/promises";
 import path from "node:path";
 import { createProject, storedName } from "./temp-project.ts";
@@ -11,6 +11,19 @@ export const TYPEKIT_CLI = path.join(PACKAGES, "openapi-typekit", "src", "cli.ts
 /** The openapi-typescript 7.13.0 install that `npm run reference:install -w openapi-typekit` makes. */
 const REFERENCE_MODULES = path.join(PACKAGES, "openapi-typekit", "reference", "node_modules");
 export const HAS_REFERENCE = existsSync(path.join(REFERENCE_MODULES, "openapi-typescript", "package.json"));
+
+/** A project whose one script generates `src/api.d.ts` with openapi-typescript, from a spec with defaults. */
+export const GENERATING: Readonly<Record<string, string>> = {
+  "package.json": `${JSON.stringify(
+    {
+      scripts: { generate: "openapi-typescript openapi.yaml -o src/api.d.ts" },
+      devDependencies: { "openapi-typescript": "^7.13.0" },
+    },
+    null,
+    2,
+  )}\n`,
+  "openapi.yaml": readFileSync(path.resolve(import.meta.dirname, "../fixtures/specs/defaults.yaml"), "utf8"),
+};
 
 /** Folders a project's file list leaves out: git's own, and installed packages, which fixtures store as stubs. */
 const LEFT_OUT: ReadonlySet<string> = new Set([".git", "node_modules"]);

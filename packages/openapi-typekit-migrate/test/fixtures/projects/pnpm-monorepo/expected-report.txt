@@ -32,8 +32,6 @@ Needs you
   packages/api/src/index.ts:1
     openapi-typekit-fetch/helpers doesn't export GetValueWithDefault. Use FilterKeys.
     See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-fetch/docs/differences.md.
-  packages/web/package.json:12
-    Kept "catalog:" as the version of openapi-typekit-fetch in dependencies, because the tool only rewrites caret, tilde and exact versions. Make sure it allows openapi-typekit-fetch 1.1.0.
 
 Notes
   With openapi-typekit-react-query, `error` is a ResponseError; the body is at error.body. See https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit-react-query/docs/differences.md.

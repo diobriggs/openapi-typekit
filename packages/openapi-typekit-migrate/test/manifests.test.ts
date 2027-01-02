@@ -4,7 +4,7 @@ import { parseJson } from "../src/json-edit.ts";
 import { rewriteManifest } from "../src/manifests.ts";
 import type { ProjectScope, UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
-import { rewritePnpmWorkspace } from "../src/pnpm-workspace.ts";
+import { pnpmCatalogs, rewritePnpmWorkspace } from "../src/pnpm-workspace.ts";
 import { isRecord, type Workspace } from "../src/project.ts";
 import { BYTE_ORDER_MARK } from "../src/text-edits.ts";
 import { VERSIONS } from "../src/versions.generated.ts";
@@ -28,12 +28,16 @@ function workspaceOf(manifestText: string, dir = "."): Workspace {
   return { dir, manifestPath, manifestText, manifest, declared: new Set(), installed: {} };
 }
 
-/** A project whose workspaces move `migratingAnywhere` between them, and where some workspace keeps `keptAnywhere`. */
+/**
+ * A project whose workspaces move `migratingAnywhere` between them, where some workspace keeps `keptAnywhere`, and
+ * whose pnpm-workspace.yaml has `catalogs`.
+ */
 function scope(
   migratingAnywhere: ReadonlySet<UpstreamName>,
   keptAnywhere: ReadonlySet<UpstreamName> = NONE,
+  catalogs: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): ProjectScope {
-  return { migratingAnywhere, keptAnywhere };
+  return { migratingAnywhere, keptAnywhere, catalogs };
 }
 
 describe("newRange", () => {
@@ -202,6 +206,39 @@ describe("rewriteManifest", () => {
     expect(result.after).toBe(json(after));
     expect(result.reasons).toEqual(reasons);
     expect(result.findings).toEqual([]);
+  });
+
+  it.each<[string, string, ReadonlyMap<string, ReadonlySet<string>>, boolean]>([
+    ["catalog: whose default catalog lists the package", "catalog:", new Map([["default", FETCH_ONLY]]), false],
+    ["catalog:default whose catalog lists the package", "catalog:default", new Map([["default", FETCH_ONLY]]), false],
+    ["catalog:legacy whose catalog lists the package", "catalog:legacy", new Map([["legacy", FETCH_ONLY]]), false],
+    ["catalog: whose catalog doesn't list the package", "catalog:", new Map([["default", new Set(["react"])]]), true],
+    [
+      "catalog:legacy when only the default catalog lists it",
+      "catalog:legacy",
+      new Map([["default", FETCH_ONLY]]),
+      true,
+    ],
+    ["catalog: without a pnpm-workspace.yaml", "catalog:", new Map(), true],
+  ])("reports %s only when no catalog entry moves with it", (_, range, catalogs, reported) => {
+    const result = rewriteManifest(
+      workspaceOf(json({ dependencies: { "openapi-fetch": range } })),
+      ALL,
+      scope(ALL, NONE, catalogs),
+    );
+
+    expect(result.after).toBe(json({ dependencies: { "openapi-typekit-fetch": range } }));
+    expect(result.findings).toEqual(
+      reported
+        ? [
+            {
+              file: "package.json",
+              line: 3,
+              message: `Kept ${JSON.stringify(range)} as the version of openapi-typekit-fetch in dependencies, ${KEPT_BECAUSE}. Make sure it allows openapi-typekit-fetch ${FETCH}.`,
+            },
+          ]
+        : [],
+    );
   });
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>, string[]]>([
@@ -763,6 +800,36 @@ describe("rewritePnpmWorkspace", () => {
       `catalog:\n  openapi-typekit-fetch: ^${FETCH}`,
     ],
     [
+      "an overrides block at the end, with the blank line before it",
+      "packages:\n  - packages/*\n\ncatalog:\n  # The client every app uses\n  openapi-fetch: ^0.17.0\n  react: ^19.2.0\n\noverrides:\n  openapi-typescript>typescript: ^5.9.3\n",
+      `packages:\n  - packages/*\n\ncatalog:\n  # The client every app uses\n  openapi-typekit-fetch: ^${FETCH}\n  react: ^19.2.0\n`,
+    ],
+    [
+      "an overrides block between two others, keeping one blank line between them",
+      "catalog:\n  openapi-fetch: ^0.17.0\n\noverrides:\n  openapi-typescript>typescript: ^5.9.3\n\nonlyBuiltDependencies:\n  - esbuild\n",
+      `catalog:\n  openapi-typekit-fetch: ^${FETCH}\n\nonlyBuiltDependencies:\n  - esbuild\n`,
+    ],
+    [
+      "an overrides block at the start, with the blank lines after it",
+      "overrides:\n  openapi-typescript>typescript: ^5.9.3\n\n\ncatalog:\n  openapi-fetch: ^0.17.0\n",
+      `catalog:\n  openapi-typekit-fetch: ^${FETCH}\n`,
+    ],
+    [
+      "an override between blank lines in a block that stays",
+      "overrides:\n  semver: ^7.7.0\n\n  openapi-typescript>typescript: ^5.9.3\n\n  lodash: 4.17.21\n",
+      "overrides:\n  semver: ^7.7.0\n\n  lodash: 4.17.21\n",
+    ],
+    [
+      "the last override of a block that stays, at the end of the file",
+      "overrides:\n  semver: ^7.7.0\n\n  openapi-typescript>typescript: ^5.9.3\n",
+      "overrides:\n  semver: ^7.7.0\n",
+    ],
+    [
+      "two overrides with a blank line between them",
+      "overrides:\n  semver: ^7.7.0\n  openapi-typescript>typescript: ^5.9.3\n\n  openapi-typescript@7>typescript: ^5.9.3\n\nonlyBuiltDependencies:\n  - esbuild\n",
+      "overrides:\n  semver: ^7.7.0\n\nonlyBuiltDependencies:\n  - esbuild\n",
+    ],
+    [
       "a key on the first line after a byte order mark",
       "\uFEFFcatalog:\n  openapi-fetch: ^0.17.0\n",
       `\uFEFFcatalog:\n  openapi-typekit-fetch: ^${FETCH}\n`,
@@ -833,6 +900,32 @@ describe("rewritePnpmWorkspace", () => {
     expect(result.findings.map((finding) => finding.message)).toEqual([
       `Kept "github:openapi-ts/openapi-typescript#v1" as the version of openapi-typekit-fetch in the catalog, ${KEPT_BECAUSE}. Make sure it allows openapi-typekit-fetch ${FETCH}.`,
     ]);
+  });
+
+  test("pnpmCatalogs lists the packages each catalog names, as the rewrite reads them", () => {
+    const text = [
+      "catalog:",
+      "  # The API clients",
+      "  openapi-fetch: ^0.17.0",
+      '  "react": ^19.2.0',
+      "  openapi-typescript: &pinned 7.13.0",
+      "catalogs:",
+      "  legacy:",
+      "    openapi-react-query: '0.5.4'",
+      "  default:",
+      "    zod: ^4.0.0",
+      "overrides:",
+      "  openapi-typescript-helpers: 0.1.0",
+      "",
+    ].join("\n");
+
+    expect(pnpmCatalogs(text)).toEqual(
+      new Map([
+        ["default", new Set(["openapi-fetch", "react", "zod"])],
+        ["legacy", new Set(["openapi-react-query"])],
+      ]),
+    );
+    expect(pnpmCatalogs("catalog: { openapi-fetch: ^0.17.0 }\n")).toEqual(new Map());
   });
 
   test("leaves packages that don't migrate, and what it can't read, as they are", () => {

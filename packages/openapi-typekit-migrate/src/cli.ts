@@ -110,6 +110,10 @@ async function main(argv: readonly string[]): Promise<number> {
     write: options.write,
     install: options.install,
     allowDirty: options.allowDirty,
+    // Standard output holds only the report, so it can be piped or saved.
+    onProgress: (message) => {
+      process.stderr.write(`${message}\n`);
+    },
   });
   process.stdout.write(renderReport(outcome, options.write));
   return exitCodeFor(outcome);

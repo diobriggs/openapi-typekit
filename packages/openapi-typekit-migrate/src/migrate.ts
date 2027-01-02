@@ -22,6 +22,11 @@ export interface MigrateOptions {
   readonly typekitCli?: string;
   /** The Node version checked against openapi-typekit's; by default the one running this. */
   readonly nodeVersion?: string;
+  /**
+   * Called before each step that can take a while, with a line that says what it is doing: each regeneration
+   * ("Regenerating src/api.d.ts") and the install ("Running npm install").
+   */
+  readonly onProgress?: (message: string) => void;
 }
 
 /** What happened to the package manager's install after `write` changed something. */
@@ -77,8 +82,9 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
       : await regenerate(root, plan.generatorRuns, {
           write: options.write,
           typekitCli: options.typekitCli ?? defaultTypekitCli(),
+          onRegenerate: (output) => options.onProgress?.(`Regenerating ${output}`),
         });
-  const install = options.write && plan.changes.length > 0 ? await installAfter(project, options.install) : undefined;
+  const install = options.write && plan.changes.length > 0 ? await installAfter(project, options) : undefined;
   const findings = distinct([
     ...project.findings,
     ...scope.findings,
@@ -120,12 +126,13 @@ async function writeChanges(root: string, changes: readonly FileChange[]): Promi
 }
 
 /** Runs the install with the package manager the lockfile names, unless `install` is false or there is no lockfile. */
-async function installAfter(project: Project, install: boolean): Promise<InstallOutcome> {
+async function installAfter(project: Project, options: MigrateOptions): Promise<InstallOutcome> {
   const manager = project.packageManager;
   if (manager === undefined) return { kind: "no-lockfile" };
   const [word, args] = installCommand(manager);
   const command = [word, ...args].join(" ");
-  if (!install) return { kind: "skipped", command };
+  if (!options.install) return { kind: "skipped", command };
+  options.onProgress?.(`Running ${command}`);
   const reason = await runInstall(project.root, manager);
   return reason === undefined ? { kind: "installed", command } : { kind: "failed", command, reason };
 }

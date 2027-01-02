@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { exitCodeFor, migrate } from "../src/migrate.ts";
+import { renderReport } from "../src/report.ts";
+import { GENERATING } from "./support/fixture-project.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -17,14 +20,28 @@ interface Outcome {
   readonly stderr: string;
 }
 
-/** Runs the command with Node, from `cwd`, and gives back its exit code and what it printed. */
-function cli(args: readonly string[], cwd = import.meta.dirname): Promise<Outcome> {
+/**
+ * Runs the command with Node, from `cwd`, and gives back its exit code and what it printed. Node 22 warns on standard
+ * error that running TypeScript is experimental; the published command is JavaScript, so that warning is turned off.
+ */
+function cli(args: readonly string[], cwd = import.meta.dirname, env = process.env): Promise<Outcome> {
   return new Promise((resolve) => {
-    execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
-      resolve({ code, stdout, stderr });
-    });
+    execFile(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", CLI, ...args],
+      { cwd, encoding: "utf8", env },
+      (error, stdout, stderr) => {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
+        resolve({ code, stdout, stderr });
+      },
+    );
   });
+}
+
+/** The environment with `PATH` (spelled any way, as Windows allows) pointing at `folder` alone. */
+function pathOnly(folder: string): NodeJS.ProcessEnv {
+  const kept = Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH");
+  return { ...Object.fromEntries(kept), PATH: folder };
 }
 
 const json = (value: Readonly<Record<string, unknown>>): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -78,6 +95,29 @@ describe("openapi-typekit-migrate", () => {
 
     expect({ code, stderr }).toEqual({ code: 2, stderr: "" });
     expect(stdout).toContain("Needs you\n  src/api.ts:1\n");
+  });
+
+  it("writes progress to standard error, and only the report to standard output", async () => {
+    const root = await createProject(GENERATING);
+
+    const { code, stdout, stderr } = await cli([], root);
+    const outcome = await migrate({ root, write: false, install: false, allowDirty: false });
+
+    expect({ code, stderr }).toEqual({ code: exitCodeFor(outcome), stderr: "Regenerating src/api.d.ts\n" });
+    expect(stdout).toBe(renderReport(outcome, false));
+  });
+
+  it("says it is running the install before it does", async () => {
+    const root = await createProject({ ...GENERATING, "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" });
+    // With nothing on PATH the package manager can't start, so no real install runs. git can't either, so the
+    // folder reads as outside git and --write needs --allow-dirty.
+    const nothing = await createProject({});
+
+    const { code, stdout, stderr } = await cli(["--write", "--allow-dirty"], root, pathOnly(nothing));
+
+    expect({ code, stderr }).toEqual({ code: 2, stderr: "Regenerating src/api.d.ts\nRunning pnpm install\n" });
+    expect(stdout).toMatch(/^Changed\n/);
+    expect(stdout).toContain("\n  pnpm install failed, so the new packages aren't installed.");
   });
 
   it("exits 0 when nothing is left for the person, reading the folder --cwd names", async () => {

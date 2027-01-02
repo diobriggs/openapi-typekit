@@ -1,5 +1,11 @@
 import { rewriteCommandLine, type CommandLineResult } from "./commands.ts";
-import { describeChange, keptRangeMessage, planDependencies, type DependencyChange } from "./dependency-rules.ts";
+import {
+  describeChange,
+  keptRangeMessage,
+  planDependencies,
+  resolvedByCatalog,
+  type DependencyChange,
+} from "./dependency-rules.ts";
 import { attachedOutputFlag, runOutput } from "./generator-args.ts";
 import {
   applyJsonChanges,
@@ -134,7 +140,9 @@ function rewriteDependencies(rewrite: Rewrite): void {
       }
       replaceString(rewrite.changes, member.key, change.to);
       if (change.range === undefined) {
-        report(rewrite, member, keptRangeMessage(change, section));
+        if (!resolvedByCatalog(change, rewrite.project.catalogs)) {
+          report(rewrite, member, keptRangeMessage(change, section));
+        }
       } else if (member.value.kind === "string") {
         replaceString(rewrite.changes, member.value, change.range);
       }

@@ -222,6 +222,21 @@ describe("regenerate, with a stand-in openapi-typekit that fails", () => {
     ]);
   });
 
+  it("tells the caller before each command it runs, and not for one it doesn't", async () => {
+    const { root, typekitCli } = await standIn("process.exitCode = 0;\n");
+    const noOutput: GeneratorRun = { ...RUN, args: ["openapi.yaml"], output: undefined };
+    const other: GeneratorRun = { ...RUN, args: ["openapi.yaml", "-o", "src/other.d.ts"], output: "src/other.d.ts" };
+    const started: string[] = [];
+
+    await regenerate(root, [RUN, noOutput, other], {
+      write: false,
+      typekitCli,
+      onRegenerate: (output) => started.push(output),
+    });
+
+    expect(started).toEqual(["src/api.d.ts", "src/other.d.ts"]);
+  });
+
   it("stops one that ignores SIGTERM once the timeout passes", async () => {
     const { root, typekitCli } = await standIn(
       'process.on("SIGTERM", () => undefined);\nsetInterval(() => undefined, 1000);\n',

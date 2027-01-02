@@ -1,12 +1,12 @@
 import path from "node:path";
 import { rewriteCommandFile } from "./command-file-rewrite.ts";
 import { commandFileKind, otherMentions, readsMentions } from "./command-files.ts";
-import { fileProblem, readText, type FileText } from "./files.ts";
+import { fileProblem, readText, type FileProblem, type FileText } from "./files.ts";
 import { lineMapping } from "./line-map.ts";
 import { rewriteManifest } from "./manifests.ts";
 import { listOf, mentions } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun, ProjectScope, UpstreamName } from "./model.ts";
-import { rewritePnpmWorkspace } from "./pnpm-workspace.ts";
+import { pnpmCatalogs, rewritePnpmWorkspace } from "./pnpm-workspace.ts";
 import type { Project, Workspace } from "./project.ts";
 import { fileScope, projectScopeOf, type Scope } from "./scope.ts";
 import { isSourceFile } from "./script-blocks.ts";
@@ -38,17 +38,28 @@ interface Collected {
   readonly generatorRuns: GeneratorRun[];
 }
 
+/** A file's text, or the problem that kept the tool from reading it. */
+type FileRead = FileText | FileProblem;
+
 /** The settings of a pnpm workspace, which serve all of its packages. */
 const PNPM_WORKSPACE = "pnpm-workspace.yaml";
 
 /**
  * Plans the migration of every file the project lists, reading each file it may change once, in the order the list
  * has them. Nothing is written. A manifest and pnpm-workspace.yaml are always read, since their overrides follow the
- * whole project; any other file only when it may name a package its workspace moves. A line that names a package is
- * reported on its own only when no other finding is on that line already.
+ * whole project; any other file only when it may name a package its workspace moves. The root pnpm-workspace.yaml is
+ * read first, since its catalogs decide whether a manifest's `catalog:` range needs the person. A line that names a
+ * package is reported on its own only when no other finding is on that line already.
  */
 export async function planMigration(project: Project, scope: Scope): Promise<MigrationPlan> {
-  const shared = projectScopeOf(project, scope);
+  const settings = project.files.includes(PNPM_WORKSPACE)
+    ? await readOrProblem(project.root, PNPM_WORKSPACE)
+    : undefined;
+  const catalogs =
+    settings !== undefined && "text" in settings && settings.utf8
+      ? pnpmCatalogs(settings.text)
+      : new Map<string, ReadonlySet<string>>();
+  const shared = projectScopeOf(project, scope, catalogs);
   const scopeOf = fileScope(project, scope, shared);
   const manifests = new Map(project.workspaces.map((workspace) => [workspace.manifestPath, workspace]));
   const collected: Collected = { changes: [], findings: [], mentions: [], generatorRuns: [] };
@@ -58,11 +69,12 @@ export async function planMigration(project: Project, scope: Scope): Promise<Mig
     if (workspace !== undefined) {
       collect(collected, file, workspace.manifestText, manifestResult(workspace, migrating, shared));
     } else if (path.posix.basename(file) === PNPM_WORKSPACE) {
-      await planFile(collected, project.root, file, shared.migratingAnywhere, (text) =>
+      const read = file === PNPM_WORKSPACE ? settings : undefined;
+      await planFile(collected, project.root, file, shared.migratingAnywhere, read, (text) =>
         pnpmWorkspaceResult(file, text, migrating, shared),
       );
     } else if (migrating.size > 0 && isPlanned(file)) {
-      await planFile(collected, project.root, file, migrating, (text) => fileResult(file, text, migrating));
+      await planFile(collected, project.root, file, migrating, undefined, (text) => fileResult(file, text, migrating));
     }
   }
   const reported = new Set(collected.findings.map(lineKey));
@@ -79,25 +91,22 @@ function isPlanned(file: string): boolean {
 }
 
 /**
- * Reads a file and plans it. A file the tool can't read is reported and left as it is, and so is a file whose bytes
- * aren't UTF-8 when it names one of the packages in `moving`.
+ * Plans a file, reading it unless it was read already (`known`). A file the tool can't read is reported and left as it
+ * is, and so is a file whose bytes aren't UTF-8 when it names one of the packages in `moving`.
  */
 async function planFile(
   collected: Collected,
   root: string,
   file: string,
   moving: ReadonlySet<UpstreamName>,
+  known: FileRead | undefined,
   plan: (text: string) => FileResult,
 ): Promise<void> {
-  let read: FileText;
-  try {
-    read = await readText(path.join(root, file));
-  } catch (error) {
-    const problem = fileProblem(error);
-    if (problem === undefined) throw error;
+  const read = known ?? (await readOrProblem(root, file));
+  if (!("text" in read)) {
     collected.findings.push({
       file,
-      message: `The tool couldn't read this file (${problem.code}), so it left it as it is.`,
+      message: `The tool couldn't read this file (${read.code}), so it left it as it is.`,
     });
     return;
   }
@@ -111,6 +120,17 @@ async function planFile(
       file,
       message: `The tool couldn't read this file as UTF-8 text, so it left it as it is. Change what it says about ${listOf(named)} by hand.`,
     });
+  }
+}
+
+/** Reads a file, or gives back the problem that stopped the read, so the caller can report it on that file. */
+async function readOrProblem(root: string, file: string): Promise<FileRead> {
+  try {
+    return await readText(path.join(root, file));
+  } catch (error) {
+    const problem = fileProblem(error);
+    if (problem === undefined) throw error;
+    return problem;
   }
 }
 
