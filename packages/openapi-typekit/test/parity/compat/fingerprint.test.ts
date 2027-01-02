@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { diffFingerprint, firstDifference } from "../../../parity/compat/fingerprint.ts";
+import { diffFingerprint, firstDifference, parseFirstDifference } from "../../../parity/compat/fingerprint.ts";
 
 const reference = Buffer.from("a\nb\nc\nd\ne\n");
 const fingerprint = (candidate: string): string => diffFingerprint(reference, Buffer.from(candidate));
@@ -53,5 +53,20 @@ describe("firstDifference", () => {
       candidate: "c",
     });
     expect(firstDifference([])).toBeUndefined();
+  });
+});
+
+describe("parseFirstDifference", () => {
+  test("reads a first differing line back, with either side left out", () => {
+    expect(parseFirstDifference({ line: 3, reference: "a", candidate: "b" })).toEqual({
+      line: 3,
+      reference: "a",
+      candidate: "b",
+    });
+    expect(parseFirstDifference({ line: 3, candidate: "b" })).toEqual({ line: 3, candidate: "b" });
+  });
+
+  test.each([undefined, "line 3", { reference: "a" }, { line: 3, reference: 1 }])("is undefined for %j", (value) => {
+    expect(parseFirstDifference(value)).toBeUndefined();
   });
 });

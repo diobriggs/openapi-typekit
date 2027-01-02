@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { findCause } from "./causes.ts";
-import type { FirstDifference } from "./fingerprint.ts";
+import { type FirstDifference, parseFirstDifference } from "./fingerprint.ts";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
 import { formatJson } from "./prettier.ts";
@@ -51,12 +51,16 @@ export function parseKnown(text: string): KnownDifference[] {
         `A known difference lacks a document, option set, causes or fingerprint: ${JSON.stringify(entry)}`,
       );
     }
+    const firstDifference = parseFirstDifference(entry.firstDifference);
+    if (firstDifference === undefined) {
+      throw new Error(`The known difference for ${entry.document} (${entry.optionSet}) has no first differing line.`);
+    }
     const known = {
       document: entry.document,
       optionSet: entry.optionSet,
       causes: entry.causes,
       diff: entry.diff,
-      firstDifference: parseFirstDifference(entry.firstDifference, entry.document),
+      firstDifference,
     };
     const unknown = known.causes.filter((cause) => findCause(cause) === undefined);
     if (unknown.length > 0) {
@@ -69,24 +73,6 @@ export function parseKnown(text: string): KnownDifference[] {
     seen.add(key);
     return known;
   });
-}
-
-/** Reads a first differing line, from the known differences or a run's results. */
-export function parseFirstDifference(value: unknown, document: string): FirstDifference {
-  if (
-    !isRecord(value) ||
-    typeof value.line !== "number" ||
-    (value.reference !== undefined && typeof value.reference !== "string") ||
-    (value.candidate !== undefined && typeof value.candidate !== "string")
-  ) {
-    throw new Error(`${document} has no first differing line.`);
-  }
-  const { line, reference, candidate } = value;
-  return {
-    line,
-    ...(typeof reference === "string" ? { reference } : {}),
-    ...(typeof candidate === "string" ? { candidate } : {}),
-  };
 }
 
 /** The known differences as JSON, sorted by document and option set, in the repository's format. */

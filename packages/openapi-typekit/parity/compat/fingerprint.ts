@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Difference } from "../compare.ts";
+import { isRecord } from "./json.ts";
 
 const NEWLINE = 0x0a;
 
@@ -54,6 +55,23 @@ export function firstDifference(differences: readonly Difference[]): FirstDiffer
   const candidate = shorten(output.candidate);
   return {
     line: output.line,
+    ...(reference === undefined ? {} : { reference }),
+    ...(candidate === undefined ? {} : { candidate }),
+  };
+}
+
+/** Reads a first differing line back from JSON, or `undefined` when the value isn't one. */
+export function parseFirstDifference(value: unknown): FirstDifference | undefined {
+  if (!isRecord(value) || typeof value.line !== "number") return undefined;
+  const { line, reference, candidate } = value;
+  if (
+    (reference !== undefined && typeof reference !== "string") ||
+    (candidate !== undefined && typeof candidate !== "string")
+  ) {
+    return undefined;
+  }
+  return {
+    line,
     ...(reference === undefined ? {} : { reference }),
     ...(candidate === undefined ? {} : { candidate }),
   };

@@ -122,6 +122,16 @@ describe("ensureDocuments without downloading", () => {
     ]);
     expect(requests.get("/b.json")).toBeUndefined();
   });
+
+  test("reports a cached document whose bytes changed as missing, without a request", async () => {
+    const document = pinned("/a.json", "{}");
+    await writeFile(path.join(cacheDir, `${document.sha256}.json`), "{ }");
+
+    expect(await ensureDocuments([document], cacheDir, { concurrency: 1, download: false })).toEqual([
+      { kind: "missing", document, reason: "changed in the cache" },
+    ]);
+    expect(requests.get("/a.json")).toBeUndefined();
+  });
 });
 
 describe("download", () => {

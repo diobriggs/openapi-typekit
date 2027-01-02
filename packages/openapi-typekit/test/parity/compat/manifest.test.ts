@@ -76,7 +76,8 @@ describe("formatManifest", () => {
     const text = await formatManifest(manifest);
 
     expect(await prettier.format(text, { parser: "json", printWidth: 120 })).toBe(text);
-    const committed = await readFile(MANIFEST_FILE, "utf8");
+    // Git may check the file out with CRLF line endings, as on Windows; Prettier writes LF.
+    const committed = (await readFile(MANIFEST_FILE, "utf8")).replaceAll("\r\n", "\n");
     expect(await formatManifest(parseManifest(committed))).toBe(committed);
   });
 });

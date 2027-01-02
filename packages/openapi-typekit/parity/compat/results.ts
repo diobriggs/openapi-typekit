@@ -2,7 +2,7 @@ import { DIAGNOSES, type Diagnosis, type Outcome, OUTCOMES } from "./classify.ts
 import { DEFAULT_FLAGS_COMPARISON, DEFAULT_FLAGS_OUTCOMES, type DefaultFlagsRecord } from "./default-flags.ts";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
-import { parseFirstDifference } from "./known-differences.ts";
+import { type FirstDifference, parseFirstDifference } from "./fingerprint.ts";
 import type { Source } from "./manifest.ts";
 import type { OptionSet } from "./option-sets.ts";
 import type { CaseRecord } from "./run-case.ts";
@@ -254,11 +254,19 @@ function parseRecord(value: unknown): CaseRecord {
     ...(typeErrors === undefined ? {} : { typeErrors: parseErrorCounts(typeErrors, document) }),
     ...(differingExports === undefined ? {} : { differingExports: parseStrings(differingExports, document) }),
     ...(diff === undefined ? {} : { diff: parseString(diff, document) }),
-    ...(firstDifference === undefined ? {} : { firstDifference: parseFirstDifference(firstDifference, document) }),
+    ...(firstDifference === undefined
+      ? {}
+      : { firstDifference: parseRecordFirstDifference(firstDifference, document) }),
     ...(causes === undefined ? {} : { causes: parseStrings(causes, document) }),
     ...(diagnosis === undefined ? {} : { diagnosis: parseDiagnosis(diagnosis, document) }),
     ...(detail === undefined ? {} : { detail: parseString(detail, document) }),
   };
+}
+
+function parseRecordFirstDifference(value: unknown, document: string): FirstDifference {
+  const parsed = parseFirstDifference(value);
+  if (parsed === undefined) throw new ResultsError(`have ${document} with a malformed first differing line`);
+  return parsed;
 }
 
 function parseDiagnosis(value: unknown, document: string): Diagnosis {

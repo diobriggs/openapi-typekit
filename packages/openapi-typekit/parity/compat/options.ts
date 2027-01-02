@@ -13,9 +13,18 @@ reports how each case ended. Documents are downloaded into .cache/ and checked
 against the manifest; the report, JSON results and the outputs of every case
 that isn't the same go to .cache/compat/run/. A case passes only when its output
 is the same bytes, or a known difference with the fingerprint it was reviewed
-with. Exits with 1 on any other difference, a candidate failure, a candidate
-timeout where the reference succeeds, or a missing or changed document; a shard
-exits with 0 on those, and npm run compat:merge decides for the whole run.
+with.
+
+Exit codes:
+  0  every case passed (--download-only: every document is there and unchanged)
+  1  a case failed the run: any other difference, a candidate failure, a
+     candidate timeout where the reference succeeds, or a missing or changed
+     document (--download-only: a document is missing or changed)
+  2  a usage error, a missing reference or candidate, a harness failure, or with
+     --no-download, a document missing or changed in .cache/, found before any
+     case runs
+  A shard (--shard) exits with 0 where it would exit with 1, and npm run
+  compat:merge applies the rule to the whole run.
 
 Options:
   --candidate <path>    CLI script to compare with the reference (default: src/cli.ts)
@@ -26,10 +35,8 @@ Options:
   --shard <i>/<n>       Run only shard i of n, balanced by parity/compat/weights.json
   --jobs <n>            Cases to run at once (default: up to 4)
   --timeout <seconds>   Time limit for each CLI run and type check (default: ${String(DEFAULT_TIMEOUT_SECONDS)})
-  --download-only       Download and check the documents, then stop; exits with 1 unless
-                        every document is there and unchanged
-  --no-download         Use only the documents already in .cache/; stops with an error
-                        if any is missing or changed (the nightly shards use it)
+  --download-only       Download and check the documents, then stop
+  --no-download         Use only the documents already in .cache/ (the nightly shards do)
   --write-doc           Also write docs/compatibility.md (a full, unsharded run only)
   --help                Show this message`;
 

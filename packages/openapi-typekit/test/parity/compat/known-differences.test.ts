@@ -62,6 +62,11 @@ describe("parseKnown and formatKnown", () => {
     },
     { name: "a malformed fingerprint", known: [entry("a", "default", ["openapi-3.2"], "abc")], message: "fingerprint" },
     {
+      name: "no first differing line",
+      known: [{ document: "a", optionSet: "default", causes: ["openapi-3.2"], diff: hash("a") }],
+      message: "a (default) has no first differing line",
+    },
+    {
       name: "a case twice",
       known: [entry("a", "default", ["openapi-3.2"]), entry("a", "default", ["allof-discriminator"])],
       message: "a (default) is a known difference twice",

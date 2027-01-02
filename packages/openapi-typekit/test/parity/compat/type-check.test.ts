@@ -101,6 +101,17 @@ describe("checkOutputs", () => {
     expect(result.ok && result.check.differingExports).toEqual(["Box", "Color", "Gone"]);
   });
 
+  test("reports a check that fails without running out of time, with its error", async () => {
+    const missing = path.join(directory, "missing.ts");
+    const result = await checkOutputs(
+      { reference: missing, candidate: missing, identity: path.join(directory, "missing.identity.ts") },
+      60_000,
+    );
+
+    expect(result).toMatchObject({ ok: false, timedOut: false });
+    expect(!result.ok && result.reason).toMatch(/^the type check failed \(exit code 1\): /);
+  });
+
   test("reports a check that runs out of time instead of throwing", async () => {
     expect(await check("slow", ["export type A = 1;"], ["export type A = 2;"], 1)).toEqual({
       ok: false,

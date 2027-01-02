@@ -88,6 +88,10 @@ describe("formatResults and parseResults", () => {
       name: "an unknown outcome",
       text: formatResults(results(1, 1, [record("a", "default")])).replace('"outcome": "same"', '"outcome": "odd"'),
     },
+    {
+      name: "a malformed first differing line",
+      text: formatResults(results(1, 1, [unexpected])).replace('"line": 3', '"line": "3"'),
+    },
   ])("rejects $name", ({ text }) => {
     expect(() => parseResults(text)).toThrow(ResultsError);
   });
