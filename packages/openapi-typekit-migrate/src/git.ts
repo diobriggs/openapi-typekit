@@ -32,6 +32,13 @@ export async function inWorkTree(root: string): Promise<boolean> {
   return result.code === 0 && result.stdout.trim() === "true";
 }
 
+/** The top folder of the git work tree that holds `folder`, or undefined outside git. */
+export async function topLevel(folder: string): Promise<string | undefined> {
+  const result = await runGit(folder, ["rev-parse", "--show-toplevel"]);
+  const top = result.stdout.trim();
+  return result.code === 0 && top !== "" ? path.resolve(top) : undefined;
+}
+
 /**
  * The files under `root` that git tracks or would track, relative to `root`. Files missing from disk and symbolic links
  * are left out, so a rewrite can never write through a link to a file outside the project. Unlike the walk, this lists

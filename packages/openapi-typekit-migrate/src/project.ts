@@ -50,7 +50,8 @@ const CHECKED_PACKAGES: readonly string[] = [
 /** Folders the walk outside git never enters: installed or generated files the tool must not rewrite. */
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist", "build", "coverage", ".cache"]);
 
-const LOCKFILES = [
+/** The lockfile each package manager writes, in the order that decides which manager runs when several are present. */
+export const LOCKFILES = [
   ["package-lock.json", "npm"],
   ["pnpm-lock.yaml", "pnpm"],
   ["yarn.lock", "yarn"],

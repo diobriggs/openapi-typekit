@@ -85,6 +85,30 @@ describe("openapi-typekit-migrate", () => {
     });
   });
 
+  it("exits 1 in a folder that is part of a larger project, saying where to run it", async () => {
+    const root = await createProject(
+      {
+        "package.json": json({ private: true, workspaces: ["apps/*"] }),
+        "package-lock.json": "{}\n",
+        "apps/web/package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      },
+      { git: true, commit: true },
+    );
+    const web = path.join(root, "apps", "web");
+    const up = path.join("..", "..");
+
+    expect(await cli([], web)).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: `This folder is part of the project at ${up}. Run the tool from there, or pass --cwd ${up}.\n`,
+    });
+    expect(await cli(["--cwd", path.join("apps", "web")], root)).toEqual({
+      code: 1,
+      stdout: "",
+      stderr: "This folder is part of the project in the current folder. Run the tool without --cwd.\n",
+    });
+  });
+
   it("exits 2 when findings remain, and prints the report", async () => {
     const root = await createProject({
       "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),

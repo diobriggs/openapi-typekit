@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { commandFileKind } from "./command-files.ts";
+import { enclosingProject } from "./enclosing-project.ts";
 import { fileProblem, isDirectory, isFile } from "./files.ts";
 import { installCommand, runInstall } from "./install.ts";
 import { lineMapping } from "./line-map.ts";
@@ -65,7 +66,8 @@ const DEPENDENCY_FILES: ReadonlySet<string> = new Set(["package.json", "pnpm-wor
 
 /**
  * Moves the project at `options.root` to the openapi-typekit packages, or with `write` false reports what that would
- * change. Every change is worked out from the files as they are before any is written, so a problem found on the way
+ * change. A folder that is part of a larger project (see `enclosingProject`) is refused, since migrating part of it
+ * would leave the rest on the old packages with the install they share. Every change is worked out from the files as they are before any is written, so a problem found on the way
  * leaves the project untouched. With `write`, the changes are written, then the types are regenerated over their
  * output files, then the package manager installs once at the root. Without it, the generators write only to
  * temporary files and nothing in the project changes. Findings name lines in the files as they are when the report
@@ -74,6 +76,8 @@ const DEPENDENCY_FILES: ReadonlySet<string> = new Set(["package.json", "pnpm-wor
 export async function migrate(options: MigrateOptions): Promise<MigrationOutcome> {
   const root = path.resolve(options.root);
   if (!(await isDirectory(root))) throw new MigrateError(`There is no folder at ${root}.`);
+  const enclosing = await enclosingProject(root);
+  if (enclosing !== undefined) throw new MigrateError(partOfProject(enclosing));
   const project = await loadProject(root);
   // Only the folder being migrated has to be clean: git's status is read below the root, so a workspace root inside a
   // larger repository can be migrated while other folders there have changes.
@@ -108,6 +112,17 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
     install,
     nextStep: typeCheckCommand(project),
   };
+}
+
+/**
+ * The refusal for a folder that is part of the project at `enclosing`, naming that project's folder from the one the
+ * command runs in, so `--cwd` takes it as it is.
+ */
+function partOfProject(enclosing: string): string {
+  const from = path.relative(process.cwd(), enclosing);
+  return from === ""
+    ? "This folder is part of the project in the current folder. Run the tool without --cwd."
+    : `This folder is part of the project at ${from}. Run the tool from there, or pass --cwd ${from}.`;
 }
 
 /** The exit code for an outcome: 2 while something is left for the person, a finding or a failed install, else 0. */
