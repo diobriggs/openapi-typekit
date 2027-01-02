@@ -3,7 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { CompatCase } from "../../../parity/compat/cases.ts";
-import { type CompatSettings, localFolderRedactions, runCompatCase } from "../../../parity/compat/run-case.ts";
+import { diffFingerprint } from "../../../parity/compat/fingerprint.ts";
+import {
+  type CompatSettings,
+  localFolderRedactions,
+  runCompatCase,
+  runDefaultFlagsCase,
+} from "../../../parity/compat/run-case.ts";
 
 const clis = path.join(import.meta.dirname, "..", "..", "fixtures", "clis");
 const cli = (name: string): string => path.join(clis, `${name}.ts`);
@@ -101,14 +107,34 @@ describe("runCompatCase", () => {
     );
   });
 
-  test("keeps a difference on the known list known, with its reason", async () => {
-    const known = [{ document: "example.com/literal.ts", optionSet: "default", reason: "reviewed" }];
+  test("keeps a difference known while it has the fingerprint its entry pins, without checking it", async () => {
+    const diff = diffFingerprint(
+      Buffer.from('export type A = "interface";\n'),
+      Buffer.from('export type A = "type";\n'),
+    );
+    const known = [{ document: "example.com/literal.ts", optionSet: "default", causes: ["openapi-3.2"], diff }];
     const record = await runCompatCase(
       compatCase("literal.ts"),
       settings("print-file", "print-file-renamed", { known }),
     );
 
-    expect(record).toMatchObject({ outcome: "known-difference", failsTheRun: false, detail: "reviewed" });
+    expect(record).toMatchObject({ outcome: "known-difference", failsTheRun: false, diff, causes: ["openapi-3.2"] });
+    expect(record.seconds?.check).toBeUndefined();
+  });
+
+  test("fails the run on a known case whose difference has another fingerprint, and says so", async () => {
+    const known = [
+      { document: "example.com/literal.ts", optionSet: "default", causes: ["openapi-3.2"], diff: "0".repeat(64) },
+    ];
+    const record = await runCompatCase(
+      compatCase("literal.ts"),
+      settings("print-file", "print-file-renamed", { known }),
+    );
+
+    expect(record).toMatchObject({ outcome: "unexpected-difference", failsTheRun: true });
+    expect(record.detail).toContain(
+      "(This case's known difference, openapi-3.2, has another fingerprint: its output changed.)",
+    );
   });
 
   test("fails the run when the candidate fails and the reference doesn't, with its error, redacted", async () => {
@@ -133,6 +159,29 @@ describe("runCompatCase", () => {
     const record = await runCompatCase(compatCase("valid.ts"), settings("print-file", "hang", { timeoutMs: 2_000 }));
 
     expect(record).toMatchObject({ outcome: "timeout", failsTheRun: true, detail: "candidate stopped after 2 s" });
+  });
+});
+
+describe("runDefaultFlagsCase", () => {
+  test("runs the reference without its flags, and records outputs the same apart from the header as such", async () => {
+    const record = await runDefaultFlagsCase(compatCase("valid.ts"), {
+      ...settings("describe", "describe"),
+      referenceFlags: ["--default-non-nullable=false"],
+    });
+
+    // describe.ts prints its arguments: the same only because the reference didn't get its flag.
+    expect(record).toEqual({ document: "example.com/valid.ts", outcome: "same" });
+  });
+
+  test("tells a difference in other ways from a failed run", async () => {
+    expect(await runDefaultFlagsCase(compatCase("literal.ts"), settings("print-file", "print-file-renamed"))).toEqual({
+      document: "example.com/literal.ts",
+      outcome: "different",
+    });
+    expect(await runDefaultFlagsCase(compatCase("valid.ts"), settings("print-file", "fail"))).toEqual({
+      document: "example.com/valid.ts",
+      outcome: "failed",
+    });
   });
 });
 

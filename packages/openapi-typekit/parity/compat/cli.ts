@@ -12,14 +12,15 @@ import { runCli } from "../run-cli.ts";
 import { compatCase, type PlannedCase, planCases, type RunnableDocument } from "./cases.ts";
 import { OUTCOME_LABELS } from "./classify.ts";
 import { ensureDocuments } from "./download.ts";
-import { KNOWN_DIFFERENCES } from "./known-differences.ts";
+import type { DefaultFlagsRecord } from "./default-flags.ts";
+import { type KnownDifference, loadKnown } from "./known-differences.ts";
 import { type Manifest, MANIFEST_FILE, type ManifestDocument, parseManifest } from "./manifest.ts";
 import { type CompatOptions, parseCommand, USAGE } from "./options.ts";
 import { DOCUMENTS_DIRECTORY, DOWNLOAD_CONCURRENCY, PACKAGE_ROOT, REPOSITORY_ROOT, RUN_DIRECTORY } from "./paths.ts";
 import { prepareDocuments, type SkippedDocument } from "./prepare.ts";
 import { publishResults } from "./publish.ts";
 import { failed, type RunResults } from "./results.ts";
-import { type CaseRecord, localFolderRedactions, runCompatCase } from "./run-case.ts";
+import { type CaseRecord, localFolderRedactions, runCompatCase, runDefaultFlagsCase } from "./run-case.ts";
 import { planShards } from "./shards.ts";
 import { parseSubset, SUBSET_FILE } from "./subset.ts";
 import { costOf, parseWeights, WEIGHTS_FILE } from "./weights.ts";
@@ -50,6 +51,7 @@ async function main(argv: readonly string[]): Promise<number> {
     planCases(
       selection.map(({ id }) => id),
       options.optionSets,
+      options.defaultFlags,
     ),
     manifest,
     options,
@@ -67,7 +69,8 @@ async function main(argv: readonly string[]): Promise<number> {
   await requireFile(REFERENCE_CLI, "The reference is not installed. Run: npm run reference:install");
   await requireFile(options.candidate, `Candidate CLI not found: ${options.candidate}`);
 
-  const records = await runCases(planned, prepared, options);
+  const known = await loadKnown();
+  const { records, defaultFlags } = await runCases(planned, prepared, known, options);
   const shard = options.shard ?? { index: 1, count: 1 };
   const results: RunResults = {
     built: manifest.built,
@@ -84,14 +87,15 @@ async function main(argv: readonly string[]): Promise<number> {
     jobs: options.jobs,
     shards: [{ ...shard, seconds: { preparation: round(preparation), total: round(secondsSince(start)) } }],
     records,
+    defaultFlags,
   };
-  await publishResults(results, { shard: options.shard !== undefined, writeDoc: options.writeDoc });
+  await publishResults(results, known, { shard: options.shard !== undefined, writeDoc: options.writeDoc });
   return options.shard === undefined && failed(results) ? 1 : 0;
 }
 
 /**
- * Runs the planned cases whose documents are ready, `jobs` at a time, printing each that isn't the same, and records
- * the rest as skipped, with why. Outputs go to a fresh folder in the run folder.
+ * Runs the planned cases whose documents are ready, `jobs` at a time, printing each that is neither the same nor known,
+ * and records the rest as skipped, with why. Outputs go to a fresh folder in the run folder.
  */
 async function runCases(
   planned: readonly PlannedCase[],
@@ -99,25 +103,36 @@ async function runCases(
     runnable,
     skipped,
   }: { readonly runnable: readonly RunnableDocument[]; readonly skipped: readonly SkippedDocument[] },
+  known: readonly KnownDifference[],
   options: CompatOptions,
-): Promise<CaseRecord[]> {
+): Promise<{ readonly records: CaseRecord[]; readonly defaultFlags: DefaultFlagsRecord[] }> {
   await rm(RUN_DIRECTORY, { recursive: true, force: true });
   const outputDirectory = path.join(RUN_DIRECTORY, "outputs");
   await mkdir(outputDirectory, { recursive: true });
   const runnableById = new Map(runnable.map((document) => [document.id, document]));
   const skippedById = new Map(skipped.map((document) => [document.id, document]));
-  const skippedRecords = planned.flatMap((item): CaseRecord[] => {
+  const records: CaseRecord[] = [];
+  const defaultFlags: DefaultFlagsRecord[] = [];
+  for (const item of planned) {
     const skip = skippedById.get(item.document);
-    if (skip === undefined) return [];
-    const { outcome, reason } = skip;
-    return [{ document: item.document, optionSet: item.optionSet.name, outcome, failsTheRun: false, detail: reason }];
+    if (skip === undefined) continue;
+    if (item.kind === "default-flags") defaultFlags.push({ document: item.document, outcome: "skipped" });
+    else {
+      const { outcome, reason } = skip;
+      records.push({
+        document: item.document,
+        optionSet: item.optionSet.name,
+        outcome,
+        failsTheRun: false,
+        detail: reason,
+      });
+    }
+  }
+  const cases = planned.flatMap((item) => {
+    const document = runnableById.get(item.document);
+    return document === undefined ? [] : [{ kind: item.kind, compatCase: compatCase(item, document) }];
   });
-  const cases = assertUniqueNames(
-    planned.flatMap((item) => {
-      const document = runnableById.get(item.document);
-      return document === undefined ? [] : [compatCase(item, document)];
-    }),
-  );
+  assertUniqueNames(cases.map((item) => item.compatCase));
   const settings = {
     referenceCli: REFERENCE_CLI,
     referenceFlags: REFERENCE_FLAGS,
@@ -125,20 +140,23 @@ async function runCases(
     timeoutMs: options.timeoutMs,
     outputDirectory,
     redactions: localFolderRedactions(REPOSITORY_ROOT),
-    known: KNOWN_DIFFERENCES,
+    known,
   };
   console.log(`\nRunning ${String(cases.length)} cases, ${String(options.jobs)} at a time...`);
   let finished = 0;
-  const ran = await mapConcurrent(cases, options.jobs, async (item) => {
-    const record = await runCompatCase(item, settings);
-    finished += 1;
-    if (record.outcome !== "same") {
-      console.log(`  ${OUTCOME_LABELS[record.outcome]}: ${record.document} (${record.optionSet})`);
+  await mapConcurrent(cases, options.jobs, async ({ kind, compatCase: item }) => {
+    if (kind === "default-flags") defaultFlags.push(await runDefaultFlagsCase(item, settings));
+    else {
+      const record = await runCompatCase(item, settings);
+      records.push(record);
+      if (record.outcome !== "same" && record.outcome !== "known-difference") {
+        console.log(`  ${OUTCOME_LABELS[record.outcome]}: ${record.document} (${record.optionSet})`);
+      }
     }
+    finished += 1;
     if (finished % PROGRESS_EVERY === 0) console.log(`  ${String(finished)} of ${String(cases.length)} done`);
-    return record;
   });
-  return [...skippedRecords, ...ran];
+  return { records, defaultFlags };
 }
 
 /** The manifest's documents the options select: the pull-request subset with `--subset`, and those the filters match. */

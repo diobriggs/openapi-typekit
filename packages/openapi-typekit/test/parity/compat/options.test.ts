@@ -57,6 +57,17 @@ describe("parseCommand", () => {
     ]);
   });
 
+  test("runs the comparison with openapi-typescript's defaults in a full run, or when named", () => {
+    expect(options([]).defaultFlags).toBe(true);
+    expect(options(["--option-set", "default"]).defaultFlags).toBe(false);
+    const named = options(["--option-set", "openapi-typescript-defaults"]);
+    expect(named.defaultFlags).toBe(true);
+    expect(named.optionSets).toEqual([]);
+    expect(options(["--option-set", "default", "--option-set", "openapi-typescript-defaults"]).optionSets).toHaveLength(
+      1,
+    );
+  });
+
   test("returns help", () => {
     expect(parseCommand(["--help"], cwd, defaultCandidate)).toEqual({ help: true });
   });

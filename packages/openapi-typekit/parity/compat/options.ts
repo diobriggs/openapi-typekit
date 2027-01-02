@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_TIMEOUT_SECONDS, defaultJobs, parseJobs, parseTimeoutSeconds, UsageError } from "../options.ts";
+import { DEFAULT_FLAGS_COMPARISON } from "./default-flags.ts";
 import { type OptionSet, OPTION_SETS } from "./option-sets.ts";
 import { parseShard, type Shard } from "./shards.ts";
 
@@ -16,7 +17,8 @@ with 0, and npm run compat:merge decides for the whole run.
 
 Options:
   --candidate <path>    CLI script to compare with the reference (default: src/cli.ts)
-  --option-set <name>   Run only this option set (repeatable; names as in the report)
+  --option-set <name>   Run only this option set (repeatable; names as in the report,
+                        and ${DEFAULT_FLAGS_COMPARISON} for the comparison with its defaults)
   --filter <text>       Run only the documents whose id contains this text (repeatable)
   --subset              Run only the pull-request subset (parity/compat/subset.json)
   --shard <i>/<n>       Run only shard i of n, balanced by parity/compat/weights.json
@@ -30,6 +32,8 @@ export interface CompatOptions {
   /** Absolute path of the candidate CLI script. */
   readonly candidate: string;
   readonly optionSets: readonly OptionSet[];
+  /** Whether to run each document's informational comparison with openapi-typescript's defaults too. */
+  readonly defaultFlags: boolean;
   readonly filters: readonly string[];
   readonly subset: boolean;
   readonly shard: Shard | undefined;
@@ -45,7 +49,13 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
   const values = parseFlags(argv);
   if (values.help === true) return { help: true };
 
-  const optionSets = selectOptionSets(values["option-set"] ?? []);
+  const names = values["option-set"] ?? [];
+  const comparisonNamed = names.includes(DEFAULT_FLAGS_COMPARISON);
+  const optionSets = selectOptionSets(
+    names.filter((name) => name !== DEFAULT_FLAGS_COMPARISON),
+    comparisonNamed,
+  );
+  const defaultFlags = names.length === 0 || comparisonNamed;
   const filters = values.filter ?? [];
   const subset = values.subset === true;
   const shard = values.shard === undefined ? undefined : parseShard(values.shard);
@@ -53,7 +63,7 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
     throw new UsageError("--shard takes <index>/<count>, such as 3/16, with an index from 1 to the count.");
   }
   const writeDoc = values["write-doc"] === true;
-  const partial = filters.length > 0 || subset || shard !== undefined || optionSets.length < OPTION_SETS.length;
+  const partial = filters.length > 0 || subset || shard !== undefined || names.length > 0;
   if (writeDoc && partial) {
     throw new UsageError(
       "--write-doc needs a full, unsharded run, without --filter, --subset, --shard or --option-set.",
@@ -64,6 +74,7 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
     options: {
       candidate: values.candidate === undefined ? defaultCandidate : path.resolve(cwd, values.candidate),
       optionSets,
+      defaultFlags,
       filters,
       subset,
       shard,
@@ -75,11 +86,15 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
   };
 }
 
-/** The option sets named, in the order the run always takes them, or all of them when none is named. */
-function selectOptionSets(names: readonly string[]): readonly OptionSet[] {
+/**
+ * The option sets named, in the order the run always takes them. None named runs them all; naming only the
+ * comparison with openapi-typescript's defaults runs none.
+ */
+function selectOptionSets(names: readonly string[], comparisonNamed: boolean): readonly OptionSet[] {
   const unknown = names.filter((name) => !OPTION_SETS.some((optionSet) => optionSet.name === name));
   if (unknown.length > 0) throw new UsageError(`Unknown option set: ${unknown.join(", ")}.`);
-  return names.length === 0 ? OPTION_SETS : OPTION_SETS.filter(({ name }) => names.includes(name));
+  if (names.length === 0) return comparisonNamed ? [] : OPTION_SETS;
+  return OPTION_SETS.filter(({ name }) => names.includes(name));
 }
 
 function parseFlags(argv: readonly string[]) {

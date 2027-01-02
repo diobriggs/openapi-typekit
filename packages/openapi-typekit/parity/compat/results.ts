@@ -1,4 +1,5 @@
 import { type Outcome, OUTCOMES } from "./classify.ts";
+import { DEFAULT_FLAGS_COMPARISON, DEFAULT_FLAGS_OUTCOMES, type DefaultFlagsRecord } from "./default-flags.ts";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
 import type { Source } from "./manifest.ts";
@@ -37,6 +38,8 @@ export interface RunResults {
   readonly jobs: number;
   readonly shards: readonly ShardRun[];
   readonly records: readonly CaseRecord[];
+  /** Each document's informational comparison with openapi-typescript's defaults, when the run made it. */
+  readonly defaultFlags: readonly DefaultFlagsRecord[];
 }
 
 /** How many cases of each option set ended each way, every outcome included. */
@@ -85,6 +88,7 @@ export function formatResults(results: RunResults): string {
     failed: failed(results),
     counts: Object.fromEntries(counts),
     records: sortedRecords(results),
+    defaultFlags: [...results.defaultFlags].sort((a, b) => compareIds(a.document, b.document)),
   };
   return `${JSON.stringify(json, null, 2)}\n`;
 }
@@ -93,8 +97,20 @@ export function formatResults(results: RunResults): string {
 export function parseResults(text: string): RunResults {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) throw new ResultsError("are not a JSON object");
-  const { built, documents, optionSets, reference, referenceFlags, candidate, commit, date, jobs, shards, records } =
-    value;
+  const {
+    built,
+    documents,
+    optionSets,
+    reference,
+    referenceFlags,
+    candidate,
+    commit,
+    date,
+    jobs,
+    shards,
+    records,
+    defaultFlags,
+  } = value;
   if (typeof built !== "string" || typeof commit !== "string" || typeof date !== "string") {
     throw new ResultsError("have no manifest date, commit or run date");
   }
@@ -103,8 +119,8 @@ export function parseResults(text: string): RunResults {
     throw new ResultsError("have no candidate");
   }
   if (typeof jobs !== "number") throw new ResultsError("have no jobs");
-  if (!Array.isArray(optionSets) || !Array.isArray(shards) || !Array.isArray(records)) {
-    throw new ResultsError("have no option sets, shards or records");
+  if (!Array.isArray(optionSets) || !Array.isArray(shards) || !Array.isArray(records) || !Array.isArray(defaultFlags)) {
+    throw new ResultsError("have no option sets, shards, records or default-flags comparisons");
   }
   return {
     built,
@@ -118,6 +134,7 @@ export function parseResults(text: string): RunResults {
     jobs,
     shards: shards.map(parseShardRun),
     records: records.map(parseRecord),
+    defaultFlags: defaultFlags.map(parseDefaultFlagsRecord),
   };
 }
 
@@ -152,13 +169,17 @@ export function mergeResults(parts: readonly RunResults[]): RunResults {
     );
   }
   const records = parts.flatMap((part) => part.records);
+  const defaultFlags = parts.flatMap((part) => part.defaultFlags);
   const seen = new Set<string>();
-  for (const { document, optionSet } of records) {
+  for (const { document, optionSet } of [
+    ...records,
+    ...defaultFlags.map(({ document }) => ({ document, optionSet: DEFAULT_FLAGS_COMPARISON })),
+  ]) {
     const key = JSON.stringify([document, optionSet]);
     if (seen.has(key)) throw new ResultsError(`have ${document} with ${optionSet} twice`);
     seen.add(key);
   }
-  return { ...first, shards, records };
+  return { ...first, shards, records, defaultFlags };
 }
 
 /** Results that don't have the expected shape or don't belong together. */
@@ -204,7 +225,8 @@ function parseShardRun(value: unknown): ShardRun {
 
 function parseRecord(value: unknown): CaseRecord {
   if (!isRecord(value)) throw new ResultsError("have a case that isn't an object");
-  const { document, optionSet, outcome, failsTheRun, seconds, typeErrors, differingExports, detail } = value;
+  const { document, optionSet, outcome, failsTheRun, seconds, typeErrors, differingExports, diff, causes, detail } =
+    value;
   const known = OUTCOMES.find((name) => name === outcome);
   if (typeof document !== "string" || typeof optionSet !== "string" || known === undefined) {
     throw new ResultsError("have a case without a document, option set or outcome");
@@ -218,8 +240,23 @@ function parseRecord(value: unknown): CaseRecord {
     ...(seconds === undefined ? {} : { seconds: parseSeconds(seconds, document) }),
     ...(typeErrors === undefined ? {} : { typeErrors: parseErrorCounts(typeErrors, document) }),
     ...(differingExports === undefined ? {} : { differingExports: parseStrings(differingExports, document) }),
+    ...(diff === undefined ? {} : { diff: parseString(diff, document) }),
+    ...(causes === undefined ? {} : { causes: parseStrings(causes, document) }),
     ...(detail === undefined ? {} : { detail: parseString(detail, document) }),
   };
+}
+
+function parseDefaultFlagsRecord(value: unknown): DefaultFlagsRecord {
+  if (!isRecord(value) || typeof value.document !== "string") {
+    throw new ResultsError("have a default-flags comparison without a document");
+  }
+  const { document, outcome, optionalProperties } = value;
+  const known = DEFAULT_FLAGS_OUTCOMES.find((name) => name === outcome);
+  if (known === undefined) throw new ResultsError(`have ${document}'s default-flags comparison without an outcome`);
+  if (optionalProperties !== undefined && typeof optionalProperties !== "number") {
+    throw new ResultsError(`have ${document}'s default-flags comparison with a malformed count`);
+  }
+  return { document, outcome: known, ...(optionalProperties === undefined ? {} : { optionalProperties }) };
 }
 
 function parseSeconds(value: unknown, document: string): NonNullable<CaseRecord["seconds"]> {

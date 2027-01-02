@@ -14,7 +14,9 @@ import {
   type RunOutcome,
   runOutcome,
 } from "./classify.ts";
+import { type DefaultFlagsRecord, optionalMarkerChanges } from "./default-flags.ts";
 import { diffExcerpt, firstLines } from "./excerpt.ts";
+import { diffFingerprint } from "./fingerprint.ts";
 import { findKnown, type KnownDifference } from "./known-differences.ts";
 import { checkOutputs } from "./type-check.ts";
 
@@ -45,6 +47,10 @@ export interface CaseRecord {
   readonly typeErrors?: ErrorCounts;
   /** The exports whose types differ, for differences whose type check finished and found some. */
   readonly differingExports?: readonly string[];
+  /** For a difference, its fingerprint (fingerprint.ts), which a known difference pins. */
+  readonly diff?: string;
+  /** For a known difference, the ids of its causes. */
+  readonly causes?: readonly string[];
   /** What the report shows: a diff excerpt, an error, or why the case was left out. */
   readonly detail?: string;
 }
@@ -62,9 +68,10 @@ export interface CompatSettings extends CaseSettings {
 type Sorted = Omit<CaseRecord, "document" | "optionSet">;
 
 /**
- * Runs a case through both generators and sorts it. Every case that isn't the same has its outputs, and the standard
- * error of any run that printed some, written to the output directory; a difference is also type-checked, to tell a
- * difference in text only and a reference output that doesn't compile from an unexpected difference.
+ * Runs a case through both generators and sorts it. A difference is known when it has the fingerprint its known entry
+ * pins. Any other case that isn't the same has its outputs, and the standard error of any run that printed some,
+ * written to the output directory, and any other difference is type-checked, to tell a reference output that doesn't
+ * compile and a difference in text only from an unexpected difference.
  */
 export async function runCompatCase(compatCase: CompatCase, settings: CompatSettings): Promise<CaseRecord> {
   const result = await runParityCase(compatCase, settings);
@@ -117,6 +124,13 @@ async function sortDifference(
   seconds: { readonly reference: number; readonly candidate: number },
   settings: CompatSettings,
 ): Promise<Sorted> {
+  const diff = diffFingerprint(result.reference.stdout, result.candidate.stdout);
+  const known = findKnown(settings.known, compatCase.document, compatCase.optionSet);
+  // The reviewed bytes exactly, so there is nothing to check or keep.
+  if (known?.diff === diff) {
+    return { outcome: "known-difference", failsTheRun: false, seconds, diff, causes: known.causes };
+  }
+
   const files = await writeOutputs(settings.outputDirectory, compatCase.name, result);
   const large = Math.max(result.reference.stdout.length, result.candidate.stdout.length) > LARGE_OUTPUT_BYTES;
   // Timed from when the check starts, not from when it began waiting for its turn, so weights measure work.
@@ -124,17 +138,16 @@ async function sortDifference(
     const started = performance.now();
     return { check: await checkOutputs(files, settings.timeoutMs), milliseconds: performance.now() - started };
   });
-  const timed = { ...seconds, check: toSeconds(milliseconds) };
   const found = check.ok
     ? {
         errors: { reference: check.check.reference.errors, candidate: check.check.candidate.errors },
         sameTypes: check.check.differingExports.length === 0,
       }
     : undefined;
-  const known = findKnown(settings.known, compatCase.document, compatCase.optionSet);
-  const outcome = differenceOutcome(found, known !== undefined);
+  const outcome = differenceOutcome(found);
   const facts = {
-    seconds: timed,
+    seconds: { ...seconds, check: toSeconds(milliseconds) },
+    diff,
     ...(found === undefined ? {} : { typeErrors: found.errors }),
     ...(check.ok && check.check.differingExports.length > 0
       ? { differingExports: check.check.differingExports.slice(0, MAX_LISTED_EXPORTS) }
@@ -143,8 +156,6 @@ async function sortDifference(
   const excerpt = (): string =>
     diffExcerpt(result.reference.stdout.toString("utf8"), result.candidate.stdout.toString("utf8"));
   switch (outcome) {
-    case "known-difference":
-      return { outcome, failsTheRun: false, ...facts, detail: known?.reason ?? "" };
     case "same-types":
       return { outcome, failsTheRun: false, ...facts, detail: excerpt() };
     case "reference-does-not-compile":
@@ -155,12 +166,33 @@ async function sortDifference(
         detail: check.ok ? (check.check.reference.messages[0] ?? "") : "",
       };
     case "unexpected-difference": {
-      const notes = check.ok
-        ? [...check.check.reference.messages, ...check.check.candidate.messages]
-        : [`(${check.reason})`];
+      const notes = [
+        ...(check.ok ? [...check.check.reference.messages, ...check.check.candidate.messages] : [`(${check.reason})`]),
+        ...(known === undefined
+          ? []
+          : [
+              `(This case's known difference, ${known.causes.join(", ")}, has another fingerprint: its output changed.)`,
+            ]),
+      ];
       return { outcome, failsTheRun: true, ...facts, detail: [excerpt(), ...notes].join("\n") };
     }
   }
+}
+
+/**
+ * Runs a document through openapi-typescript with its own defaults, without the reference flags, and openapi-typekit
+ * with its defaults, for the informational comparison in default-flags.ts.
+ */
+export async function runDefaultFlagsCase(compatCase: CompatCase, settings: CaseSettings): Promise<DefaultFlagsRecord> {
+  const { reference, candidate, differences } = await runParityCase(compatCase, { ...settings, referenceFlags: [] });
+  const { document } = compatCase;
+  const failed = [reference, candidate].some((run) => run.timedOut || run.exitCode !== 0);
+  if (failed) return { document, outcome: "failed" };
+  if (differences.length === 0) return { document, outcome: "same" };
+  const optional = optionalMarkerChanges(reference.stdout.toString("utf8"), candidate.stdout.toString("utf8"));
+  return optional === undefined
+    ? { document, outcome: "different" }
+    : { document, outcome: "optional-markers", optionalProperties: optional };
 }
 
 async function directly<T>(task: () => Promise<T>): Promise<T> {

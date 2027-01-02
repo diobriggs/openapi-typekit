@@ -66,16 +66,17 @@ export interface CheckResult {
 }
 
 /**
- * Sorts a difference. A reviewed one on the known list stays known. Otherwise, when the reference's output has type
- * errors and the candidate's has fewer or none, the reference's output doesn't compile, even where the types the
- * checker makes of both agree (a property written twice, say). When every export has the same type in both outputs,
- * only the text differs. Anything else, including a difference whose check didn't finish, is unexpected.
+ * Sorts a difference that isn't known. When the reference's output has type errors and the candidate's has fewer or
+ * none, the reference's output doesn't compile. Otherwise, when every export has the same type in both outputs, only
+ * the text differs. Anything else, including a difference whose check didn't finish, is unexpected.
+ *
+ * The compile check comes first because the types the checker makes can agree where one output doesn't compile:
+ * openapi-typescript writes a property twice in apple.com:sirikit-cloud-media, which TypeScript reports as an error,
+ * yet the duplicate resolves to the same type as openapi-typekit's single property.
  */
 export function differenceOutcome(
   check: CheckResult | undefined,
-  known: boolean,
-): "same-types" | "known-difference" | "reference-does-not-compile" | "unexpected-difference" {
-  if (known) return "known-difference";
+): "same-types" | "reference-does-not-compile" | "unexpected-difference" {
   if (check === undefined) return "unexpected-difference";
   const { reference, candidate } = check.errors;
   if (reference > 0 && candidate < reference) return "reference-does-not-compile";

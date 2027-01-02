@@ -39,6 +39,7 @@ function results(index: number, count: number, records: CaseRecord[]): RunResult
     jobs: 4,
     shards: [{ index, count, seconds: { preparation: 3, total: 600 } }],
     records,
+    defaultFlags: [],
   };
 }
 
@@ -48,16 +49,24 @@ const unexpected = record("b", "enum", {
   seconds: { reference: 1, candidate: 0.5, check: 2 },
   typeErrors: { reference: 0, candidate: 0 },
   differingExports: ["components"],
+  diff: "f".repeat(64),
   detail: "@@ line 3 @@",
 });
+const known = record("c", "default", { outcome: "known-difference", diff: "e".repeat(64), causes: ["openapi-3.2"] });
 
 describe("formatResults and parseResults", () => {
   test("read back what a run writes, with whether it failed and the counts ahead of the cases", () => {
-    const written = results(1, 1, [
-      record("b", "default"),
-      unexpected,
-      record("a", "enum", { outcome: "skipped-missing", failsTheRun: false, detail: "HTTP 404" }),
-    ]);
+    const written = {
+      ...results(1, 1, [
+        record("b", "default"),
+        unexpected,
+        record("a", "enum", { outcome: "skipped-missing", failsTheRun: false, detail: "HTTP 404" }),
+      ]),
+      defaultFlags: [
+        { document: "b", outcome: "optional-markers", optionalProperties: 2 },
+        { document: "a", outcome: "skipped" },
+      ] as const,
+    };
     const text = formatResults(written);
     const json = JSON.parse(text) as { failed: boolean; counts: Record<string, Record<string, number>> };
 
@@ -66,6 +75,7 @@ describe("formatResults and parseResults", () => {
     expect(parseResults(text)).toEqual({
       ...written,
       records: [written.records[2], written.records[0], written.records[1]],
+      defaultFlags: [written.defaultFlags[1], written.defaultFlags[0]],
     });
   });
 
@@ -82,11 +92,15 @@ describe("formatResults and parseResults", () => {
 });
 
 describe("mergeResults", () => {
-  test("joins every shard's cases and timings", () => {
-    const merged = mergeResults([results(2, 2, [unexpected]), results(1, 2, [record("a", "default")])]);
+  test("joins every shard's cases, comparisons with default flags and timings", () => {
+    const merged = mergeResults([
+      { ...results(2, 2, [unexpected]), defaultFlags: [{ document: "b", outcome: "same" }] },
+      results(1, 2, [record("a", "default"), known]),
+    ]);
 
     expect(merged.shards.map(({ index }) => index)).toEqual([1, 2]);
-    expect(merged.records).toHaveLength(2);
+    expect(merged.records).toHaveLength(3);
+    expect(merged.defaultFlags).toEqual([{ document: "b", outcome: "same" }]);
     expect(failed(merged)).toBe(true);
   });
 
@@ -98,6 +112,12 @@ describe("mergeResults", () => {
     expect(() => mergeResults([results(1, 2, [record("a", "enum")]), results(2, 2, [record("a", "enum")])])).toThrow(
       "have a with enum twice",
     );
+    expect(() =>
+      mergeResults([
+        { ...results(1, 2, []), defaultFlags: [{ document: "a", outcome: "same" }] },
+        { ...results(2, 2, []), defaultFlags: [{ document: "a", outcome: "same" }] },
+      ]),
+    ).toThrow("have a with openapi-typescript-defaults twice");
     expect(() => mergeResults([])).toThrow("no shard results to merge");
   });
 

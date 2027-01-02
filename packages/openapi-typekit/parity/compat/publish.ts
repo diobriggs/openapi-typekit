@@ -1,9 +1,9 @@
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import * as prettier from "prettier";
-import { KNOWN_DIFFERENCES } from "./known-differences.ts";
+import type { KnownDifference } from "./known-differences.ts";
 import { DOC_FILE, RUN_DIRECTORY } from "./paths.ts";
-import { formatFacts, formatOptionSetTable, formatReport, formatSummaryTable } from "./report.ts";
+import { formatMarkdown } from "./prettier.ts";
+import { formatCauseTable, formatFacts, formatOptionSetTable, formatReport, formatSummaryTable } from "./report.ts";
 import { formatResults, type RunResults } from "./results.ts";
 
 export interface PublishOptions {
@@ -17,10 +17,17 @@ export interface PublishOptions {
  * Writes a run's report and JSON results to the run folder and prints the report. In GitHub Actions, a whole run's
  * summary also goes to the job summary; with `writeDoc`, the report also goes to docs/compatibility.md.
  */
-export async function publishResults(results: RunResults, options: PublishOptions): Promise<void> {
-  const report = await formatMarkdown(formatReport(results, KNOWN_DIFFERENCES));
+export async function publishResults(
+  results: RunResults,
+  known: readonly KnownDifference[],
+  options: PublishOptions,
+): Promise<void> {
+  const report = await formatMarkdown(formatReport(results, known), DOC_FILE);
   const summary = await formatMarkdown(
-    [formatFacts(results), formatSummaryTable(results), formatOptionSetTable(results)].join("\n\n"),
+    [formatFacts(results), formatSummaryTable(results), formatCauseTable(results), formatOptionSetTable(results)].join(
+      "\n\n",
+    ),
+    DOC_FILE,
   );
   await mkdir(RUN_DIRECTORY, { recursive: true });
   await writeFile(path.join(RUN_DIRECTORY, "report.md"), report);
@@ -32,10 +39,4 @@ export async function publishResults(results: RunResults, options: PublishOption
   }
   if (options.writeDoc) await writeFile(DOC_FILE, report);
   console.log(`The report and JSON results are in ${path.relative(process.cwd(), RUN_DIRECTORY)}.`);
-}
-
-/** Formats Markdown as the repository's Prettier settings do, so a written page passes the format check. */
-async function formatMarkdown(markdown: string): Promise<string> {
-  const config = (await prettier.resolveConfig(DOC_FILE)) ?? {};
-  return prettier.format(markdown, { ...config, parser: "markdown" });
 }

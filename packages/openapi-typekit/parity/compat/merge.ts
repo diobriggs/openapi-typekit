@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { loadKnown } from "./known-differences.ts";
 import { publishResults } from "./publish.ts";
 import { failed, mergeResults, parseResults } from "./results.ts";
 
@@ -16,7 +17,7 @@ async function main(files: readonly string[]): Promise<number> {
   const results = mergeResults(
     await Promise.all(files.map(async (file) => parseResults(await readFile(file, "utf8")))),
   );
-  await publishResults(results, { shard: false, writeDoc: false });
+  await publishResults(results, await loadKnown(), { shard: false, writeDoc: false });
   return failed(results) ? 1 : 0;
 }
 

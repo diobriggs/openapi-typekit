@@ -68,30 +68,24 @@ describe("differenceOutcome", () => {
     sameTypes,
   });
 
-  test("keeps a known difference known, whatever the check found", () => {
-    expect(differenceOutcome(check(0, 3), true)).toBe("known-difference");
-    expect(differenceOutcome(check(0, 0, true), true)).toBe("known-difference");
-    expect(differenceOutcome(undefined, true)).toBe("known-difference");
-  });
-
   test("counts a reference output with more type errors than the candidate's as not compiling", () => {
-    expect(differenceOutcome(check(2, 0), false)).toBe("reference-does-not-compile");
-    expect(differenceOutcome(check(2, 1), false)).toBe("reference-does-not-compile");
+    expect(differenceOutcome(check(2, 0))).toBe("reference-does-not-compile");
+    expect(differenceOutcome(check(2, 1))).toBe("reference-does-not-compile");
     // A property written twice doesn't compile, though the type the checker makes of it is the candidate's.
-    expect(differenceOutcome(check(4, 0, true), false)).toBe("reference-does-not-compile");
+    expect(differenceOutcome(check(4, 0, true))).toBe("reference-does-not-compile");
   });
 
   test("counts outputs whose exports all have the same types, and no fewer errors, as differing in text only", () => {
-    expect(differenceOutcome(check(0, 0, true), false)).toBe("same-types");
-    expect(differenceOutcome(check(2, 2, true), false)).toBe("same-types");
-    expect(differenceOutcome(check(0, 1, true), false)).toBe("same-types");
+    expect(differenceOutcome(check(0, 0, true))).toBe("same-types");
+    expect(differenceOutcome(check(2, 2, true))).toBe("same-types");
+    expect(differenceOutcome(check(0, 1, true))).toBe("same-types");
   });
 
   test("counts anything else as unexpected, including a check that didn't finish", () => {
-    expect(differenceOutcome(check(0, 0), false)).toBe("unexpected-difference");
-    expect(differenceOutcome(check(1, 1), false)).toBe("unexpected-difference");
-    expect(differenceOutcome(check(0, 1), false)).toBe("unexpected-difference");
-    expect(differenceOutcome(undefined, false)).toBe("unexpected-difference");
+    expect(differenceOutcome(check(0, 0))).toBe("unexpected-difference");
+    expect(differenceOutcome(check(1, 1))).toBe("unexpected-difference");
+    expect(differenceOutcome(check(0, 1))).toBe("unexpected-difference");
+    expect(differenceOutcome(undefined)).toBe("unexpected-difference");
   });
 });
 

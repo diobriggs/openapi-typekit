@@ -1,7 +1,7 @@
 import path from "node:path";
-import * as prettier from "prettier";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
+import { formatJson } from "./prettier.ts";
 
 /*
  * The pull-request subset: a fixed list of documents that every pull request runs with the default flags, chosen to
@@ -161,8 +161,7 @@ export function parseSubset(text: string): Subset {
   return { chosen: value.chosen, documents: value.documents };
 }
 
-/** The subset as JSON, formatted by the repository's Prettier settings, so it passes the format check as written. */
+/** The subset as JSON, in the repository's format. */
 export async function formatSubset(subset: Subset): Promise<string> {
-  const config = (await prettier.resolveConfig(SUBSET_FILE)) ?? {};
-  return prettier.format(JSON.stringify(subset), { ...config, parser: "json" });
+  return formatJson(subset, SUBSET_FILE);
 }

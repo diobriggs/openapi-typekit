@@ -29,7 +29,7 @@ npm run compat -w openapi-typekit -- --subset --option-set default   # the pull-
 npm run smoke -w openapi-typekit               # pack the package, install it in an empty project, and use it
 ```
 
-The real-world documents are pinned in `packages/openapi-typekit/parity/compat/manifest.json` and never committed. A difference a review accepts goes in `parity/compat/known-differences.ts` with its reason. To refresh the corpus, run `npm run compat:manifest`, then a full `npm run compat`, then `npm run compat:weights` and `npm run compat:subset`, which rebalance the nightly shards and choose the pull-request subset again from that run.
+The real-world documents are pinned in `packages/openapi-typekit/parity/compat/manifest.json` and never committed. Differences a review accepts are recorded by cause: each cause, with its reason and where the fix is documented, is in `parity/compat/causes.ts`, and `npm run compat:known -- --cause <id> --document <id>...` writes the cases to `parity/compat/known-differences.json` with a fingerprint of each difference, so any other change to those outputs still shows as unexpected. Run it again after a change that alters them on purpose. To refresh the corpus, run `npm run compat:manifest`, then a full `npm run compat`, then `npm run compat:weights` and `npm run compat:subset`, which rebalance the nightly shards and choose the pull-request subset again from that run.
 
 The tests run openapi-typescript 7.13.0 (`packages/openapi-typekit/test/generate/reference.ts`) and require identical output, so install the reference before `npm run validate`.
 

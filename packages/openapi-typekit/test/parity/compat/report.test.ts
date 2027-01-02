@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { formatFacts, formatOptionSetTable, formatReport, formatSummaryTable } from "../../../parity/compat/report.ts";
+import {
+  formatCauseTable,
+  formatFacts,
+  formatOptionSetTable,
+  formatReport,
+  formatSummaryTable,
+} from "../../../parity/compat/report.ts";
 import type { RunResults } from "../../../parity/compat/results.ts";
 import type { CaseRecord } from "../../../parity/compat/run-case.ts";
 
@@ -50,7 +56,17 @@ const results: RunResults = {
       record("spotify.com/1.0.0", name, { outcome: "skipped-external-refs", detail: "../policies.yaml" }),
     ),
   ],
+  defaultFlags: [
+    { document: "a.com/1", outcome: "optional-markers", optionalProperties: 3 },
+    { document: "b.com/1", outcome: "different" },
+    { document: "c.com/1", outcome: "optional-markers", optionalProperties: 12 },
+    { document: "d.com/1", outcome: "same" },
+    { document: "spotify.com/1.0.0", outcome: "skipped" },
+  ],
 };
+
+const knownCase = (document: string, optionSet: string, causes: string[]): CaseRecord =>
+  record(document, optionSet, { outcome: "known-difference", diff: "0".repeat(64), causes });
 
 describe("formatSummaryTable", () => {
   test("counts each outcome over every option set, with its share, zeros included", () => {
@@ -82,16 +98,69 @@ describe("formatFacts", () => {
     expect(facts).toContain("- **Documents:** 3: 2 from APIs.guru's directory and 1 curated, pinned 2027-01-02");
     expect(facts).toContain("- **Candidate:** `dist/cli.js`, version 2.0.1");
     expect(facts).toContain(
+      "- **Reference:** openapi-typescript 7.13.0, with `--default-non-nullable=false`, as openapi-typekit 2 always behaves",
+    );
+    expect(facts).toContain(
       "- **Run:** 2027-01-03, 2 shards of 4 jobs, the longest 11.0 min, 6.0 min of runs and checks in all",
     );
   });
 });
 
+describe("formatCauseTable", () => {
+  test("counts the known cases and documents of each cause, linked, a case with two causes under both", () => {
+    const table = formatCauseTable({
+      records: [
+        knownCase("a.com/1", "default", ["allof-discriminator", "openapi-3.2"]),
+        knownCase("a.com/1", "enum", ["allof-discriminator"]),
+        knownCase("b.com/1", "default", ["allof-discriminator"]),
+      ],
+    }).split("\n");
+
+    expect(table[0]).toBe("| Known differences by cause | Cases | Documents |");
+    expect(table).toContain(
+      "| [Discriminator inherited through allOf](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed) | 3 | 2 |",
+    );
+    expect(table).toContainEqual(expect.stringMatching(/^\| \[OpenAPI 3\.2 additions\]\(.+\) \| 1 \| 1 \|$/));
+    expect(table).toContainEqual(expect.stringMatching(/^\| \[--array-length tuple lengths\]\(.+\) \| 0 \| 0 \|$/));
+  });
+});
+
 describe("formatReport", () => {
-  const report = formatReport(results, [
-    { document: "a.com/1", optionSet: "default", reason: "stale" },
-    { document: "elsewhere.com/1", optionSet: "default", reason: "not in this run" },
-  ]);
+  const report = formatReport(
+    { ...results, records: [...results.records, knownCase("e.com/1", "default", ["openapi-3.2"])] },
+    [
+      { document: "a.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "1".repeat(64) },
+      { document: "elsewhere.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "1".repeat(64) },
+      { document: "e.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "0".repeat(64) },
+    ],
+  );
+
+  test("says plainly which flag the reference runs with", () => {
+    expect(report).toContain(
+      "openapi-typescript runs with `--default-non-nullable=false`, as openapi-typekit 2 always behaves",
+    );
+  });
+
+  test("lists known differences with their causes, and explains each cause", () => {
+    expect(report).toContain("| `e.com/1` | `default` | OpenAPI 3.2 additions |");
+    expect(report).toContain("- **OpenAPI 3.2 additions** (`openapi-3.2`): An OpenAPI 3.2 document gets");
+  });
+
+  test("reports the comparison with openapi-typescript's defaults, with examples", () => {
+    expect(report).toContain("## With openapi-typescript's default flags");
+    expect(report).toContain("| Same, apart from the header | 1 |");
+    expect(report).toContain(
+      "| Differ only in optional markers: a property with a default that isn't in `required` | 2 |",
+    );
+    expect(report).toContain("| Differ in other ways too | 1 |");
+    expect(report).toContain(
+      "Documents that differ only in optional markers include `c.com/1` (12 properties), `a.com/1` (3 properties).",
+    );
+  });
+
+  test("leaves the default-flags section out of a run that didn't make the comparison", () => {
+    expect(formatReport({ ...results, defaultFlags: [] }, [])).not.toContain("default flags");
+  });
 
   test("lists a document's difference once, with every option set, the exports and the first set's excerpt", () => {
     expect(report).toContain(
@@ -120,9 +189,9 @@ describe("formatReport", () => {
     expect(report.match(/spotify\.com/g)).toHaveLength(1);
   });
 
-  test("lists known differences that matched no case the run covered", () => {
-    expect(report).toContain("- `a.com/1`, `default`: stale");
-    expect(report).not.toContain("not in this run");
+  test("lists known differences that no longer match a case the run covered", () => {
+    expect(report).toContain("- `a.com/1`, `default`: OpenAPI 3.2 additions");
+    expect(report).not.toContain("elsewhere.com");
   });
 
   test("says None. for an outcome no case had", () => {

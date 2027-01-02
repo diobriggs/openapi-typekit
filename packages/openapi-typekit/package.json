@@ -51,6 +51,7 @@
     "bench": "node parity/bench.ts",
     "compat": "node parity/compat/cli.ts",
     "compat:merge": "node parity/compat/merge.ts",
+    "compat:known": "node parity/compat/build-known.ts",
     "compat:manifest": "node parity/compat/build-manifest.ts",
     "compat:weights": "node parity/compat/build-weights.ts",
     "compat:subset": "node parity/compat/build-subset.ts",

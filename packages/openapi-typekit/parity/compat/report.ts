@@ -1,5 +1,8 @@
+import { CAUSES, findCause } from "./causes.ts";
 import { type Outcome, OUTCOME_LABELS, OUTCOMES } from "./classify.ts";
+import type { DefaultFlagsRecord } from "./default-flags.ts";
 import type { KnownDifference } from "./known-differences.ts";
+import { compareIds } from "./ids.ts";
 import { countOutcomes, type RunResults, sortedRecords } from "./results.ts";
 import type { CaseRecord } from "./run-case.ts";
 
@@ -72,7 +75,7 @@ export function formatFacts(results: RunResults): string {
   return [
     `- **Documents:** ${String(documents["apis-guru"] + documents.curated)}: ${String(documents["apis-guru"])} from APIs.guru's directory and ${String(documents.curated)} curated, pinned ${results.built}`,
     `- **Option sets:** ${String(results.optionSets.length)}: ${results.optionSets.map(({ name }) => code(name)).join(", ")}`,
-    `- **Reference:** ${results.reference}, with ${code(results.referenceFlags.join(" "))}`,
+    `- **Reference:** ${results.reference}, with ${code(results.referenceFlags.join(" "))}, as openapi-typekit 2 always behaves`,
     `- **Candidate:** ${code(results.candidate.file)}, version ${results.candidate.version}`,
     `- **Commit:** ${code(results.commit)}`,
     `- **Run:** ${results.date}, ${run}, ${duration(caseSeconds)} of runs and checks in all`,
@@ -101,13 +104,15 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
   return [
     "# Compatibility on real-world documents",
     "",
-    "openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as `npm run parity` compares them on upstream's examples. Each case is one document with one option set. When the outputs differ, every export's type is compared in both, and both are type-checked with strict settings, to find where only the text differs and where openapi-typescript's output doesn't compile. This page is written by `npm run compat -- --write-doc` in `packages/openapi-typekit`.",
+    `openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as \`npm run parity\` compares them on upstream's examples. Each case is one document with one option set. openapi-typescript runs with \`--default-non-nullable=false\`, as openapi-typekit 2 always behaves ([why](${DEFAULTS_LINK})); the last section compares them with openapi-typescript's own defaults. When the outputs differ, every export's type is compared in both, and both are type-checked with strict settings, to find where openapi-typescript's output doesn't compile and where only the text differs. Reviewed differences are known by cause, and only while the output keeps the reviewed bytes. This page is written by \`npm run compat -- --write-doc\` in \`packages/openapi-typekit\`.`,
     "",
     formatFacts(results),
     "",
     "## Summary",
     "",
     formatSummaryTable(results),
+    "",
+    formatCauseTable(results),
     "",
     "### By option set",
     "",
@@ -137,15 +142,8 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
       code(record.detail ?? ""),
     ]),
     ...tableSection("Both fail", having("both-fail"), ["Candidate error"], ({ record }) => [code(record.detail ?? "")]),
-    ...tableSection("Known differences", having("known-difference"), ["Reason"], ({ record }) => [record.detail ?? ""]),
-    ...(unused.length === 0
-      ? []
-      : [
-          "Known differences that matched no case, which may be out of date:",
-          "",
-          ...unused.map((entry) => `- ${code(entry.document)}, ${code(entry.optionSet)}: ${entry.reason}`),
-          "",
-        ]),
+    ...knownSection(records, unused),
+    ...defaultFlagsSection(results.defaultFlags),
     `## Skipped documents (${String(skipped.length)})`,
     "",
     skipped.length === 0
@@ -159,6 +157,86 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
         ].join("\n"),
     "",
   ].join("\n");
+}
+
+/** Known differences per cause, each linked to where its fix is documented. A case with several causes counts under each. */
+export function formatCauseTable(results: Pick<RunResults, "records">): string {
+  const known = results.records.filter(({ outcome }) => outcome === "known-difference");
+  const rows = CAUSES.map((cause) => {
+    const cases = known.filter(({ causes }) => causes?.includes(cause.id) === true);
+    return row([
+      `[${cause.title}](${cause.link})`,
+      String(cases.length),
+      String(new Set(cases.map(({ document }) => document)).size),
+    ]);
+  });
+  return [row(["Known differences by cause", "Cases", "Documents"]), row(["---", "---:", "---:"]), ...rows].join("\n");
+}
+
+function knownSection(records: readonly CaseRecord[], unused: readonly KnownDifference[]): string[] {
+  const groups = groupCases(
+    records.filter(({ outcome }) => outcome === "known-difference"),
+    (record) => JSON.stringify([record.document, record.causes]),
+  );
+  const causeNames = (causes: readonly string[] | undefined): string =>
+    (causes ?? []).map((id) => findCause(id)?.title ?? id).join("; ");
+  return [
+    ...tableSection("Known differences", groups, ["Causes"], ({ record }) => [causeNames(record.causes)]),
+    ...(groups.length === 0
+      ? []
+      : [
+          "The causes, each fixed on purpose:",
+          "",
+          ...CAUSES.map(
+            (cause) => `- **${cause.title}** (${code(cause.id)}): ${cause.reason} [Documented](${cause.link}).`,
+          ),
+          "",
+        ]),
+    ...(unused.length === 0
+      ? []
+      : [
+          "Known differences that no longer match their case, because its output is now the same or has changed:",
+          "",
+          ...unused.map((entry) => `- ${code(entry.document)}, ${code(entry.optionSet)}: ${causeNames(entry.causes)}`),
+          "",
+        ]),
+  ];
+}
+
+const DEFAULTS_LINK =
+  "https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required";
+const DEFAULT_FLAGS_EXAMPLES = 3;
+
+/** The informational comparison with openapi-typescript's own defaults, when the run made it. */
+function defaultFlagsSection(records: readonly DefaultFlagsRecord[]): string[] {
+  if (records.length === 0) return [];
+  const count = (outcome: DefaultFlagsRecord["outcome"]): string =>
+    String(records.filter((record) => record.outcome === outcome).length);
+  const examples = records
+    .filter(({ outcome }) => outcome === "optional-markers")
+    .sort((a, b) => (b.optionalProperties ?? 0) - (a.optionalProperties ?? 0) || compareIds(a.document, b.document))
+    .slice(0, DEFAULT_FLAGS_EXAMPLES)
+    .map(({ document, optionalProperties }) => `${code(document)} (${String(optionalProperties ?? 0)} properties)`);
+  return [
+    "## With openapi-typescript's default flags",
+    "",
+    `Everything above runs openapi-typescript with \`--default-non-nullable=false\`, as openapi-typekit 2 always behaves. With its own defaults, openapi-typescript 7.13.0 makes a property with a \`default\` required outside parameters and request bodies, which openapi-typekit doesn't ([why](${DEFAULTS_LINK})). To show what changes when migrating with default flags, each document also ran through both with their default flags; this comparison is informational and never fails the run. A document counts as differing only in optional markers when every line that differs is a property openapi-typekit writes \`name?: T\` where openapi-typescript writes \`name: T\`.`,
+    "",
+    row(["With default flags", "Documents"]),
+    row(["---", "---:"]),
+    row(["Same, apart from the header", count("same")]),
+    row([
+      "Differ only in optional markers: a property with a default that isn't in `required`",
+      count("optional-markers"),
+    ]),
+    row(["Differ in other ways too", count("different")]),
+    row(["One or both failed", count("failed")]),
+    row(["Skipped", count("skipped")]),
+    "",
+    ...(examples.length === 0
+      ? []
+      : [`Documents that differ only in optional markers include ${examples.join(", ")}.`, ""]),
+  ];
 }
 
 /**
@@ -191,7 +269,7 @@ function uniqueDocuments(records: readonly CaseRecord[]): CaseRecord[] {
   return [...new Map(records.map((record) => [record.document, record])).values()];
 }
 
-/** Known differences that matched no case, among the documents and option sets the run covered. */
+/** Known differences that matched no case, among the documents and option sets the run covered: stale or changed. */
 function unusedKnown(records: readonly CaseRecord[], known: readonly KnownDifference[]): KnownDifference[] {
   const matches = (entry: KnownDifference, record: CaseRecord): boolean =>
     record.document === entry.document && record.optionSet === entry.optionSet;
