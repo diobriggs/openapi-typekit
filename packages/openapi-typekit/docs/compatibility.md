@@ -1,72 +1,71 @@
 # Compatibility on real-world documents
 
-openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as `npm run parity` compares them on upstream's examples. Each case is one document with one option set. openapi-typescript runs with `--default-non-nullable=false`, as openapi-typekit 2 always behaves ([why](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required)); the last section compares them with openapi-typescript's own defaults. When the outputs differ, every export's type is compared in both, and both are type-checked with strict settings, to find where openapi-typescript's output doesn't compile and where only the text differs. Reviewed differences are known by cause, and only while the output keeps the reviewed bytes. This page is written by `npm run compat -- --write-doc` in `packages/openapi-typekit`.
+openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as `npm run parity` compares them on upstream's examples. Each case is one document with one option set. openapi-typescript runs with `--default-non-nullable=false`, as openapi-typekit 2 always behaves ([why](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#defaults-dont-make-properties-required)); the last section compares them with openapi-typescript's own defaults. A case passes only when the outputs are the same bytes, or when they differ exactly as a reviewed difference did: those are known by cause, each pinned by a fingerprint of its output, so any other change to it is unexpected and fails the run. An unexpected difference is type-checked with strict settings and every export's type compared in both, only to label it for triage. This page is written by `npm run compat -- --write-doc` in `packages/openapi-typekit`.
 
 - **Documents:** 1820: 1800 from APIs.guru's directory and 20 curated, pinned 2027-01-02
 - **Option sets:** 29: `default`, `enum`, `enum-values`, `conditional-enums`, `dedupe-enums`, `export-type`, `immutable`, `additional-properties`, `empty-objects-unknown`, `properties-required-by-default`, `array-length`, `path-params-as-types`, `alphabetize`, `exclude-deprecated`, `root-types`, `root-types-no-schema-prefix`, `root-types-keep-casing`, `make-paths-enum`, `generate-path-params`, `read-write-markers`, `enum+enum-values`, `enum+dedupe-enums`, `enum+conditional-enums`, `root-types+root-types-no-schema-prefix`, `root-types+root-types-keep-casing`, `root-types+enum`, `immutable+export-type`, `array-length+immutable`, `read-write-markers+immutable`
 - **Reference:** openapi-typescript 7.13.0, with `--default-non-nullable=false`, as openapi-typekit 2 always behaves
 - **Candidate:** `src/cli.ts`, version 2.0.1
-- **Commit:** `ab8ba95bba27`
-- **Run:** 2027-01-02, 10 jobs, 44.1 min, 7.1 h of runs and checks in all
+- **Commit:** `0328f113ccab`
+- **Run:** 2027-01-02, 10 jobs, 45.0 min, 7.2 h of runs and checks in all
 
 ## Summary
 
-| Outcome                                     | Cases |  Share |
-| ------------------------------------------- | ----: | -----: |
-| Same bytes                                  | 51727 | 98.00% |
-| Same types, different text                  |     0 |  0.00% |
-| Different: known and reviewed               |   937 |  1.78% |
-| Different: reference output doesn't compile |    29 |  0.05% |
-| Different: unexpected                       |     0 |  0.00% |
-| Reference fails                             |     0 |  0.00% |
-| Candidate fails                             |     0 |  0.00% |
-| Both fail                                   |     0 |  0.00% |
-| Timeout                                     |     0 |  0.00% |
-| Skipped: external references                |    87 |  0.16% |
-| Skipped: document changed                   |     0 |  0.00% |
-| Skipped: document missing                   |     0 |  0.00% |
-| **All**                                     | 52780 |   100% |
+| Outcome                       | Cases |  Share |
+| ----------------------------- | ----: | -----: |
+| Same bytes                    | 51727 | 98.00% |
+| Different: known and reviewed |   966 |  1.83% |
+| Different: unexpected         |     0 |  0.00% |
+| Reference fails               |     0 |  0.00% |
+| Candidate fails               |     0 |  0.00% |
+| Both fail                     |     0 |  0.00% |
+| Timeout                       |     0 |  0.00% |
+| Skipped: external references  |    87 |  0.16% |
+| Skipped: document changed     |     0 |  0.00% |
+| Skipped: document missing     |     0 |  0.00% |
+| **All**                       | 52780 |   100% |
 
 | Known differences by cause                                                                                                                                          | Cases | Documents |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----: | --------: |
 | [allOf member without a type of its own](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed)            |   571 |        20 |
 | [Discriminator inherited through allOf](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed)             |   290 |        10 |
+| [Discriminator property declared by the schema](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed)     |    29 |         1 |
 | [--array-length tuple lengths](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed)                      |   140 |        70 |
 | [OpenAPI 3.2 additions](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#openapi-32-documents-get-32s-additions) |    58 |         2 |
 
 ### By option set
 
-| Option set                               | Same bytes | Same types | Known | Reference doesn't compile | Unexpected | Reference fails | Candidate fails | Both fail | Timeout | Skipped |
-| ---------------------------------------- | ---------: | ---------: | ----: | ------------------------: | ---------: | --------------: | --------------: | --------: | ------: | ------: |
-| `default`                                |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `enum`                                   |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `enum-values`                            |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `conditional-enums`                      |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `dedupe-enums`                           |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `export-type`                            |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `immutable`                              |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `additional-properties`                  |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `empty-objects-unknown`                  |       1797 |          0 |    19 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `properties-required-by-default`         |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `array-length`                           |       1721 |          0 |    95 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `path-params-as-types`                   |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `alphabetize`                            |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `exclude-deprecated`                     |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types`                             |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types-no-schema-prefix`            |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types-keep-casing`                 |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `make-paths-enum`                        |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `generate-path-params`                   |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `read-write-markers`                     |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `enum+enum-values`                       |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `enum+dedupe-enums`                      |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `enum+conditional-enums`                 |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types+root-types-no-schema-prefix` |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types+root-types-keep-casing`      |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `root-types+enum`                        |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `immutable+export-type`                  |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `array-length+immutable`                 |       1721 |          0 |    95 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
-| `read-write-markers+immutable`           |       1788 |          0 |    28 |                         1 |          0 |               0 |               0 |         0 |       0 |       3 |
+| Option set                               | Same bytes | Known | Unexpected | Reference fails | Candidate fails | Both fail | Timeout | Skipped |
+| ---------------------------------------- | ---------: | ----: | ---------: | --------------: | --------------: | --------: | ------: | ------: |
+| `default`                                |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `enum`                                   |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `enum-values`                            |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `conditional-enums`                      |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `dedupe-enums`                           |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `export-type`                            |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `immutable`                              |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `additional-properties`                  |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `empty-objects-unknown`                  |       1797 |    20 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `properties-required-by-default`         |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `array-length`                           |       1721 |    96 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `path-params-as-types`                   |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `alphabetize`                            |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `exclude-deprecated`                     |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types`                             |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types-no-schema-prefix`            |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types-keep-casing`                 |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `make-paths-enum`                        |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `generate-path-params`                   |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `read-write-markers`                     |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `enum+enum-values`                       |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `enum+dedupe-enums`                      |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `enum+conditional-enums`                 |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types+root-types-no-schema-prefix` |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types+root-types-keep-casing`      |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `root-types+enum`                        |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `immutable+export-type`                  |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `array-length+immutable`                 |       1721 |    96 |          0 |               0 |               0 |         0 |       0 |       3 |
+| `read-write-markers+immutable`           |       1788 |    29 |          0 |               0 |               0 |         0 |       0 |       3 |
 
 ## Unexpected differences (0)
 
@@ -80,24 +79,6 @@ None.
 
 None.
 
-## Same types, different text (0)
-
-None.
-
-## Reference output doesn't compile (29)
-
-| Document                              | Option sets                                                                                                                                                                                                                                                                                                                                                                            | Type errors, reference → candidate | First reference error                            |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------ |
-| `apple.com:sirikit-cloud-media/1.0.2` | `default`, `conditional-enums`, `dedupe-enums`, `export-type`, `immutable`, `empty-objects-unknown`, `array-length`, `path-params-as-types`, `alphabetize`, `exclude-deprecated`, `root-types-no-schema-prefix`, `root-types-keep-casing`, `make-paths-enum`, `generate-path-params`, `enum+dedupe-enums`, `enum+conditional-enums`, `immutable+export-type`, `array-length+immutable` | 10 → 0                             | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `enum`, `enum+enum-values`                                                                                                                                                                                                                                                                                                                                                             | 106 → 96                           | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `enum-values`                                                                                                                                                                                                                                                                                                                                                                          | 86 → 76                            | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `additional-properties`                                                                                                                                                                                                                                                                                                                                                                | 10 → 0                             | `line 276: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `properties-required-by-default`                                                                                                                                                                                                                                                                                                                                                       | 4 → 0                              | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `root-types`, `root-types+root-types-keep-casing`                                                                                                                                                                                                                                                                                                                                      | 10 → 0                             | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `read-write-markers`, `read-write-markers+immutable`                                                                                                                                                                                                                                                                                                                                   | 10 → 0                             | `line 244: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `root-types+root-types-no-schema-prefix`                                                                                                                                                                                                                                                                                                                                               | 10 → 0                             | `line 230: TS2300 Duplicate identifier 'class'.` |
-| `apple.com:sirikit-cloud-media/1.0.2` | `root-types+enum`                                                                                                                                                                                                                                                                                                                                                                      | 106 → 96                           | `line 230: TS2300 Duplicate identifier 'class'.` |
-
 ## Reference fails (0)
 
 None.
@@ -106,7 +87,7 @@ None.
 
 None.
 
-## Known differences (937)
+## Known differences (966)
 
 | Document                                                                           | Option sets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Causes                                                                                                      |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
@@ -170,6 +151,7 @@ None.
 | `amazonaws.com:transfer/2018-11-05`                                                | `array-length`, `array-length+immutable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | --array-length tuple lengths                                                                                |
 | `amazonaws.com:wafv2/2019-07-29`                                                   | `array-length`, `array-length+immutable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | --array-length tuple lengths                                                                                |
 | `amazonaws.com:workspaces/2015-04-08`                                              | `array-length`, `array-length+immutable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | --array-length tuple lengths                                                                                |
+| `apple.com:sirikit-cloud-media/1.0.2`                                              | `default`, `enum`, `enum-values`, `conditional-enums`, `dedupe-enums`, `export-type`, `immutable`, `additional-properties`, `empty-objects-unknown`, `properties-required-by-default`, `array-length`, `path-params-as-types`, `alphabetize`, `exclude-deprecated`, `root-types`, `root-types-no-schema-prefix`, `root-types-keep-casing`, `make-paths-enum`, `generate-path-params`, `read-write-markers`, `enum+enum-values`, `enum+dedupe-enums`, `enum+conditional-enums`, `root-types+root-types-no-schema-prefix`, `root-types+root-types-keep-casing`, `root-types+enum`, `immutable+export-type`, `array-length+immutable`, `read-write-markers+immutable` | Discriminator property declared by the schema                                                               |
 | `asana.com/1.0`                                                                    | `default`, `enum`, `enum-values`, `conditional-enums`, `dedupe-enums`, `export-type`, `immutable`, `additional-properties`, `properties-required-by-default`, `array-length`, `path-params-as-types`, `alphabetize`, `exclude-deprecated`, `root-types`, `root-types-no-schema-prefix`, `root-types-keep-casing`, `make-paths-enum`, `generate-path-params`, `read-write-markers`, `enum+enum-values`, `enum+dedupe-enums`, `enum+conditional-enums`, `root-types+root-types-no-schema-prefix`, `root-types+root-types-keep-casing`, `root-types+enum`, `immutable+export-type`, `array-length+immutable`, `read-write-markers+immutable`                          | allOf member without a type of its own                                                                      |
 | `ato.gov.au/0.0.6`                                                                 | `default`, `enum`, `enum-values`, `conditional-enums`, `dedupe-enums`, `export-type`, `immutable`, `additional-properties`, `properties-required-by-default`, `array-length`, `path-params-as-types`, `alphabetize`, `exclude-deprecated`, `root-types`, `root-types-no-schema-prefix`, `root-types-keep-casing`, `make-paths-enum`, `generate-path-params`, `read-write-markers`, `enum+enum-values`, `enum+dedupe-enums`, `enum+conditional-enums`, `root-types+root-types-no-schema-prefix`, `root-types+root-types-keep-casing`, `root-types+enum`, `immutable+export-type`, `array-length+immutable`, `read-write-markers+immutable`                          | allOf member without a type of its own                                                                      |
 | `beezup.com/2.0`                                                                   | `array-length`, `array-length+immutable`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | --array-length tuple lengths                                                                                |
@@ -213,6 +195,7 @@ The causes, each fixed on purpose:
 
 - **allOf member without a type of its own** (`allof-member-without-type`): For an allOf member that adds no type, openapi-typescript intersects Record<string, never> (an empty object) or unknown (only required), where openapi-typekit adds nothing or makes those properties required (openapi-typescript #1474). [Documented](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed).
 - **Discriminator inherited through allOf** (`allof-discriminator`): An allOf inherits a discriminator only from a base schema, and each schema gets its own discriminator value wherever it is listed, where openapi-typescript wraps every such member in Omit and drops or misplaces values (openapi-typescript #1464). [Documented](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed).
+- **Discriminator property declared by the schema** (`discriminator-declared-twice`): A schema that inherits a discriminator and declares the property itself gets its value in that declaration, where openapi-typescript writes the property twice, which doesn't compile. [Documented](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed).
 - **--array-length tuple lengths** (`array-length-tuples`): --array-length writes the tuple lengths that minItems and maxItems allow, where openapi-typescript writes each range one too short. [Documented](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#bugs-fixed).
 - **OpenAPI 3.2 additions** (`openapi-3.2`): An OpenAPI 3.2 document gets what 3.2 adds (QUERY operations, querystring parameters, components.mediaTypes), which openapi-typescript leaves out. [Documented](https://github.com/diobriggs/openapi-typekit/blob/main/packages/openapi-typekit/docs/differences.md#openapi-32-documents-get-32s-additions).
 
