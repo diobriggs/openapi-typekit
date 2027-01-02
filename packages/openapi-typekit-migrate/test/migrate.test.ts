@@ -323,6 +323,35 @@ describe("migrate", () => {
     );
   });
 
+  it("regenerates a file from its generate script while a --check script checks the same file", async () => {
+    const files = {
+      ...GENERATING,
+      "package.json": json({
+        scripts: {
+          generate: "openapi-typescript openapi.yaml -o src/api.d.ts",
+          "check:types": "openapi-typescript openapi.yaml -o src/api.d.ts --check",
+        },
+        devDependencies: { "openapi-typescript": "^7.13.0" },
+      }),
+      "src/api.d.ts": "// generated\n",
+      "_node_modules/openapi-typescript/package.json": json({ name: "openapi-typescript", version: "7.13.0" }),
+    };
+    const root = await createProject(files, { git: true, commit: true });
+
+    const outcome = await migrate(options(root, { write: true }));
+
+    expect(outcome.regenerated.filter(({ ran }) => ran).map(({ sources, written }) => ({ sources, written }))).toEqual([
+      { sources: [{ file: "package.json", line: 3 }], written: true },
+    ]);
+    expect(outcome.findings).toEqual([
+      {
+        file: "package.json",
+        line: 4,
+        message: "The command checks src/api.d.ts with --check instead of writing it, so the tool didn't run it.",
+      },
+    ]);
+  });
+
   it("names the commands that write one output with different arguments by their lines as rewritten", async () => {
     const manifest = [
       "{",

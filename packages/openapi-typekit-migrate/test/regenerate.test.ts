@@ -506,6 +506,37 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(started).toEqual(["src/api.d.ts"]);
     });
 
+    it.each<[string, readonly string[], string]>([
+      [
+        "a --check command",
+        [...RUN.args, "--check"],
+        "The command checks src/api.d.ts with --check instead of writing it, so the tool didn't run it.",
+      ],
+      [
+        "a command with no input",
+        ["-o", "src/api.d.ts"],
+        "The command names no input document for src/api.d.ts, so it reads standard input and the tool didn't run it. Regenerate its types yourself.",
+      ],
+    ])("leaves %s out of the group for its output, with its own finding", async (_, args, message) => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
+      const refused: GeneratorRun = { ...RUN, args, source: { file: "package.json", line: 4 } };
+
+      const results = await regenerate(root, [RUN, refused], { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(
+        results.map(({ run, sources, ran, written, findings }) => ({ run, sources, ran, written, findings })),
+      ).toEqual([
+        { run: RUN, sources: [RUN.source], ran: true, written: true, findings: [] },
+        {
+          run: refused,
+          sources: [refused.source],
+          ran: false,
+          written: false,
+          findings: [{ file: "package.json", line: 4, message }],
+        },
+      ]);
+    });
+
     it("takes commands that differ only in how they are written for one run", async () => {
       const root = await projectWith({ "src/api.d.ts": "// stale\n" });
       const spelled: GeneratorRun = {

@@ -1,15 +1,14 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileProblem, isAbsent, outputPlace, readIfPresent, relativePath, type FileProblem } from "./files.ts";
+import { fileProblem, isAbsent, readIfPresent, type FileProblem } from "./files.ts";
 import { compareGenerated, type GeneratedComparison } from "./generated-diff.ts";
-import { generatorChecks, generatorInput } from "./generator-args.ts";
 import { generate } from "./generator-process.ts";
 import { upstreamCli } from "./generator-scripts.ts";
 import { isIgnored } from "./git.ts";
 import type { PackageManager } from "./install.ts";
 import type { Finding, GeneratorRun } from "./model.ts";
-import { blockingConfig } from "./redocly-config.ts";
-import { conflictFinding, groupByOutput, type CommandSource } from "./run-groups.ts";
+import { checkRun, couldNotUse, findingAt, type Checked, type Runnable } from "./run-checks.ts";
+import { conflictFinding, groupByOutput, sourcesOf, type CommandSource } from "./run-groups.ts";
 import { chainedMessage } from "./script-rerun.ts";
 
 /** What regenerating the types of one generator command gave. */
@@ -61,13 +60,9 @@ interface Command {
   readonly sources: readonly CommandSource[];
 }
 
-/** A command that can run: where it runs, the output file it writes, and its baseline. */
-interface Ready extends Command {
+/** A group ready to run: the command that stands for it, where it writes, and its baseline. */
+interface Ready extends Command, Omit<Runnable, "run"> {
   readonly kind: "ready";
-  readonly cwd: string;
-  readonly target: string;
-  /** The output file relative to the project root with `/` separators, as the report names it. */
-  readonly output: string;
   readonly baseline: Baseline;
 }
 
@@ -76,16 +71,15 @@ type Prepared = Ready | { readonly kind: "done"; readonly result: RegenerationRe
 const GENERATOR = "openapi-typescript";
 const TYPEKIT = "openapi-typekit";
 const DEFAULT_TIMEOUT_MS = 120_000;
-const YOURSELF = "Regenerate its types yourself.";
 
 /**
  * Regenerates the types of each command with openapi-typekit and compares them with openapi-typescript's, in the
- * order the commands come. Commands that write one output with the same arguments run once, and commands that write
- * it with different arguments don't run (see `groupByOutput`). Each generator writes to a temporary file outside the
+ * order the commands come. A command the tool won't run on its own (see `checkRun`) gets its finding and joins no
+ * group. Of the rest, commands that write one output and ask for the same types run once, and commands that write it
+ * with different arguments don't run (see `groupByOutput`). Each generator writes to a temporary file outside the
  * project; with `write`, openapi-typekit's output then replaces the command's output file, unless git ignores that
  * file, it doesn't exist yet (a file the project never had may belong in another folder), or the command's script runs
- * more after the generator (a formatter, say), whose work the raw output would undo. A command that can't be pointed
- * at a temporary file, or that writes outside the project or through a link, isn't run. A generator that fails is
+ * more after the generator (a formatter, say), whose work the raw output would undo. A generator that fails is
  * reported with the first lines it printed, and a file the tool can't read or write is reported on its command, so one
  * command's problem never stops the others.
  */
@@ -95,17 +89,25 @@ export async function regenerate(
   options: RegenerateOptions,
 ): Promise<readonly RegenerationResult[]> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  // Every baseline is taken before any output is written, so one command's write never becomes another's baseline,
-  // even where two paths name one file.
+  const checked: Checked[] = [];
+  for (const run of runs) checked.push(await checkRun(root, run));
+  const runnables = checked.flatMap((entry) => (entry.kind === "runnable" ? [entry.runnable] : []));
+  const groups = new Map((await groupByOutput(root, runnables)).map((group) => [group.members[0], group]));
+  // Each step comes where its first command is. Every baseline is taken before any output is written, so one
+  // command's write never becomes another's baseline, even where two paths name one file.
   const prepared: Prepared[] = [];
-  for (const group of await groupByOutput(root, runs)) {
+  for (const entry of checked) {
+    if (entry.kind === "refused") {
+      prepared.push(notRun({ run: entry.run, sources: [entry.run.source] }, entry.finding));
+      continue;
+    }
+    const group = groups.get(entry.runnable);
+    if (group === undefined) continue;
+    const sources = sourcesOf(group.members);
     prepared.push(
       group.kind === "conflict"
-        ? notRun(
-            { run: group.runs[0], sources: group.runs.map(({ source }) => source) },
-            conflictFinding(root, group.runs),
-          )
-        : await prepareOrReport(root, group, options, timeoutMs),
+        ? notRun({ run: entry.runnable.run, sources }, conflictFinding(group.members))
+        : await prepareOrReport(root, group.runnable, sources, options, timeoutMs),
     );
   }
   const results: RegenerationResult[] = [];
@@ -116,87 +118,26 @@ export async function regenerate(
 }
 
 /**
- * Prepares a command. A file the tool can't read on the way, such as a folder where the output file should be, is a
- * finding on that command, so the other commands still run.
+ * Says a group is starting and takes its baseline. A file the tool can't read on the way, such as a folder where the
+ * output file should be, is a finding on the group's command, so the other commands still run.
  */
 async function prepareOrReport(
   root: string,
-  command: Command,
+  runnable: Runnable,
+  sources: readonly CommandSource[],
   options: RegenerateOptions,
   timeoutMs: number,
 ): Promise<Prepared> {
+  const { run, cwd, target, output } = runnable;
   try {
-    return await prepare(root, command, options, timeoutMs);
+    options.onRegenerate?.(output);
+    const baseline = await takeBaseline(run, cwd, target, output, timeoutMs);
+    return { kind: "ready", run, sources, cwd, target, output, baseline };
   } catch (error) {
     const problem = fileProblem(error);
     if (problem === undefined) throw error;
-    const { run } = command;
-    // Some calls, such as reading a folder, name no file; the output is the file the checks read then.
-    const file = problem.file ?? (run.output === undefined ? undefined : path.resolve(root, run.output));
-    const place = file === undefined ? "a file the command uses" : relativePath(root, file);
-    return notRunBecause(
-      command,
-      `The tool couldn't use ${place} (${problem.code}), so it didn't run the command. ${YOURSELF}`,
-    );
+    return notRun({ run, sources }, findingAt(run, couldNotUse(root, run, problem)));
   }
-}
-
-/** Checks that the command can run, then says it is starting and takes its baseline. */
-async function prepare(
-  root: string,
-  command: Command,
-  options: RegenerateOptions,
-  timeoutMs: number,
-): Promise<Prepared> {
-  const { run } = command;
-  const cwd = path.resolve(root, run.cwd);
-  const config = await blockingConfig(cwd, run.args);
-  if (config !== undefined) {
-    const file = relativePath(root, config.file);
-    return notRunBecause(
-      command,
-      config.readable
-        ? `The command generates the APIs that ${file} lists, each to its own output file, so the tool didn't run it. Regenerate their types yourself.`
-        : `The tool couldn't read the Redocly config ${file}, so it didn't run the command. ${YOURSELF}`,
-    );
-  }
-  if (run.output === undefined) {
-    return notRunBecause(command, `The command names no output file, so the tool didn't run it. ${YOURSELF}`);
-  }
-  const place = await outputPlace(root, run.output);
-  if (place.kind === "outside") {
-    return notRunBecause(
-      command,
-      `The command writes ${run.output}, outside the project, so the tool didn't run it. ${YOURSELF}`,
-    );
-  }
-  if (place.kind === "link") {
-    return notRunBecause(
-      command,
-      `The command writes ${run.output}, which is a link, so the tool didn't run it. ${YOURSELF}`,
-    );
-  }
-  const output = relativePath(root, place.target);
-  if (generatorChecks(run.args)) {
-    return notRunBecause(
-      command,
-      `The command checks ${output} with --check instead of writing it, so the tool didn't run it.`,
-    );
-  }
-  if (generatorInput(run.args) === undefined) {
-    return notRunBecause(
-      command,
-      `The command names no input document for ${output}, so it reads standard input and the tool didn't run it. ${YOURSELF}`,
-    );
-  }
-  options.onRegenerate?.(output);
-  const baseline = await takeBaseline(run, cwd, place.target, output, timeoutMs);
-  return { kind: "ready", ...command, cwd, target: place.target, output, baseline };
-}
-
-/** A command the tool doesn't run, for the reason `message` gives. */
-function notRunBecause(command: Command, message: string): Prepared {
-  return notRun(command, findingAt(command.run, message));
 }
 
 function notRun({ run, sources }: Command, finding: Finding): Prepared {
@@ -284,8 +225,4 @@ async function writeOutput(target: string, types: string): Promise<FileProblem |
     if (problem === undefined) throw error;
     return problem;
   }
-}
-
-function findingAt(run: GeneratorRun, message: string): Finding {
-  return { file: run.source.file, line: run.source.line, message };
 }
