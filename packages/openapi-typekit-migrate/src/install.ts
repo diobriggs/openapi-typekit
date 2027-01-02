@@ -1,9 +1,26 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
-import type { Project } from "./project.ts";
+import type { Finding } from "./model.ts";
+import { LOCKFILES, type Project } from "./project.ts";
 
 /** A package manager whose install the tool runs, chosen by the project's lockfile. */
 export type PackageManager = NonNullable<Project["packageManager"]>;
+
+/**
+ * The finding for lockfiles of more than one package manager, given the root's lockfiles in the order that decides: the
+ * first one's manager ran the install, which the person may not expect.
+ */
+export function lockfileConflict(lockfiles: readonly string[]): Finding | undefined {
+  const [first] = lockfiles;
+  const managers = new Set(
+    LOCKFILES.filter(([lockfile]) => lockfiles.includes(lockfile)).map(([, manager]) => manager),
+  );
+  if (first === undefined || managers.size < 2) return undefined;
+  return {
+    file: first,
+    message: `Found lockfiles for more than one package manager (${lockfiles.join(", ")}), so ${first} decided which one ran the install. Delete the ones the project doesn't use.`,
+  };
+}
 
 /** How to start a process: the program, its arguments, and whether Windows passes them without quoting. */
 export interface Invocation {

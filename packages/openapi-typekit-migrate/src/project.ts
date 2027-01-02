@@ -27,7 +27,10 @@ export interface Project {
   readonly workspaces: readonly Workspace[];
   /** Manifests that could not be read and were left out, for the report. */
   readonly findings: readonly Finding[];
+  /** The package manager the first of `lockfiles` belongs to, which runs the install. */
   readonly packageManager: "npm" | "pnpm" | "yarn" | "bun" | undefined;
+  /** The lockfiles at the root, in the order of `LOCKFILES`. */
+  readonly lockfiles: readonly string[];
   readonly git: { readonly inWorkTree: boolean; readonly clean: boolean };
 }
 
@@ -238,27 +241,6 @@ function unreadable(file: string, reason: string): Finding {
   return { file, message: `Couldn't read this package.json (${reason}), so it was left out.` };
 }
 
-/** Says which package manager decides, and complains when lockfiles of several managers are present. */
-function detectPackageManager(files: readonly string[]): {
-  readonly packageManager: Project["packageManager"];
-  readonly findings: Finding[];
-} {
-  const present = LOCKFILES.filter(([lockfile]) => files.includes(lockfile));
-  const first = present[0];
-  if (first === undefined) return { packageManager: undefined, findings: [] };
-  const managers = new Set(present.map(([, manager]) => manager));
-  const findings =
-    managers.size > 1
-      ? [
-          {
-            file: first[0],
-            message: `Found lockfiles for more than one package manager (${present.map(([lockfile]) => lockfile).join(", ")}), so ${first[0]} decides which one is used.`,
-          },
-        ]
-      : [];
-  return { packageManager: first[1], findings };
-}
-
 /** Reads the project at `root`: its files, workspaces, package manager and git state. */
 export async function loadProject(root: string): Promise<Project> {
   const inWorkTree = await git.inWorkTree(root);
@@ -272,13 +254,14 @@ export async function loadProject(root: string): Promise<Project> {
     if ("dir" in entry) workspaces.push(entry);
     else findings.push(entry);
   }
-  const detected = detectPackageManager(files);
+  const present = LOCKFILES.filter(([lockfile]) => files.includes(lockfile));
   return {
     root,
     files,
     workspaces,
-    findings: [...findings, ...detected.findings],
-    packageManager: detected.packageManager,
+    findings,
+    packageManager: present[0]?.[1],
+    lockfiles: present.map(([lockfile]) => lockfile),
     git: { inWorkTree, clean: inWorkTree && (await git.isClean(root)) },
   };
 }

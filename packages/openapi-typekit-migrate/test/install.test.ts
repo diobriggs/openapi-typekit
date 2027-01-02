@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { installCommand, installFailure, invocation } from "../src/install.ts";
+import { installCommand, installFailure, invocation, lockfileConflict } from "../src/install.ts";
 
 describe("installCommand", () => {
   it.each([
@@ -9,6 +9,22 @@ describe("installCommand", () => {
     ["bun", "bun", ["install"]],
   ] as const)("runs %s install", (manager, command, args) => {
     expect(installCommand(manager)).toEqual([command, args]);
+  });
+});
+
+describe("lockfileConflict", () => {
+  it("names the lockfiles of several managers and the one that decided", () => {
+    expect(lockfileConflict(["package-lock.json", "yarn.lock", "bun.lock"])).toEqual({
+      file: "package-lock.json",
+      message:
+        "Found lockfiles for more than one package manager (package-lock.json, yarn.lock, bun.lock), so package-lock.json decided which one ran the install. Delete the ones the project doesn't use.",
+    });
+  });
+
+  it("has nothing to say about one manager's lockfiles", () => {
+    expect(lockfileConflict(["bun.lock", "bun.lockb"])).toBeUndefined();
+    expect(lockfileConflict(["pnpm-lock.yaml"])).toBeUndefined();
+    expect(lockfileConflict([])).toBeUndefined();
   });
 });
 

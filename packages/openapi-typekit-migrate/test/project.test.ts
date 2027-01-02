@@ -232,25 +232,18 @@ describe("a project folder inside a larger repository", () => {
 });
 
 describe("package manager", () => {
-  it("names the lockfiles and the one used when more than one manager has one", async () => {
+  it("lists the root's lockfiles in the order that decides, and takes the first one's manager", async () => {
     const root = await createProject({
       "package.json": "{}",
       "yarn.lock": "",
       "package-lock.json": "{}",
       "bun.lock": "",
+      "web/pnpm-lock.yaml": "",
     });
     const project = await loadProject(root);
     expect(project.packageManager).toBe("npm");
-    expect(project.findings).toHaveLength(1);
-    expect(project.findings[0]?.message).toBe(
-      "Found lockfiles for more than one package manager (package-lock.json, yarn.lock, bun.lock), so package-lock.json decides which one is used.",
-    );
-  });
-
-  it("does not object to bun.lock next to bun.lockb", async () => {
-    const root = await createProject({ "package.json": "{}", "bun.lock": "", "bun.lockb": "" });
-    const project = await loadProject(root);
-    expect(project.packageManager).toBe("bun");
+    expect(project.lockfiles).toEqual(["package-lock.json", "yarn.lock", "bun.lock"]);
+    // Only an install that runs makes several lockfiles matter, so the project has no finding for them.
     expect(project.findings).toEqual([]);
   });
 
@@ -269,7 +262,7 @@ describe("package manager", () => {
 
   it("is undefined with no lockfile", async () => {
     const root = await createProject({ "package.json": "{}" });
-    expect((await loadProject(root)).packageManager).toBeUndefined();
+    expect(await loadProject(root)).toMatchObject({ packageManager: undefined, lockfiles: [] });
   });
 });
 

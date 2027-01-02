@@ -3,7 +3,7 @@ import path from "node:path";
 import { commandFileKind } from "./command-files.ts";
 import { enclosingProject } from "./enclosing-project.ts";
 import { fileProblem, isDirectory, isFile } from "./files.ts";
-import { installCommand, runInstall } from "./install.ts";
+import { installCommand, lockfileConflict, runInstall } from "./install.ts";
 import { lineMapping } from "./line-map.ts";
 import { listOf } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun } from "./model.ts";
@@ -99,7 +99,10 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
         });
   const install = options.write && plan.changes.length > 0 ? await installAfter(project, options) : undefined;
   const findings = distinct([
-    ...project.findings,
+    // A manifest the tool couldn't read may hide a workspace that uses the old packages, which matters only while
+    // something moves, and the lockfiles of several managers only when the install runs.
+    ...(plan.changes.length > 0 || plan.generatorRuns.length > 0 ? project.findings : []),
+    ...(install?.kind === "installed" || install?.kind === "failed" ? installFindings(project) : []),
     ...scope.findings,
     ...plan.findings,
     ...regenerated.flatMap((result) => result.findings),
@@ -200,6 +203,12 @@ async function installAfter(project: Project, options: MigrateOptions): Promise<
   options.onProgress?.(`Running ${command}`);
   const reason = await runInstall(project.root, manager);
   return reason === undefined ? { kind: "installed", command } : { kind: "failed", command, reason };
+}
+
+/** What the person should know about an install that ran: which lockfile decided, when there were several. */
+function installFindings(project: Project): Finding[] {
+  const conflict = lockfileConflict(project.lockfiles);
+  return conflict === undefined ? [] : [conflict];
 }
 
 /** The findings without repeats, which two steps can give for the same line. */

@@ -164,6 +164,22 @@ describe("openapi-typekit-migrate", () => {
     expect(stdout).toContain("\n  pnpm install failed, so the new packages aren't installed.");
   });
 
+  it("says which lockfile decided when the install runs beside another manager's lockfile", async () => {
+    const root = await createProject({
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+      "yarn.lock": "",
+      "_node_modules/openapi-fetch/package.json": json({ name: "openapi-fetch", version: "0.17.0" }),
+    });
+    const nothing = await createProject({});
+
+    const { stdout } = await cli(["--write", "--allow-dirty"], root, pathOnly(nothing));
+
+    expect(stdout).toContain(
+      "Needs you\n  pnpm-lock.yaml\n    Found lockfiles for more than one package manager (pnpm-lock.yaml, yarn.lock), so pnpm-lock.yaml decided which one ran the install.",
+    );
+  });
+
   it("exits 0 when nothing is left for the person, reading the folder --cwd names", async () => {
     const root = await createProject({
       "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),

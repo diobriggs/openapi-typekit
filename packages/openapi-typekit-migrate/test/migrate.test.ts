@@ -378,6 +378,36 @@ describe("migrate", () => {
     expect(exitCodeFor(outcome)).toBe(0);
   });
 
+  it("reports several lockfiles only when an install runs, and a manifest it can't read only when something moves", async () => {
+    const files = {
+      "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }),
+      "package-lock.json": "{}\n",
+      "yarn.lock": "",
+      "test/fixture/package.json": "{ nope",
+    };
+    const moving = await createProject(files, { git: true, commit: true });
+    const unrelated = await createProject(
+      { ...files, "package.json": json({ name: "app" }) },
+      { git: true, commit: true },
+    );
+    const lockfiles = (outcome: MigrationOutcome): string[] =>
+      outcome.findings
+        .filter((finding) => finding.message.startsWith("Found lockfiles"))
+        .map((finding) => finding.file);
+    const manifests = (outcome: MigrationOutcome): string[] =>
+      outcome.findings.filter((finding) => finding.message.startsWith("Couldn't read")).map((finding) => finding.file);
+
+    const report = await migrate(options(moving));
+    const noInstall = await migrate(options(moving, { write: true, install: false }));
+    const nothing = await migrate(options(unrelated));
+
+    expect(lockfiles(report)).toEqual([]);
+    expect(lockfiles(noInstall)).toEqual([]);
+    expect(manifests(report)).toEqual(["test/fixture/package.json"]);
+    expect(renderReport(nothing, false)).toBe("Nothing to change.\n");
+    expect(exitCodeFor(nothing)).toBe(0);
+  });
+
   it("skips the install without a lockfile", async () => {
     const root = await createProject(
       { "package.json": json({ dependencies: { "openapi-fetch": "^0.17.0" } }) },
