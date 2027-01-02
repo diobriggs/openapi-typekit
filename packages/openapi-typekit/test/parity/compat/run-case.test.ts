@@ -28,6 +28,8 @@ beforeAll(async () => {
   await writeFile(path.join(workDir, "literal.ts"), 'export type A = "interface";\n');
   // Here, valid only once renamed; as written, a syntax error.
   await writeFile(path.join(workDir, "fixed.ts"), "export interface A = 1;\n");
+  // The other way round: valid as written, a syntax error once renamed.
+  await writeFile(path.join(workDir, "broken.ts"), "export interface A {}\n");
 });
 
 afterAll(async () => {
@@ -67,13 +69,19 @@ describe("runCompatCase", () => {
     expect(await readdir(outputDirectory)).not.toContain("valid.ts.default.reference.ts");
   });
 
-  test("counts outputs that differ only in text, with the same types, as such, with a diff excerpt", async () => {
+  test("fails the run on a difference in text only, labelled with the same types, with a diff excerpt", async () => {
     const record = await runCompatCase(compatCase("comment.ts"), settings("print-file", "print-file-renamed"));
 
     expect(record).toMatchObject({
-      outcome: "same-types",
-      failsTheRun: false,
+      outcome: "unexpected-difference",
+      failsTheRun: true,
+      diagnosis: "same-types",
       typeErrors: { reference: 0, candidate: 0 },
+      firstDifference: {
+        line: 1,
+        reference: "export type A = 1; // interface",
+        candidate: "export type A = 1; // type",
+      },
     });
     expect(record.differingExports).toBeUndefined();
     expect(record.detail).toBe(
@@ -82,20 +90,33 @@ describe("runCompatCase", () => {
     expect(record.seconds?.check).toBeGreaterThan(0);
   });
 
-  test("counts a difference where only the reference's output has type errors as the reference not compiling", async () => {
+  test("fails the run where only the reference's output has type errors, labelled as such", async () => {
     const record = await runCompatCase(compatCase("fixed.ts"), settings("print-file", "print-file-renamed"));
 
-    expect(record.outcome).toBe("reference-does-not-compile");
-    expect(record.failsTheRun).toBe(false);
+    expect(record).toMatchObject({
+      outcome: "unexpected-difference",
+      failsTheRun: true,
+      diagnosis: "reference-does-not-compile",
+    });
     expect(record.typeErrors?.candidate).toBe(0);
     expect(record.typeErrors?.reference).toBeGreaterThan(0);
-    expect(record.detail).toMatch(/^line 1: TS\d+ /);
+  });
+
+  test("labels a difference whose candidate output has type errors", async () => {
+    const record = await runCompatCase(compatCase("broken.ts"), settings("print-file", "print-file-renamed"));
+
+    expect(record).toMatchObject({
+      outcome: "unexpected-difference",
+      failsTheRun: true,
+      diagnosis: "candidate-errors",
+    });
   });
 
   test("fails the run on a difference in types, with the exports and a diff excerpt, and writes both outputs", async () => {
     const record = await runCompatCase(compatCase("literal.ts"), settings("print-file", "print-file-renamed"));
 
     expect(record).toMatchObject({ outcome: "unexpected-difference", failsTheRun: true, differingExports: ["A"] });
+    expect(record.diagnosis).toBeUndefined();
     expect(record.detail).toBe(
       ["@@ line 1 @@", '- export type A = "interface";', '+ export type A = "type";'].join("\n"),
     );
@@ -112,19 +133,38 @@ describe("runCompatCase", () => {
       Buffer.from('export type A = "interface";\n'),
       Buffer.from('export type A = "type";\n'),
     );
-    const known = [{ document: "example.com/literal.ts", optionSet: "default", causes: ["openapi-3.2"], diff }];
+    const firstDifference = {
+      line: 1,
+      reference: 'export type A = "interface";',
+      candidate: 'export type A = "type";',
+    };
+    const known = [
+      { document: "example.com/literal.ts", optionSet: "default", causes: ["openapi-3.2"], diff, firstDifference },
+    ];
     const record = await runCompatCase(
       compatCase("literal.ts"),
       settings("print-file", "print-file-renamed", { known }),
     );
 
-    expect(record).toMatchObject({ outcome: "known-difference", failsTheRun: false, diff, causes: ["openapi-3.2"] });
+    expect(record).toMatchObject({
+      outcome: "known-difference",
+      failsTheRun: false,
+      diff,
+      firstDifference,
+      causes: ["openapi-3.2"],
+    });
     expect(record.seconds?.check).toBeUndefined();
   });
 
   test("fails the run on a known case whose difference has another fingerprint, and says so", async () => {
     const known = [
-      { document: "example.com/literal.ts", optionSet: "default", causes: ["openapi-3.2"], diff: "0".repeat(64) },
+      {
+        document: "example.com/literal.ts",
+        optionSet: "default",
+        causes: ["openapi-3.2"],
+        diff: "0".repeat(64),
+        firstDifference: { line: 1 },
+      },
     ];
     const record = await runCompatCase(
       compatCase("literal.ts"),

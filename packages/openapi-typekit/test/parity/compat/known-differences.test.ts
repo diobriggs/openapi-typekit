@@ -7,18 +7,28 @@ import {
   KNOWN_FILE,
   type KnownDifference,
   parseKnown,
-  recordCause,
+  updateKnown,
 } from "../../../parity/compat/known-differences.ts";
 import type { CaseRecord } from "../../../parity/compat/run-case.ts";
 
 const hash = (digit: string): string => digit.repeat(64);
 
+const line = (text: string) => ({ line: 3, reference: "a?: string;", candidate: text });
+
 function entry(document: string, optionSet: string, causes: string[], diff = hash("a")): KnownDifference {
-  return { document, optionSet, causes, diff };
+  return { document, optionSet, causes, diff, firstDifference: line("a: string;") };
 }
 
 function record(document: string, optionSet: string, overrides: Partial<CaseRecord> = {}): CaseRecord {
-  return { document, optionSet, outcome: "unexpected-difference", failsTheRun: true, diff: hash("b"), ...overrides };
+  return {
+    document,
+    optionSet,
+    outcome: "unexpected-difference",
+    failsTheRun: true,
+    diff: hash("b"),
+    firstDifference: line("a: number;"),
+    ...overrides,
+  };
 }
 
 describe("the committed known differences", () => {
@@ -36,7 +46,7 @@ describe("parseKnown and formatKnown", () => {
     const text = await formatKnown(known);
 
     expect(parseKnown(text)).toEqual([known[1], known[0]]);
-    expect(await prettier.format(text, { parser: "json" })).toBe(text);
+    expect(await prettier.format(text, { parser: "json", printWidth: 120 })).toBe(text);
   });
 
   test.each([
@@ -61,50 +71,79 @@ describe("parseKnown and formatKnown", () => {
   });
 });
 
-describe("recordCause", () => {
+describe("updateKnown", () => {
   const records: CaseRecord[] = [
     record("a.com/1", "default"),
     record("a.com/1", "enum", { outcome: "known-difference", failsTheRun: false, diff: hash("c") }),
     record("b.com/1", "default"),
     { document: "c.com/1", optionSet: "default", outcome: "same", failsTheRun: false },
+    record("d.com/1", "default", { outcome: "candidate-fails" }),
   ];
 
-  test("adds the selected differing cases with their fingerprints", () => {
-    const update = recordCause([], records, { cause: "openapi-3.2", documents: ["a.com/1"], optionSets: [] });
+  test("records a cause for the selected differing cases, with their fingerprints and first differing lines", () => {
+    const update = updateKnown([], records, { cause: "openapi-3.2" }, { documents: ["a.com/1"], optionSets: [] });
 
     expect(update).toMatchObject({ added: 2, updated: 0, removed: 0 });
     expect(update.known).toEqual([
-      entry("a.com/1", "default", ["openapi-3.2"], hash("b")),
-      entry("a.com/1", "enum", ["openapi-3.2"], hash("c")),
+      { ...entry("a.com/1", "default", ["openapi-3.2"], hash("b")), firstDifference: line("a: number;") },
+      { ...entry("a.com/1", "enum", ["openapi-3.2"], hash("c")), firstDifference: line("a: number;") },
     ]);
   });
 
   test("adds a cause to a known case and takes its fingerprint again", () => {
-    const known = [entry("b.com/1", "default", ["openapi-3.2"], hash("a"))];
-    const update = recordCause(known, records, {
-      cause: "allof-discriminator",
-      documents: [],
-      optionSets: ["default"],
+    const known = [entry("b.com/1", "default", ["openapi-3.2"])];
+    const update = updateKnown(
+      known,
+      records,
+      { cause: "allof-discriminator" },
+      { documents: [], optionSets: ["default"] },
+    );
+
+    expect(update).toMatchObject({ added: 1, updated: 1 });
+    expect(update.known).toContainEqual({
+      ...entry("b.com/1", "default", ["allof-discriminator", "openapi-3.2"], hash("b")),
+      firstDifference: line("a: number;"),
     });
-
-    expect(update).toMatchObject({ added: 1, updated: 1, removed: 0 });
-    expect(update.known).toContainEqual(entry("b.com/1", "default", ["allof-discriminator", "openapi-3.2"], hash("b")));
   });
 
-  test("removes known cases that are the same now", () => {
-    const known = [entry("c.com/1", "default", ["openapi-3.2"])];
-    const update = recordCause(known, records, { cause: "openapi-3.2", documents: ["b.com/1"], optionSets: [] });
+  test("refreshes only known cases, keeping their causes", () => {
+    const known = [entry("b.com/1", "default", ["allof-discriminator"])];
+    const update = updateKnown(
+      known,
+      records,
+      { refresh: true },
+      { documents: ["a.com/1", "b.com/1"], optionSets: [] },
+    );
 
-    expect(update).toMatchObject({ added: 1, removed: 1 });
-    expect(update.known.map(({ document }) => document)).toEqual(["b.com/1"]);
+    expect(update).toMatchObject({ added: 0, updated: 1, removed: 0 });
+    expect(update.known).toEqual([
+      { ...entry("b.com/1", "default", ["allof-discriminator"], hash("b")), firstDifference: line("a: number;") },
+    ]);
   });
 
-  test("stops on a cause that doesn't exist, or a selection that matches no differing case", () => {
-    expect(() => recordCause([], records, { cause: "made-up", documents: [], optionSets: [] })).toThrow(
+  test("never takes a case that doesn't differ, such as a failing candidate", () => {
+    expect(() =>
+      updateKnown([], records, { cause: "openapi-3.2" }, { documents: ["d.com/1"], optionSets: [] }),
+    ).toThrow("No differing case");
+  });
+
+  test("removes selected known cases that are the same now, and keeps the others", () => {
+    const known = [entry("c.com/1", "default", ["openapi-3.2"]), entry("z.com/1", "default", ["openapi-3.2"])];
+    const update = updateKnown(known, records, { refresh: true }, { documents: ["c.com/1"], optionSets: [] });
+
+    expect(update).toMatchObject({ removed: 1 });
+    expect(update.known.map(({ document }) => document)).toEqual(["z.com/1"]);
+  });
+
+  test("stops without a selection, on a cause that doesn't exist, or when nothing matches", () => {
+    expect(() => updateKnown([], records, { cause: "openapi-3.2" }, { documents: [], optionSets: [] })).toThrow(
+      "Name the cases to update",
+    );
+    expect(() => updateKnown([], records, { cause: "made-up" }, { documents: ["a.com/1"], optionSets: [] })).toThrow(
       "no cause made-up",
     );
-    expect(() => recordCause([], records, { cause: "openapi-3.2", documents: ["c.com/1"], optionSets: [] })).toThrow(
-      "No differing case",
+    expect(() => updateKnown([], records, { refresh: true }, { documents: ["a.com/1"], optionSets: [] })).toThrow(
+      "No known case",
     );
   });
 });

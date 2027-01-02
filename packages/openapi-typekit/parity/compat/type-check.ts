@@ -26,7 +26,8 @@ export interface OutputCheck {
 }
 
 export type TypeCheck =
-  { readonly ok: true; readonly check: OutputCheck } | { readonly ok: false; readonly reason: string };
+  | { readonly ok: true; readonly check: OutputCheck }
+  | { readonly ok: false; readonly timedOut: boolean; readonly reason: string };
 
 /**
  * Type-checks a differing reference and candidate output with the repository's TypeScript and compares their exports'
@@ -42,10 +43,16 @@ export async function checkOutputs(
   const run = await runCli(SCRIPT, { args, cwd: path.dirname(SCRIPT) }, timeoutMs, [
     `--max-old-space-size=${String(HEAP_MIB)}`,
   ]);
-  if (run.timedOut) return { ok: false, reason: `the type check timed out after ${String(timeoutMs / 1_000)} s` };
+  if (run.timedOut) {
+    return { ok: false, timedOut: true, reason: `the type check timed out after ${String(timeoutMs / 1_000)} s` };
+  }
   if (run.exitCode !== 0) {
     const stderr = run.stderr.toString("utf8").trim().split("\n").slice(0, MAX_FAILURE_LINES).join("\n");
-    return { ok: false, reason: `the type check failed (exit code ${String(run.exitCode)}): ${stderr}` };
+    return {
+      ok: false,
+      timedOut: false,
+      reason: `the type check failed (exit code ${String(run.exitCode)}): ${stderr}`,
+    };
   }
   return { ok: true, check: parseCheck(run.stdout.toString("utf8")) };
 }

@@ -49,6 +49,7 @@ const results: RunResults = {
         failsTheRun: true,
         typeErrors: { reference: 0, candidate: 0 },
         differingExports: ["components"],
+        ...(name === "enum" ? { diagnosis: "same-types" as const } : {}),
         detail: excerpt,
       }),
     ),
@@ -83,10 +84,10 @@ describe("formatSummaryTable", () => {
 describe("formatOptionSetTable", () => {
   test("counts each option set's outcomes in a row, skipped cases together", () => {
     expect(formatOptionSetTable(results).split("\n")).toEqual([
-      "| Option set | Same bytes | Same types | Known | Reference doesn't compile | Unexpected | Reference fails | Candidate fails | Both fail | Timeout | Skipped |",
-      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-      "| `default` | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |",
-      "| `enum` | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 1 |",
+      "| Option set | Same bytes | Known | Unexpected | Reference fails | Candidate fails | Both fail | Timeout | Skipped |",
+      "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| `default` | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 1 |",
+      "| `enum` | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 1 |",
     ]);
   });
 });
@@ -129,9 +130,27 @@ describe("formatReport", () => {
   const report = formatReport(
     { ...results, records: [...results.records, knownCase("e.com/1", "default", ["openapi-3.2"])] },
     [
-      { document: "a.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "1".repeat(64) },
-      { document: "elsewhere.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "1".repeat(64) },
-      { document: "e.com/1", optionSet: "default", causes: ["openapi-3.2"], diff: "0".repeat(64) },
+      {
+        document: "a.com/1",
+        optionSet: "default",
+        causes: ["openapi-3.2"],
+        diff: "1".repeat(64),
+        firstDifference: { line: 1 },
+      },
+      {
+        document: "elsewhere.com/1",
+        optionSet: "default",
+        causes: ["openapi-3.2"],
+        diff: "1".repeat(64),
+        firstDifference: { line: 1 },
+      },
+      {
+        document: "e.com/1",
+        optionSet: "default",
+        causes: ["openapi-3.2"],
+        diff: "0".repeat(64),
+        firstDifference: { line: 1 },
+      },
     ],
   );
 
@@ -160,6 +179,12 @@ describe("formatReport", () => {
 
   test("leaves the default-flags section out of a run that didn't make the comparison", () => {
     expect(formatReport({ ...results, defaultFlags: [] }, [])).not.toContain("default flags");
+  });
+
+  test("counts the unexpected differences by diagnosis in the summary", () => {
+    expect(report).toContain("| Same types, different text | 1 |");
+    expect(report).toContain("| Both compile, with different types | 1 |");
+    expect(report).toContain("| The candidate's output has type errors | 0 |");
   });
 
   test("lists a document's difference once, with every option set, the exports and the first set's excerpt", () => {

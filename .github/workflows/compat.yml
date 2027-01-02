@@ -3,8 +3,9 @@ name: Compatibility
 # openapi-typekit against openapi-typescript 7.13.0 on every real-world document the manifest pins
 # (packages/openapi-typekit/parity/compat), with every option set: too long for one job, so 16 shards balanced by the
 # committed weights each run a share of the cases, and a final job merges their results, writes the report and fails
-# on an unexpected difference or a candidate failure. Nightly and on demand, not on pull requests; those run the
-# pull-request subset (compat-subset.yml).
+# unless every case is the same bytes or a known difference with its reviewed fingerprint (a candidate failure or a
+# missing document fails too). Nightly and on demand, not on pull requests; those run the pull-request subset
+# (compat-subset.yml).
 
 on:
   schedule:
@@ -14,9 +15,11 @@ on:
 permissions:
   contents: read
 
+# A manual run and the nightly one never cancel each other, and neither is cancelled by a later run of its kind: a later
+# one waits.
 concurrency:
-  group: compat-${{ github.ref }}
-  cancel-in-progress: true
+  group: compat-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   documents:
@@ -32,7 +35,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Keyed on the manifest, so the documents are downloaded once per manifest, not by every shard every night.
+      # Keyed on the manifest, so the documents are downloaded once per manifest, not by every shard every night. The
+      # download fails unless every document is there and unchanged, so a partial set is never cached.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages/openapi-typekit/.cache/compat/documents
@@ -64,8 +68,9 @@ jobs:
           path: packages/openapi-typekit/.cache/compat/documents
           key: compat-documents-${{ hashFiles('packages/openapi-typekit/parity/compat/manifest.json') }}
           fail-on-cache-miss: true
-      # A shard exits with 0 whatever it finds; the report job applies the pass/fail rule to the whole run.
-      - run: npm run compat -w openapi-typekit -- --candidate dist/cli.js --shard "$SHARD/16" --timeout 300
+      # A shard reads only the cached documents, and stops if one is missing. It exits with 0 whatever it finds; the
+      # report job applies the pass/fail rule to the whole run.
+      - run: npm run compat -w openapi-typekit -- --candidate dist/cli.js --shard "$SHARD/16" --timeout 300 --no-download
         env:
           SHARD: ${{ matrix.shard }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

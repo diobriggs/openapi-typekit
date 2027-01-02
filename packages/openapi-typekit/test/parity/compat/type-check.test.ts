@@ -71,6 +71,11 @@ describe("checkOutputs", () => {
     { name: "readonly", reference: "{ readonly a: string }", candidate: "{ a: string }" },
     { name: "any", reference: "{ a: any }", candidate: "{ a: unknown }" },
     { name: "never", reference: "Record<string, never>", candidate: "{ [key: string]: unknown }" },
+    {
+      name: "an optional property that may be undefined",
+      reference: "{ a?: string }",
+      candidate: "{ a?: string | undefined }",
+    },
   ])("tells $name apart", async ({ name, reference, candidate }) => {
     const result = await check(name, [`export type A = ${reference};`], [`export type A = ${candidate};`]);
 
@@ -99,6 +104,7 @@ describe("checkOutputs", () => {
   test("reports a check that runs out of time instead of throwing", async () => {
     expect(await check("slow", ["export type A = 1;"], ["export type A = 2;"], 1)).toEqual({
       ok: false,
+      timedOut: true,
       reason: "the type check timed out after 0.001 s",
     });
   });

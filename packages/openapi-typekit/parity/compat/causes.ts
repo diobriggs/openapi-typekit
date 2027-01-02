@@ -33,6 +33,13 @@ export const CAUSES: readonly Cause[] = [
     link: `${DIFFERENCES}#bugs-fixed`,
   },
   {
+    id: "discriminator-declared-twice",
+    title: "Discriminator property declared by the schema",
+    reason:
+      "A schema that inherits a discriminator and declares the property itself gets its value in that declaration, where openapi-typescript writes the property twice, which doesn't compile.",
+    link: `${DIFFERENCES}#bugs-fixed`,
+  },
+  {
     id: "array-length-tuples",
     title: "--array-length tuple lengths",
     reason:

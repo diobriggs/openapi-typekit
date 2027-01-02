@@ -48,7 +48,7 @@ async function main(): Promise<void> {
 
   const pinned = documents.filter((document) => document !== undefined);
   const built = new Date().toISOString().slice(0, 10);
-  const manifest = formatManifest({ built, documents: pinned });
+  const manifest = await formatManifest({ built, documents: pinned });
   // Read back before writing, so the manifest written is one every run accepts (unique ids, valid URLs).
   parseManifest(manifest);
   await writeFile(MANIFEST_FILE, manifest);

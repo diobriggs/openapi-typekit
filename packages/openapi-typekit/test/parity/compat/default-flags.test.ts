@@ -11,6 +11,10 @@ describe("optionalMarkerChanges", () => {
     expect(optionalMarkerChanges(reference, candidate)).toBe(3);
   });
 
+  test("counts properties named by decimal numbers", () => {
+    expect(optionalMarkerChanges(lines("    1.5: string;"), lines("    1.5?: string;"))).toBe(1);
+  });
+
   test("counts properties named by numbers", () => {
     expect(
       optionalMarkerChanges(lines("    0: string;", "    2: string;"), lines("    0?: string;", "    2?: string;")),

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { compareIds } from "./ids.ts";
 import { isRecord } from "./json.ts";
+import { formatJson } from "./prettier.ts";
 import type { RunResults } from "./results.ts";
 
 /*
@@ -34,10 +35,10 @@ export function parseWeights(text: string): Weights {
   return { measured: value.measured, seconds };
 }
 
-/** The weights as JSON, sorted by id, in the layout Prettier keeps. */
-export function formatWeights(weights: Weights): string {
+/** The weights as JSON, sorted by id, in the repository's format. */
+export async function formatWeights(weights: Weights): Promise<string> {
   const documents = Object.fromEntries([...weights.seconds].sort(([a], [b]) => compareIds(a, b)));
-  return `${JSON.stringify({ measured: weights.measured, documents }, null, 2)}\n`;
+  return formatJson({ measured: weights.measured, documents }, WEIGHTS_FILE);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { findCause } from "./causes.ts";
+import type { FirstDifference } from "./fingerprint.ts";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
 import { formatJson } from "./prettier.ts";
@@ -8,10 +9,10 @@ import type { CaseRecord } from "./run-case.ts";
 
 /*
  * Differences from openapi-typescript 7.13.0 on real-world documents that have been reviewed and accepted, in
- * known-differences.json: each document and option set with the causes of its difference (causes.ts) and the
- * fingerprint of that difference (fingerprint.ts). A case counts as known only while its difference keeps that
- * fingerprint, so any other change to its output shows as unexpected. `npm run compat:known` writes the file from a
- * run's results; nobody edits it by hand.
+ * known-differences.json: each document and option set with the causes of its difference (causes.ts), the fingerprint
+ * of that difference (fingerprint.ts), and its first differing line for people reading the file. A case counts as
+ * known only while its difference keeps that fingerprint, so any other change to its output is unexpected and fails
+ * the run. `npm run compat:known` writes the file from a run's results; nobody edits it by hand.
  */
 
 export const KNOWN_FILE = path.join(import.meta.dirname, "known-differences.json");
@@ -25,6 +26,8 @@ export interface KnownDifference {
   readonly causes: readonly string[];
   /** The difference's fingerprint. */
   readonly diff: string;
+  /** Where the outputs first differ, so the file's diff in review shows what a new fingerprint changes. */
+  readonly firstDifference: FirstDifference;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -48,7 +51,13 @@ export function parseKnown(text: string): KnownDifference[] {
         `A known difference lacks a document, option set, causes or fingerprint: ${JSON.stringify(entry)}`,
       );
     }
-    const known = { document: entry.document, optionSet: entry.optionSet, causes: entry.causes, diff: entry.diff };
+    const known = {
+      document: entry.document,
+      optionSet: entry.optionSet,
+      causes: entry.causes,
+      diff: entry.diff,
+      firstDifference: parseFirstDifference(entry.firstDifference, entry.document),
+    };
     const unknown = known.causes.filter((cause) => findCause(cause) === undefined);
     if (unknown.length > 0) {
       throw new Error(
@@ -60,6 +69,24 @@ export function parseKnown(text: string): KnownDifference[] {
     seen.add(key);
     return known;
   });
+}
+
+/** Reads a first differing line, from the known differences or a run's results. */
+export function parseFirstDifference(value: unknown, document: string): FirstDifference {
+  if (
+    !isRecord(value) ||
+    typeof value.line !== "number" ||
+    (value.reference !== undefined && typeof value.reference !== "string") ||
+    (value.candidate !== undefined && typeof value.candidate !== "string")
+  ) {
+    throw new Error(`${document} has no first differing line.`);
+  }
+  const { line, reference, candidate } = value;
+  return {
+    line,
+    ...(typeof reference === "string" ? { reference } : {}),
+    ...(typeof candidate === "string" ? { candidate } : {}),
+  };
 }
 
 /** The known differences as JSON, sorted by document and option set, in the repository's format. */
@@ -81,49 +108,86 @@ export function findKnown(
   return known.find((entry) => entry.document === document && entry.optionSet === optionSet);
 }
 
+/** Which cases an update takes: those of the documents and option sets named; at least one of the two is required. */
+export interface Selection {
+  readonly documents: readonly string[];
+  readonly optionSets: readonly string[];
+}
+
+/**
+ * What an update does: record a cause for the selected differing cases, adding them if they aren't known yet, or take
+ * the fingerprints of the selected known cases again, keeping their causes.
+ */
+export type KnownAction = { readonly cause: string } | { readonly refresh: true };
+
 export interface KnownUpdate {
   readonly known: KnownDifference[];
-  /** Cases newly known, and known cases whose fingerprint or causes changed. */
+  /** Selected cases that weren't known before. */
   readonly added: number;
+  /** Selected known cases whose fingerprint, first differing line or causes changed. */
   readonly updated: number;
-  /** Known cases the results show as the same now, removed. */
+  /** Selected known cases the results show as the same now, which are removed. */
   readonly removed: number;
 }
 
 /**
- * Records a cause for the differing cases of a run that match the selection (every document or option set when none
- * is given): a new entry for a case not known yet, or the cause added and the fingerprint taken again for one already
- * known, so running it again after an intended change to the outputs accepts the new differences, which the file's diff
- * shows in review. Known cases the results show as the same are removed. A selection that matches no differing case
- * stops with an error, so a mistyped id can't pass unnoticed.
+ * Updates the known differences from a run's records, for the selected cases only: those that differ, unexpectedly or
+ * as a known difference, get their new fingerprint and first differing line, which the file's diff shows in review,
+ * and with a cause, that cause too; a refresh only touches cases already known. Selected known cases the results show
+ * as the same are removed. A selection of nothing, or one that matches no differing case, stops with an error, so a
+ * forgotten or mistyped id can't accept differences unseen.
  */
-export function recordCause(
+export function updateKnown(
   known: readonly KnownDifference[],
   records: readonly CaseRecord[],
-  selection: { readonly cause: string; readonly documents: readonly string[]; readonly optionSets: readonly string[] },
+  action: KnownAction,
+  selection: Selection,
 ): KnownUpdate {
-  if (findCause(selection.cause) === undefined) throw new Error(`There is no cause ${selection.cause} in causes.ts.`);
-  const selected: { readonly record: CaseRecord; readonly diff: string }[] = [];
-  for (const record of records) {
-    const { document, optionSet, diff } = record;
-    if (diff === undefined) continue;
-    if (selection.documents.length > 0 && !selection.documents.includes(document)) continue;
-    if (selection.optionSets.length > 0 && !selection.optionSets.includes(optionSet)) continue;
-    selected.push({ record, diff });
+  if (selection.documents.length === 0 && selection.optionSets.length === 0) {
+    throw new Error("Name the cases to update with --document, --option-set or both.");
   }
-  if (selected.length === 0) throw new Error("No differing case in the results matches the selection.");
-  const same = new Set(records.filter(({ outcome }) => outcome === "same").map(caseKey));
-  const byKey = new Map(known.filter((entry) => !same.has(caseKey(entry))).map((entry) => [caseKey(entry), entry]));
+  if ("cause" in action && findCause(action.cause) === undefined) {
+    throw new Error(`There is no cause ${action.cause} in causes.ts.`);
+  }
+  const selected = records.filter(
+    ({ document, optionSet }) =>
+      (selection.documents.length === 0 || selection.documents.includes(document)) &&
+      (selection.optionSets.length === 0 || selection.optionSets.includes(optionSet)),
+  );
+  const byKey = new Map(known.map((entry) => [caseKey(entry), entry]));
   let added = 0;
   let updated = 0;
-  for (const { record, diff } of selected) {
-    const existing = byKey.get(caseKey(record));
-    const causes = [...new Set([...(existing?.causes ?? []), selection.cause])].sort(compareIds);
+  let removed = 0;
+  let matched = 0;
+  for (const record of selected) {
+    const key = caseKey(record);
+    const existing = byKey.get(key);
+    if (record.outcome === "same" && existing !== undefined) {
+      byKey.delete(key);
+      removed += 1;
+      continue;
+    }
+    const { diff, firstDifference } = record;
+    const differs = record.outcome === "unexpected-difference" || record.outcome === "known-difference";
+    if (!differs || diff === undefined || firstDifference === undefined) continue;
+    if (!("cause" in action) && existing === undefined) continue;
+    matched += 1;
+    const causes = [...new Set([...(existing?.causes ?? []), ...("cause" in action ? [action.cause] : [])])].sort(
+      compareIds,
+    );
+    const entry = { document: record.document, optionSet: record.optionSet, causes, diff, firstDifference };
     if (existing === undefined) added += 1;
-    else if (existing.diff !== diff || existing.causes.length !== causes.length) updated += 1;
-    byKey.set(caseKey(record), { document: record.document, optionSet: record.optionSet, causes, diff });
+    else if (JSON.stringify(existing) !== JSON.stringify(entry)) updated += 1;
+    byKey.set(key, entry);
   }
-  return { known: [...byKey.values()], added, updated, removed: known.length - (byKey.size - added) };
+  if (matched === 0 && removed === 0) {
+    throw new Error(
+      "cause" in action
+        ? "No differing case in the results matches the selection."
+        : "No known case in the results matches the selection.",
+    );
+  }
+  return { known: [...byKey.values()], added, updated, removed };
 }
 
 function caseKey({ document, optionSet }: { readonly document: string; readonly optionSet: string }): string {

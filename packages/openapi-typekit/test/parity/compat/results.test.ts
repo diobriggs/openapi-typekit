@@ -50,6 +50,8 @@ const unexpected = record("b", "enum", {
   typeErrors: { reference: 0, candidate: 0 },
   differingExports: ["components"],
   diff: "f".repeat(64),
+  firstDifference: { line: 3, reference: "a?: string;", candidate: "a: string;" },
+  diagnosis: "same-types",
   detail: "@@ line 3 @@",
 });
 const known = record("c", "default", { outcome: "known-difference", diff: "e".repeat(64), causes: ["openapi-3.2"] });

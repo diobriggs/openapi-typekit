@@ -13,11 +13,11 @@ const weights = {
 
 describe("parseWeights and formatWeights", () => {
   test("read what they write, sorted by id, in the layout Prettier keeps", async () => {
-    const text = formatWeights(weights);
+    const text = await formatWeights(weights);
 
     expect(Object.keys((JSON.parse(text) as { documents: object }).documents)).toEqual(["a", "b", "c"]);
     expect(parseWeights(text)).toEqual(weights);
-    expect(await prettier.format(text, { parser: "json" })).toBe(text);
+    expect(await prettier.format(text, { parser: "json", printWidth: 120 })).toBe(text);
   });
 
   test("reject a cost that isn't a number of seconds", () => {
@@ -60,8 +60,8 @@ describe("measureWeights", () => {
       {
         document: "a",
         optionSet: "enum",
-        outcome: "same-types",
-        failsTheRun: false,
+        outcome: "unexpected-difference",
+        failsTheRun: true,
         seconds: { reference: 1, candidate: 0.5, check: 1.5 },
       },
       { document: "b", optionSet: "default", outcome: "skipped-external-refs", failsTheRun: false },

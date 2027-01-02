@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { differenceOutcome, failsTheRun, runOutcome } from "../../../parity/compat/classify.ts";
+import { diagnose, failsTheRun, runOutcome } from "../../../parity/compat/classify.ts";
 import type { Difference } from "../../../parity/compare.ts";
 import type { CliRun } from "../../../parity/run-cli.ts";
 import type { CaseResult } from "../../../parity/run-parity.ts";
@@ -57,48 +57,61 @@ describe("runOutcome", () => {
       differences: [],
       outcome: "timeout",
     },
+    {
+      name: "a failing candidate where the reference ran out of time",
+      reference: timedOut,
+      candidate: { exitCode: 1 },
+      differences: [],
+      outcome: "candidate-fails",
+    },
   ] as const)("sorts $name as $outcome", ({ reference, candidate, differences, outcome }) => {
     expect(runOutcome(result(reference, candidate, [...differences]))).toBe(outcome);
   });
 });
 
-describe("differenceOutcome", () => {
-  const check = (reference: number, candidate: number, sameTypes = false) => ({
-    errors: { reference, candidate },
-    sameTypes,
+describe("diagnose", () => {
+  const finished = (reference: number, candidate: number, sameTypes = false) =>
+    ({ kind: "finished", errors: { reference, candidate }, sameTypes }) as const;
+
+  test("labels a check that didn't finish", () => {
+    expect(diagnose({ kind: "timed-out" })).toBe("check-timeout");
+    expect(diagnose({ kind: "failed" })).toBe("check-failed");
   });
 
-  test("counts a reference output with more type errors than the candidate's as not compiling", () => {
-    expect(differenceOutcome(check(2, 0))).toBe("reference-does-not-compile");
-    expect(differenceOutcome(check(2, 1))).toBe("reference-does-not-compile");
-    // A property written twice doesn't compile, though the type the checker makes of it is the candidate's.
-    expect(differenceOutcome(check(4, 0, true))).toBe("reference-does-not-compile");
+  test("labels any type error in the candidate's output first, whatever the reference's", () => {
+    expect(diagnose(finished(0, 1))).toBe("candidate-errors");
+    expect(diagnose(finished(3, 1))).toBe("candidate-errors");
+    expect(diagnose(finished(0, 1, true))).toBe("candidate-errors");
   });
 
-  test("counts outputs whose exports all have the same types, and no fewer errors, as differing in text only", () => {
-    expect(differenceOutcome(check(0, 0, true))).toBe("same-types");
-    expect(differenceOutcome(check(2, 2, true))).toBe("same-types");
-    expect(differenceOutcome(check(0, 1, true))).toBe("same-types");
+  test("labels type errors only in the reference's output before the same types, which a duplicate can hide", () => {
+    expect(diagnose(finished(2, 0))).toBe("reference-does-not-compile");
+    expect(diagnose(finished(4, 0, true))).toBe("reference-does-not-compile");
   });
 
-  test("counts anything else as unexpected, including a check that didn't finish", () => {
-    expect(differenceOutcome(check(0, 0))).toBe("unexpected-difference");
-    expect(differenceOutcome(check(1, 1))).toBe("unexpected-difference");
-    expect(differenceOutcome(check(0, 1))).toBe("unexpected-difference");
-    expect(differenceOutcome(undefined)).toBe("unexpected-difference");
+  test("labels the same types in two outputs without errors, and nothing when the types differ", () => {
+    expect(diagnose(finished(0, 0, true))).toBe("same-types");
+    expect(diagnose(finished(0, 0))).toBeUndefined();
   });
 });
 
 describe("failsTheRun", () => {
-  test("fails on unexpected differences and candidate failures only", () => {
-    expect(failsTheRun("unexpected-difference", undefined)).toBe(true);
-    expect(failsTheRun("candidate-fails", undefined)).toBe(true);
-    for (const outcome of ["same", "same-types", "known-difference", "reference-does-not-compile"] as const) {
+  test("fails on unexpected differences, candidate failures, and missing or changed documents", () => {
+    for (const outcome of ["unexpected-difference", "candidate-fails", "skipped-missing", "skipped-changed"] as const) {
+      expect(failsTheRun(outcome, undefined)).toBe(true);
+    }
+  });
+
+  test("passes the same bytes and known differences, and doesn't fail on the reference's failures or skips", () => {
+    for (const outcome of [
+      "same",
+      "known-difference",
+      "reference-fails",
+      "both-fail",
+      "skipped-external-refs",
+    ] as const) {
       expect(failsTheRun(outcome, undefined)).toBe(false);
     }
-    expect(failsTheRun("reference-fails", undefined)).toBe(false);
-    expect(failsTheRun("both-fail", undefined)).toBe(false);
-    expect(failsTheRun("skipped-changed", undefined)).toBe(false);
   });
 
   test("fails when only the candidate times out and the reference succeeded", () => {

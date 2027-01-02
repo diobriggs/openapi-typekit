@@ -7,7 +7,9 @@ import type { CliRun } from "../run-cli.ts";
 import { type CaseResult, type CaseSettings, runParityCase } from "../run-parity.ts";
 import type { CompatCase } from "./cases.ts";
 import {
-  differenceOutcome,
+  type CheckFinding,
+  diagnose,
+  type Diagnosis,
   type ErrorCounts,
   failsTheRun,
   type Outcome,
@@ -16,7 +18,7 @@ import {
 } from "./classify.ts";
 import { type DefaultFlagsRecord, optionalMarkerChanges } from "./default-flags.ts";
 import { diffExcerpt, firstLines } from "./excerpt.ts";
-import { diffFingerprint } from "./fingerprint.ts";
+import { diffFingerprint, type FirstDifference, firstDifference } from "./fingerprint.ts";
 import { findKnown, type KnownDifference } from "./known-differences.ts";
 import { checkOutputs } from "./type-check.ts";
 
@@ -47,10 +49,13 @@ export interface CaseRecord {
   readonly typeErrors?: ErrorCounts;
   /** The exports whose types differ, for differences whose type check finished and found some. */
   readonly differingExports?: readonly string[];
-  /** For a difference, its fingerprint (fingerprint.ts), which a known difference pins. */
+  /** For a difference, its fingerprint (fingerprint.ts), which a known difference pins, and its first differing line. */
   readonly diff?: string;
+  readonly firstDifference?: FirstDifference;
   /** For a known difference, the ids of its causes. */
   readonly causes?: readonly string[];
+  /** For an unexpected difference, what its type check says, to help triage; it never lets the case pass. */
+  readonly diagnosis?: Diagnosis;
   /** What the report shows: a diff excerpt, an error, or why the case was left out. */
   readonly detail?: string;
 }
@@ -69,9 +74,8 @@ type Sorted = Omit<CaseRecord, "document" | "optionSet">;
 
 /**
  * Runs a case through both generators and sorts it. A difference is known when it has the fingerprint its known entry
- * pins. Any other case that isn't the same has its outputs, and the standard error of any run that printed some,
- * written to the output directory, and any other difference is type-checked, to tell a reference output that doesn't
- * compile and a difference in text only from an unexpected difference.
+ * pins, and unexpected otherwise. Any other case that isn't the same has its outputs, and the standard error of any run
+ * that printed some, written to the output directory, and an unexpected difference is type-checked for its diagnosis.
  */
 export async function runCompatCase(compatCase: CompatCase, settings: CompatSettings): Promise<CaseRecord> {
   const result = await runParityCase(compatCase, settings);
@@ -125,10 +129,12 @@ async function sortDifference(
   settings: CompatSettings,
 ): Promise<Sorted> {
   const diff = diffFingerprint(result.reference.stdout, result.candidate.stdout);
+  const first = firstDifference(result.differences);
+  const identity = { diff, ...(first === undefined ? {} : { firstDifference: first }) };
   const known = findKnown(settings.known, compatCase.document, compatCase.optionSet);
   // The reviewed bytes exactly, so there is nothing to check or keep.
   if (known?.diff === diff) {
-    return { outcome: "known-difference", failsTheRun: false, seconds, diff, causes: known.causes };
+    return { outcome: "known-difference", failsTheRun: false, seconds, ...identity, causes: known.causes };
   }
 
   const files = await writeOutputs(settings.outputDirectory, compatCase.name, result);
@@ -138,45 +144,33 @@ async function sortDifference(
     const started = performance.now();
     return { check: await checkOutputs(files, settings.timeoutMs), milliseconds: performance.now() - started };
   });
-  const found = check.ok
+  const finding: CheckFinding = check.ok
     ? {
+        kind: "finished",
         errors: { reference: check.check.reference.errors, candidate: check.check.candidate.errors },
         sameTypes: check.check.differingExports.length === 0,
       }
-    : undefined;
-  const outcome = differenceOutcome(found);
-  const facts = {
+    : { kind: check.timedOut ? "timed-out" : "failed" };
+  const diagnosis = diagnose(finding);
+  const notes = [
+    ...(check.ok ? [...check.check.reference.messages, ...check.check.candidate.messages] : [`(${check.reason})`]),
+    ...(known === undefined
+      ? []
+      : [`(This case's known difference, ${known.causes.join(", ")}, has another fingerprint: its output changed.)`]),
+  ];
+  const excerpt = diffExcerpt(result.reference.stdout.toString("utf8"), result.candidate.stdout.toString("utf8"));
+  return {
+    outcome: "unexpected-difference",
+    failsTheRun: true,
     seconds: { ...seconds, check: toSeconds(milliseconds) },
-    diff,
-    ...(found === undefined ? {} : { typeErrors: found.errors }),
+    ...identity,
+    ...(finding.kind === "finished" ? { typeErrors: finding.errors } : {}),
     ...(check.ok && check.check.differingExports.length > 0
       ? { differingExports: check.check.differingExports.slice(0, MAX_LISTED_EXPORTS) }
       : {}),
+    ...(diagnosis === undefined ? {} : { diagnosis }),
+    detail: [excerpt, ...notes].join("\n"),
   };
-  const excerpt = (): string =>
-    diffExcerpt(result.reference.stdout.toString("utf8"), result.candidate.stdout.toString("utf8"));
-  switch (outcome) {
-    case "same-types":
-      return { outcome, failsTheRun: false, ...facts, detail: excerpt() };
-    case "reference-does-not-compile":
-      return {
-        outcome,
-        failsTheRun: false,
-        ...facts,
-        detail: check.ok ? (check.check.reference.messages[0] ?? "") : "",
-      };
-    case "unexpected-difference": {
-      const notes = [
-        ...(check.ok ? [...check.check.reference.messages, ...check.check.candidate.messages] : [`(${check.reason})`]),
-        ...(known === undefined
-          ? []
-          : [
-              `(This case's known difference, ${known.causes.join(", ")}, has another fingerprint: its output changed.)`,
-            ]),
-      ];
-      return { outcome, failsTheRun: true, ...facts, detail: [excerpt(), ...notes].join("\n") };
-    }
-  }
 }
 
 /**

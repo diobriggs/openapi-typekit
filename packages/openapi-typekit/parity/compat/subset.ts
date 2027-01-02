@@ -2,6 +2,7 @@ import path from "node:path";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
 import { formatJson } from "./prettier.ts";
+import { objectsIn } from "./walk.ts";
 
 /*
  * The pull-request subset: a fixed list of documents that every pull request runs with the default flags, chosen to
@@ -67,21 +68,13 @@ const VALUED_KEYS = new Set(["format", "in", "openapi", "type"]);
  */
 export function documentFeatures(document: unknown): Set<string> {
   const features = new Set<string>();
-  const pending: unknown[] = [document];
-  while (pending.length > 0) {
-    const value = pending.pop();
-    if (Array.isArray(value)) {
-      for (const item of value) pending.push(item);
-      continue;
-    }
-    if (!isRecord(value)) continue;
-    for (const [key, child] of Object.entries(value)) {
+  for (const object of objectsIn(document)) {
+    for (const [key, value] of Object.entries(object)) {
       if (KEYWORDS.has(key)) features.add(key);
-      if (VALUED_KEYS.has(key) && typeof child === "string") {
-        features.add(`${key}:${key === "openapi" ? child.split(".").slice(0, 2).join(".") : child}`);
+      if (VALUED_KEYS.has(key) && typeof value === "string") {
+        features.add(`${key}:${key === "openapi" ? value.split(".").slice(0, 2).join(".") : value}`);
       }
-      if (key === "type" && Array.isArray(child)) features.add("type:[]");
-      pending.push(child);
+      if (key === "type" && Array.isArray(value)) features.add("type:[]");
     }
   }
   return features;

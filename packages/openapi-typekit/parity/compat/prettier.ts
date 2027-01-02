@@ -1,9 +1,9 @@
 import * as prettier from "prettier";
 
 /*
- * Files the harness writes into the repository go through the repository's Prettier settings, so they pass the format
- * check as written, whatever their content: Prettier keeps a short array on one line and a long one expanded, which
- * JSON.stringify can't match on its own.
+ * Every file the harness writes into the repository (the manifest, weights, subset, known differences and report)
+ * goes through the repository's Prettier settings, so it passes the format check as written, whatever its content:
+ * Prettier keeps a short array on one line and a long one expanded, which JSON.stringify can't match on its own.
  */
 
 /** A value as JSON, formatted for `file`. */

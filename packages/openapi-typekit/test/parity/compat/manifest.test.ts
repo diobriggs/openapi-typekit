@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
 import * as prettier from "prettier";
 import { describe, expect, test } from "vitest";
 import {
   documentExtension,
   formatManifest,
   type Manifest,
+  MANIFEST_FILE,
   ManifestError,
   matchesManifest,
   parseManifest,
@@ -37,8 +39,8 @@ function withDocument(changes: Record<string, unknown>): string {
 }
 
 describe("parseManifest", () => {
-  test("reads what formatManifest writes", () => {
-    expect(parseManifest(formatManifest(manifest))).toEqual(manifest);
+  test("reads what formatManifest writes", async () => {
+    expect(parseManifest(await formatManifest(manifest))).toEqual(manifest);
   });
 
   test.each([
@@ -70,10 +72,12 @@ describe("parseManifest", () => {
 });
 
 describe("formatManifest", () => {
-  test("writes the layout Prettier keeps, so the committed file passes the format check", async () => {
-    const text = formatManifest(manifest);
+  test("writes the repository's format, and the committed file as it is", async () => {
+    const text = await formatManifest(manifest);
 
-    expect(await prettier.format(text, { parser: "json" })).toBe(text);
+    expect(await prettier.format(text, { parser: "json", printWidth: 120 })).toBe(text);
+    const committed = await readFile(MANIFEST_FILE, "utf8");
+    expect(await formatManifest(parseManifest(committed))).toBe(committed);
   });
 });
 

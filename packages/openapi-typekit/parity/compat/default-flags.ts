@@ -24,7 +24,7 @@ export interface DefaultFlagsRecord {
 }
 
 /** A property declaration's start: its indentation, `readonly`, and its name, bare, quoted or a number. */
-const PROPERTY = /^(\s*(?:readonly )?(?:"(?:[^"\\]|\\.)*"|[A-Za-z_$][\w$]*|\d+))\?: /;
+const PROPERTY = /^(\s*(?:readonly )?(?:"(?:[^"\\]|\\.)*"|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?))\?: /;
 
 /**
  * How many properties the candidate marks optional (`name?: T`) where the reference requires them (`name: T`), when

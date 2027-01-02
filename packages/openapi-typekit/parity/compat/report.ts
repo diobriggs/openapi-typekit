@@ -1,5 +1,5 @@
 import { CAUSES, findCause } from "./causes.ts";
-import { type Outcome, OUTCOME_LABELS, OUTCOMES } from "./classify.ts";
+import { DIAGNOSES, DIAGNOSIS_LABELS, type Outcome, OUTCOME_LABELS, OUTCOMES } from "./classify.ts";
 import type { DefaultFlagsRecord } from "./default-flags.ts";
 import type { KnownDifference } from "./known-differences.ts";
 import { compareIds } from "./ids.ts";
@@ -32,9 +32,7 @@ export function formatSummaryTable(results: Pick<RunResults, "records">): string
 /** The outcomes the option set table counts in each column, skipped cases together, so it stays narrow. */
 const OPTION_SET_COLUMNS: readonly (readonly [string, readonly Outcome[]])[] = [
   ["Same bytes", ["same"]],
-  ["Same types", ["same-types"]],
   ["Known", ["known-difference"]],
-  ["Reference doesn't compile", ["reference-does-not-compile"]],
   ["Unexpected", ["unexpected-difference"]],
   ["Reference fails", ["reference-fails"]],
   ["Candidate fails", ["candidate-fails"]],
@@ -104,7 +102,7 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
   return [
     "# Compatibility on real-world documents",
     "",
-    `openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as \`npm run parity\` compares them on upstream's examples. Each case is one document with one option set. openapi-typescript runs with \`--default-non-nullable=false\`, as openapi-typekit 2 always behaves ([why](${DEFAULTS_LINK})); the last section compares them with openapi-typescript's own defaults. When the outputs differ, every export's type is compared in both, and both are type-checked with strict settings, to find where openapi-typescript's output doesn't compile and where only the text differs. Reviewed differences are known by cause, and only while the output keeps the reviewed bytes. This page is written by \`npm run compat -- --write-doc\` in \`packages/openapi-typekit\`.`,
+    `openapi-typekit and openapi-typescript 7.13.0 run on every OpenAPI 3.x document in the [APIs.guru](https://apis.guru) directory and on curated large documents, with the same flags, and their outputs are compared byte for byte, as \`npm run parity\` compares them on upstream's examples. Each case is one document with one option set. openapi-typescript runs with \`--default-non-nullable=false\`, as openapi-typekit 2 always behaves ([why](${DEFAULTS_LINK})); the last section compares them with openapi-typescript's own defaults. A case passes only when the outputs are the same bytes, or when they differ exactly as a reviewed difference did: those are known by cause, each pinned by a fingerprint of its output, so any other change to it is unexpected and fails the run. An unexpected difference is type-checked with strict settings and every export's type compared in both, only to label it for triage. This page is written by \`npm run compat -- --write-doc\` in \`packages/openapi-typekit\`.`,
     "",
     formatFacts(results),
     "",
@@ -114,6 +112,7 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
     "",
     formatCauseTable(results),
     "",
+    ...diagnosisTable(records),
     "### By option set",
     "",
     formatOptionSetTable(results),
@@ -126,18 +125,6 @@ export function formatReport(results: RunResults, known: readonly KnownDifferenc
       fence(group.record.detail ?? "", "text"),
     ]),
     ...tableSection("Timeouts", having("timeout"), ["What stopped"], ({ record }) => [record.detail ?? ""]),
-    ...detailSection("Same types, different text", byDocument("same-types"), (group) => [
-      fence(group.record.detail ?? "", "diff"),
-    ]),
-    ...tableSection(
-      "Reference output doesn't compile",
-      having("reference-does-not-compile"),
-      ["Type errors, reference → candidate", "First reference error"],
-      ({ record }) => [
-        `${String(record.typeErrors?.reference ?? 0)} → ${String(record.typeErrors?.candidate ?? 0)}`,
-        code(record.detail ?? ""),
-      ],
-    ),
     ...tableSection("Reference fails", having("reference-fails"), ["Reference error"], ({ record }) => [
       code(record.detail ?? ""),
     ]),
@@ -280,8 +267,29 @@ function unusedKnown(records: readonly CaseRecord[], known: readonly KnownDiffer
   );
 }
 
+/**
+ * How many unexpected differences each diagnosis labels, ahead of the section that lists them; nothing when there are
+ * none.
+ */
+function diagnosisTable(records: readonly CaseRecord[]): string[] {
+  const unexpected = records.filter(({ outcome }) => outcome === "unexpected-difference");
+  if (unexpected.length === 0) return [];
+  const count = (diagnosis: CaseRecord["diagnosis"]): string =>
+    String(unexpected.filter((record) => record.diagnosis === diagnosis).length);
+  return [
+    "Unexpected differences by what their type check says, which only helps triage:",
+    "",
+    row(["Diagnosis", "Cases"]),
+    row(["---", "---:"]),
+    ...DIAGNOSES.map((diagnosis) => row([DIAGNOSIS_LABELS[diagnosis], count(diagnosis)])),
+    row(["Both compile, with different types", count(undefined)]),
+    "",
+  ];
+}
+
 function typeFacts(record: CaseRecord): string[] {
   const facts = [
+    ...(record.diagnosis === undefined ? [] : [`${DIAGNOSIS_LABELS[record.diagnosis]}.`]),
     ...(record.typeErrors === undefined
       ? []
       : [

@@ -27,7 +27,10 @@ async function main(): Promise<void> {
   const manifest = parseManifest(await readFile(MANIFEST_FILE, "utf8"));
   const cost = costOf(parseWeights(await readFile(WEIGHTS_FILE, "utf8")), manifest.documents);
   const { runnable } = await prepareDocuments(
-    await ensureDocuments(manifest.documents, DOCUMENTS_DIRECTORY, DOWNLOAD_CONCURRENCY),
+    await ensureDocuments(manifest.documents, DOCUMENTS_DIRECTORY, {
+      concurrency: DOWNLOAD_CONCURRENCY,
+      download: true,
+    }),
   );
   const byId = new Map(manifest.documents.map((document) => [document.id, document]));
   const candidates: SubsetCandidate[] = [];

@@ -29,12 +29,14 @@ describe("parseCommand", () => {
     expect(parsed.writeDoc).toBe(false);
   });
 
-  test("reads the subset, shard and download-only flags", () => {
+  test("reads the subset, shard and download flags", () => {
     const parsed = options(["--subset", "--shard", "3/16", "--download-only"]);
 
     expect(parsed.subset).toBe(true);
     expect(parsed.shard).toEqual({ index: 3, count: 16 });
     expect(parsed.downloadOnly).toBe(true);
+    expect(parsed.download).toBe(true);
+    expect(options(["--no-download"]).download).toBe(false);
   });
 
   test("reads the candidate, filters, jobs, time limit and the doc flag", () => {
@@ -82,6 +84,7 @@ describe("parseCommand", () => {
     { argv: ["--shard", "17/16"], message: "--shard takes <index>/<count>" },
     { argv: ["--shard", "3"], message: "--shard takes <index>/<count>" },
     { argv: ["--jobs", "0"], message: "--jobs must be a whole number of at least 1." },
+    { argv: ["--download-only", "--no-download"], message: "can't go together" },
     { argv: ["--nope"], message: "Unknown option '--nope'" },
   ])("rejects $argv", ({ argv, message }) => {
     expect(() => parseCommand(argv, cwd, defaultCandidate)).toThrow(UsageError);

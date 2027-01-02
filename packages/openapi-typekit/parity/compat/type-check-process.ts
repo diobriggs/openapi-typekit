@@ -8,8 +8,9 @@ import type { FileCheck, OutputCheck } from "./type-check.ts";
  * errors with strict settings and only the standard library's types, then whether every export has the same type in
  * both. Types are compared through the checker, both files in one program, with a third file that imports both and
  * requires each export to be identical to its counterpart in both directions. Identity, unlike assignability, tells
- * `any` from other types, `readonly` from mutable and optional from required. Enums, values and generic types are
- * compared by their declarations' text instead. Prints the result as JSON.
+ * `any` from other types, `readonly` from mutable and optional from required, and with `exactOptionalPropertyTypes`,
+ * `a?: string` from `a?: string | undefined`. Enums, values and generic types are compared by their declarations'
+ * text instead. Prints the result as JSON.
  *
  *   node type-check-process.ts <reference.ts> <candidate.ts> <identity.ts to write>
  */
@@ -19,6 +20,8 @@ const MAX_MESSAGE_LENGTH = 300;
 
 const OPTIONS: ts.CompilerOptions = {
   strict: true,
+  // So the identity check tells `a?: string` from `a?: string | undefined`.
+  exactOptionalPropertyTypes: true,
   noEmit: true,
   target: ts.ScriptTarget.ES2024,
   lib: ["lib.es2024.d.ts"],

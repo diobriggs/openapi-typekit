@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { isRecord } from "./json.ts";
+import { formatJson } from "./prettier.ts";
 
 /*
  * The committed list of real-world documents the compatibility run uses, each pinned by its SHA-256 and size. The
@@ -72,9 +73,9 @@ function parseDocument(value: unknown, index: number): ManifestDocument {
   return { id, source: knownSource, url, sha256, size };
 }
 
-/** The manifest as JSON, in the layout Prettier keeps, so the file passes the format check as written. */
-export function formatManifest(manifest: Manifest): string {
-  return `${JSON.stringify(manifest, null, 2)}\n`;
+/** The manifest as JSON, in the repository's format. */
+export async function formatManifest(manifest: Manifest): Promise<string> {
+  return formatJson(manifest, MANIFEST_FILE);
 }
 
 /**

@@ -1,9 +1,9 @@
 name: Compatibility subset
 
 # openapi-typekit against openapi-typescript 7.13.0 with the default flags on the pull-request subset: about 200 of the
-# real-world documents, the largest and the most varied (packages/openapi-typekit/parity/compat/subset.json). Fails on
-# an unexpected difference or a candidate failure. The nightly workflow (compat.yml) runs every document with every
-# option set.
+# real-world documents, the largest and the most varied (packages/openapi-typekit/parity/compat/subset.json). A case
+# passes only as the same bytes or a known difference with its reviewed fingerprint; any other difference, a candidate
+# failure or a missing document fails. The nightly workflow (compat.yml) runs every document with every option set.
 
 on:
   pull_request:

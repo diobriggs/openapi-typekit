@@ -1,7 +1,8 @@
-import { type Outcome, OUTCOMES } from "./classify.ts";
+import { DIAGNOSES, type Diagnosis, type Outcome, OUTCOMES } from "./classify.ts";
 import { DEFAULT_FLAGS_COMPARISON, DEFAULT_FLAGS_OUTCOMES, type DefaultFlagsRecord } from "./default-flags.ts";
 import { compareIds } from "./ids.ts";
 import { isRecord, isStringArray } from "./json.ts";
+import { parseFirstDifference } from "./known-differences.ts";
 import type { Source } from "./manifest.ts";
 import type { OptionSet } from "./option-sets.ts";
 import type { CaseRecord } from "./run-case.ts";
@@ -225,8 +226,20 @@ function parseShardRun(value: unknown): ShardRun {
 
 function parseRecord(value: unknown): CaseRecord {
   if (!isRecord(value)) throw new ResultsError("have a case that isn't an object");
-  const { document, optionSet, outcome, failsTheRun, seconds, typeErrors, differingExports, diff, causes, detail } =
-    value;
+  const {
+    document,
+    optionSet,
+    outcome,
+    failsTheRun,
+    seconds,
+    typeErrors,
+    differingExports,
+    diff,
+    firstDifference,
+    causes,
+    diagnosis,
+    detail,
+  } = value;
   const known = OUTCOMES.find((name) => name === outcome);
   if (typeof document !== "string" || typeof optionSet !== "string" || known === undefined) {
     throw new ResultsError("have a case without a document, option set or outcome");
@@ -241,9 +254,17 @@ function parseRecord(value: unknown): CaseRecord {
     ...(typeErrors === undefined ? {} : { typeErrors: parseErrorCounts(typeErrors, document) }),
     ...(differingExports === undefined ? {} : { differingExports: parseStrings(differingExports, document) }),
     ...(diff === undefined ? {} : { diff: parseString(diff, document) }),
+    ...(firstDifference === undefined ? {} : { firstDifference: parseFirstDifference(firstDifference, document) }),
     ...(causes === undefined ? {} : { causes: parseStrings(causes, document) }),
+    ...(diagnosis === undefined ? {} : { diagnosis: parseDiagnosis(diagnosis, document) }),
     ...(detail === undefined ? {} : { detail: parseString(detail, document) }),
   };
+}
+
+function parseDiagnosis(value: unknown, document: string): Diagnosis {
+  const known = DIAGNOSES.find((name) => name === value);
+  if (known === undefined) throw new ResultsError(`have ${document} with an unknown diagnosis`);
+  return known;
 }
 
 function parseDefaultFlagsRecord(value: unknown): DefaultFlagsRecord {

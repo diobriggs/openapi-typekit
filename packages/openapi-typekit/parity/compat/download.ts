@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { mapConcurrent } from "../concurrency.ts";
+import { isErrorWithCode } from "../run-cli.ts";
 import { documentExtension, type ManifestDocument, matchesManifest, sha256 } from "./manifest.ts";
 
 const ATTEMPTS = 3;
@@ -74,21 +75,24 @@ export type DocumentStatus =
   | { readonly kind: "changed"; readonly document: ManifestDocument; readonly sha256: string; readonly size: number };
 
 /**
- * Makes every manifest document available in `directory`, under its SHA-256, downloading those not there yet. A file is
- * written only once its bytes match the manifest, and a cached one is checked again on each run, so a run only ever
- * reads the pinned documents. A document that can't be downloaded, or whose bytes changed, comes back as such, for the
- * report to list; it is never written.
+ * Makes every manifest document available in `directory`, under its SHA-256, downloading those not there yet, unless
+ * `download` is false. A file is written only once its bytes match the manifest, and a cached one is checked again on
+ * each run, so a run only ever reads the pinned documents. A document that can't be downloaded, or isn't cached when
+ * downloading is off, or whose bytes changed, comes back as such; it is never written.
  */
 export async function ensureDocuments(
   documents: readonly ManifestDocument[],
   directory: string,
-  concurrency: number,
+  { concurrency, download: allowDownload }: { readonly concurrency: number; readonly download: boolean },
 ): Promise<DocumentStatus[]> {
   await mkdir(directory, { recursive: true });
   return mapConcurrent(documents, concurrency, async (document): Promise<DocumentStatus> => {
     const file = cachedFile(directory, document);
     const cached = await readIfPresent(file);
     if (cached !== undefined && matchesManifest(document, cached)) return { kind: "ready", document, file };
+    if (!allowDownload) {
+      return { kind: "missing", document, reason: cached === undefined ? "not in the cache" : "changed in the cache" };
+    }
 
     let content: Buffer;
     try {
@@ -137,7 +141,7 @@ async function readIfPresent(file: string): Promise<Buffer | undefined> {
   try {
     return await readFile(file);
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    if (isErrorWithCode(error) && error.code === "ENOENT") return undefined;
     throw error;
   }
 }

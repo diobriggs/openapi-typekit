@@ -58,9 +58,13 @@ describe("ensureDocuments", () => {
     const document = pinned("/a.json", '{"openapi":"3.0.0"}');
     const file = path.join(cacheDir, `${document.sha256}.json`);
 
-    expect(await ensureDocuments([document], cacheDir, 2)).toEqual([{ kind: "ready", document, file }]);
+    expect(await ensureDocuments([document], cacheDir, { concurrency: 2, download: true })).toEqual([
+      { kind: "ready", document, file },
+    ]);
     expect(await readFile(file, "utf8")).toBe('{"openapi":"3.0.0"}');
-    expect(await ensureDocuments([document], cacheDir, 2)).toEqual([{ kind: "ready", document, file }]);
+    expect(await ensureDocuments([document], cacheDir, { concurrency: 2, download: true })).toEqual([
+      { kind: "ready", document, file },
+    ]);
     expect(requests.get("/a.json")).toBe(1);
   });
 
@@ -69,7 +73,7 @@ describe("ensureDocuments", () => {
     const document = pinned("/a.json", "{}");
     await writeFile(path.join(cacheDir, `${document.sha256}.json`), "{ }");
 
-    expect((await ensureDocuments([document], cacheDir, 1))[0]?.kind).toBe("ready");
+    expect((await ensureDocuments([document], cacheDir, { concurrency: 1, download: true }))[0]?.kind).toBe("ready");
     expect(await readFile(path.join(cacheDir, `${document.sha256}.json`), "utf8")).toBe("{}");
   });
 
@@ -77,7 +81,7 @@ describe("ensureDocuments", () => {
     routes.set("/a.json", [{ status: 200, body: '{"changed":true}' }]);
     const document = pinned("/a.json", "{}");
 
-    expect(await ensureDocuments([document], cacheDir, 1)).toEqual([
+    expect(await ensureDocuments([document], cacheDir, { concurrency: 1, download: true })).toEqual([
       { kind: "changed", document, sha256: sha256(Buffer.from('{"changed":true}')), size: 16 },
     ]);
     expect(await readdir(cacheDir)).toEqual([]);
@@ -88,7 +92,7 @@ describe("ensureDocuments", () => {
     const missing = pinned("/a.json", "{}");
     const present = pinned("/b.json", "{}");
 
-    const statuses = await ensureDocuments([missing, present], cacheDir, 2);
+    const statuses = await ensureDocuments([missing, present], cacheDir, { concurrency: 2, download: true });
 
     expect(statuses[0]).toEqual({ kind: "missing", document: missing, reason: `${origin}/a.json: HTTP 404` });
     expect(statuses[1]?.kind).toBe("ready");
@@ -99,9 +103,24 @@ describe("ensureDocuments", () => {
     routes.set("/a.yaml", [{ status: 200, body: "openapi: 3.1.0\n" }]);
     const document = pinned("/a.yaml", "openapi: 3.1.0\n");
 
-    expect(await ensureDocuments([document], cacheDir, 1)).toEqual([
+    expect(await ensureDocuments([document], cacheDir, { concurrency: 1, download: true })).toEqual([
       { kind: "ready", document, file: path.join(cacheDir, `${document.sha256}.yaml`) },
     ]);
+  });
+});
+
+describe("ensureDocuments without downloading", () => {
+  test("reads cached documents, and reports any other as missing without a request", async () => {
+    routes.set("/a.json", [{ status: 200, body: "{}" }]);
+    const cached = pinned("/a.json", "{}");
+    await ensureDocuments([cached], cacheDir, { concurrency: 1, download: true });
+    const absent = pinned("/b.json", "[]");
+
+    expect(await ensureDocuments([cached, absent], cacheDir, { concurrency: 1, download: false })).toEqual([
+      { kind: "ready", document: cached, file: path.join(cacheDir, `${cached.sha256}.json`) },
+      { kind: "missing", document: absent, reason: "not in the cache" },
+    ]);
+    expect(requests.get("/b.json")).toBeUndefined();
   });
 });
 

@@ -16,7 +16,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const file = path.resolve(argv[0] ?? path.join(RUN_DIRECTORY, "results.json"));
   const results = parseResults(await readFile(file, "utf8"));
   const seconds = measureWeights(results);
-  await writeFile(WEIGHTS_FILE, formatWeights({ measured: results.date, seconds }));
+  await writeFile(WEIGHTS_FILE, await formatWeights({ measured: results.date, seconds }));
   console.log(`Wrote ${WEIGHTS_FILE}: ${String(seconds.size)} documents, from ${file}.`);
 }
 

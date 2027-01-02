@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { diffFingerprint } from "../../../parity/compat/fingerprint.ts";
+import { diffFingerprint, firstDifference } from "../../../parity/compat/fingerprint.ts";
 
 const reference = Buffer.from("a\nb\nc\nd\ne\n");
 const fingerprint = (candidate: string): string => diffFingerprint(reference, Buffer.from(candidate));
@@ -34,5 +34,24 @@ describe("diffFingerprint", () => {
     expect(diffFingerprint(Buffer.from("abc"), Buffer.from("abcabc"))).not.toBe(
       diffFingerprint(Buffer.from("abc"), Buffer.from("abc")),
     );
+  });
+});
+
+describe("firstDifference", () => {
+  test("is the output's first differing line, shortened and without its line break", () => {
+    expect(
+      firstDifference([
+        { kind: "exit-code", reference: 0, candidate: 0 },
+        { kind: "output", line: 12, reference: `${"a".repeat(300)}\n`, candidate: "b\n" },
+      ]),
+    ).toEqual({ line: 12, reference: `${"a".repeat(200)}…`, candidate: "b" });
+  });
+
+  test("leaves out the side whose output has ended, and is undefined without an output difference", () => {
+    expect(firstDifference([{ kind: "output", line: 3, reference: undefined, candidate: "c\n" }])).toEqual({
+      line: 3,
+      candidate: "c",
+    });
+    expect(firstDifference([])).toBeUndefined();
   });
 });

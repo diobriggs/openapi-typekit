@@ -10,7 +10,7 @@ import { REFERENCE_CLI, REFERENCE_FLAGS } from "../reference.ts";
 import { MissingFileError, requireFile } from "../require-file.ts";
 import { runCli } from "../run-cli.ts";
 import { compatCase, type PlannedCase, planCases, type RunnableDocument } from "./cases.ts";
-import { OUTCOME_LABELS } from "./classify.ts";
+import { failsTheRun, OUTCOME_LABELS } from "./classify.ts";
 import { ensureDocuments } from "./download.ts";
 import type { DefaultFlagsRecord } from "./default-flags.ts";
 import { type KnownDifference, loadKnown } from "./known-differences.ts";
@@ -59,13 +59,25 @@ async function main(argv: readonly string[]): Promise<number> {
   const needed = new Set(planned.map(({ document }) => document));
   const documents = selection.filter(({ id }) => needed.has(id));
   console.log(`Checking ${String(documents.length)} documents against the manifest of ${manifest.built}...`);
-  const prepared = await prepareDocuments(await ensureDocuments(documents, DOCUMENTS_DIRECTORY, DOWNLOAD_CONCURRENCY));
+  const prepared = await prepareDocuments(
+    await ensureDocuments(documents, DOCUMENTS_DIRECTORY, {
+      concurrency: DOWNLOAD_CONCURRENCY,
+      download: options.download,
+    }),
+  );
   const preparation = secondsSince(start);
   console.log(
     `${String(prepared.runnable.length)} to run and ${String(prepared.skipped.length)} skipped, in ${preparation.toFixed(0)} s.`,
   );
   for (const { id, reason } of prepared.skipped) console.log(`  skipped ${id}: ${reason}`);
-  if (options.downloadOnly) return 0;
+  // A missing or changed document makes the corpus incomplete: never cache it, and never run a shard without it.
+  const incomplete = prepared.skipped.filter(({ outcome }) => outcome !== "skipped-external-refs");
+  if (options.downloadOnly) return incomplete.length === 0 ? 0 : 1;
+  if (!options.download && incomplete.length > 0) {
+    throw new IncompleteCorpusError(
+      `${String(incomplete.length)} documents aren't in the cache as the manifest pins them: ${incomplete.map(({ id }) => id).join(", ")}`,
+    );
+  }
   await requireFile(REFERENCE_CLI, "The reference is not installed. Run: npm run reference:install");
   await requireFile(options.candidate, `Candidate CLI not found: ${options.candidate}`);
 
@@ -123,7 +135,7 @@ async function runCases(
         document: item.document,
         optionSet: item.optionSet.name,
         outcome,
-        failsTheRun: false,
+        failsTheRun: failsTheRun(outcome, undefined),
         detail: reason,
       });
     }
@@ -220,11 +232,16 @@ function round(seconds: number): number {
   return Math.round(seconds * 10) / 10;
 }
 
+/** Documents a run that may not download lacks, reported as a message without a stack trace. */
+class IncompleteCorpusError extends Error {
+  override readonly name = "IncompleteCorpusError";
+}
+
 try {
   process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
   if (error instanceof UsageError) console.error(`${error.message}\n\n${USAGE}`);
-  else if (error instanceof MissingFileError) console.error(error.message);
+  else if (error instanceof MissingFileError || error instanceof IncompleteCorpusError) console.error(error.message);
   else console.error(error);
   process.exitCode = 2;
 }

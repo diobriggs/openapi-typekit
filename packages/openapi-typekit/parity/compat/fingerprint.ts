@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Difference } from "../compare.ts";
 
 const NEWLINE = 0x0a;
 
@@ -27,4 +28,33 @@ export function diffFingerprint(reference: Buffer, candidate: Buffer): string {
     .update(removed)
     .update(added)
     .digest("hex");
+}
+
+const MAX_SUMMARY_LENGTH = 200;
+
+/** The first line where two outputs differ, as each has it, for people reading a known difference or its change. */
+export interface FirstDifference {
+  /** 1-based line number. */
+  readonly line: number;
+  /** That line in each output, shortened, without its line break; missing where that output has already ended. */
+  readonly reference?: string;
+  readonly candidate?: string;
+}
+
+/** The first differing line of a comparison's output difference, or `undefined` when its outputs don't differ. */
+export function firstDifference(differences: readonly Difference[]): FirstDifference | undefined {
+  const output = differences.find((difference) => difference.kind === "output");
+  if (output?.kind !== "output") return undefined;
+  const shorten = (line: string | undefined): string | undefined => {
+    if (line === undefined) return undefined;
+    const text = line.replace(/\r?\n$/, "");
+    return text.length > MAX_SUMMARY_LENGTH ? `${text.slice(0, MAX_SUMMARY_LENGTH)}…` : text;
+  };
+  const reference = shorten(output.reference);
+  const candidate = shorten(output.candidate);
+  return {
+    line: output.line,
+    ...(reference === undefined ? {} : { reference }),
+    ...(candidate === undefined ? {} : { candidate }),
+  };
 }

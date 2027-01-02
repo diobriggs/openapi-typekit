@@ -11,9 +11,11 @@ Runs openapi-typescript 7.13.0 and a candidate CLI on the real-world OpenAPI
 documents pinned in parity/compat/manifest.json, with each option set, and
 reports how each case ended. Documents are downloaded into .cache/ and checked
 against the manifest; the report, JSON results and the outputs of every case
-that isn't the same go to .cache/compat/run/. Exits with 1 when the candidate
-differs unexpectedly or fails where the reference succeeds; a shard always exits
-with 0, and npm run compat:merge decides for the whole run.
+that isn't the same go to .cache/compat/run/. A case passes only when its output
+is the same bytes, or a known difference with the fingerprint it was reviewed
+with. Exits with 1 on any other difference, a candidate failure, a candidate
+timeout where the reference succeeds, or a missing or changed document; a shard
+exits with 0 on those, and npm run compat:merge decides for the whole run.
 
 Options:
   --candidate <path>    CLI script to compare with the reference (default: src/cli.ts)
@@ -24,7 +26,10 @@ Options:
   --shard <i>/<n>       Run only shard i of n, balanced by parity/compat/weights.json
   --jobs <n>            Cases to run at once (default: up to 4)
   --timeout <seconds>   Time limit for each CLI run and type check (default: ${String(DEFAULT_TIMEOUT_SECONDS)})
-  --download-only       Download and check the documents, then stop
+  --download-only       Download and check the documents, then stop; exits with 1 unless
+                        every document is there and unchanged
+  --no-download         Use only the documents already in .cache/; stops with an error
+                        if any is missing or changed (the nightly shards use it)
   --write-doc           Also write docs/compatibility.md (a full, unsharded run only)
   --help                Show this message`;
 
@@ -40,6 +45,8 @@ export interface CompatOptions {
   readonly jobs: number;
   readonly timeoutMs: number;
   readonly downloadOnly: boolean;
+  /** Whether documents not in the cache may be downloaded. */
+  readonly download: boolean;
   readonly writeDoc: boolean;
 }
 
@@ -63,6 +70,9 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
     throw new UsageError("--shard takes <index>/<count>, such as 3/16, with an index from 1 to the count.");
   }
   const writeDoc = values["write-doc"] === true;
+  const downloadOnly = values["download-only"] === true;
+  const noDownload = values["no-download"] === true;
+  if (downloadOnly && noDownload) throw new UsageError("--download-only and --no-download can't go together.");
   const partial = filters.length > 0 || subset || shard !== undefined || names.length > 0;
   if (writeDoc && partial) {
     throw new UsageError(
@@ -80,7 +90,8 @@ export function parseCommand(argv: readonly string[], cwd: string, defaultCandid
       shard,
       jobs: parseJobs(values.jobs) ?? defaultJobs(),
       timeoutMs: (parseTimeoutSeconds(values.timeout) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000,
-      downloadOnly: values["download-only"] === true,
+      downloadOnly,
+      download: !noDownload,
       writeDoc,
     },
   };
@@ -112,6 +123,7 @@ function parseFlags(argv: readonly string[]) {
         jobs: { type: "string" },
         timeout: { type: "string" },
         "download-only": { type: "boolean" },
+        "no-download": { type: "boolean" },
         "write-doc": { type: "boolean" },
         help: { type: "boolean" },
       },
