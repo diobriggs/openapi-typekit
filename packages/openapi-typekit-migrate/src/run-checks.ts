@@ -22,7 +22,7 @@ export type Checked =
   | { readonly kind: "runnable"; readonly runnable: Runnable }
   | { readonly kind: "refused"; readonly run: GeneratorRun; readonly finding: Finding };
 
-export const YOURSELF = "Regenerate its types yourself.";
+const YOURSELF = "Regenerate its types yourself.";
 
 /**
  * Whether the tool runs a command, decided on the command alone, before commands are grouped by output, so a command
