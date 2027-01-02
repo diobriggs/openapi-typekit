@@ -499,7 +499,7 @@ describe("rewriteManifest", () => {
         baselineArgs: ["./openapi.yaml", "-o", "./src/api.d.ts", "--default-non-nullable", "false"],
         output: "packages/api/src/api.d.ts",
         source: { file, line: 3 },
-        chain: { commands: ["prettier --write src"], rerun: { kind: "script", name: "generate" } },
+        chain: { commands: ["prettier --write src"], scripts: [], rerun: { kind: "script", name: "generate" } },
       },
       {
         cwd: "packages/api",
@@ -554,6 +554,33 @@ describe("rewriteManifest", () => {
           'Regenerate the types from the "generate" script yourself, because a cd or pushd before the generator changes the folder it runs in.',
       },
     ]);
+  });
+
+  test("counts a post script as running after the generator, but not a script that calls it", () => {
+    const result = rewriteManifest(
+      workspaceOf(
+        json({
+          scripts: {
+            generate: "openapi-typescript a.yaml -o src/a.d.ts",
+            postgenerate: "prettier --write src/a.d.ts",
+            "gen:b": "openapi-typescript b.yaml -o src/b.d.ts",
+            types: "npm run gen:b && npm run format",
+            format: "prettier --write src",
+          },
+        }),
+      ),
+      ALL,
+      scope(ALL),
+    );
+
+    expect(result.generatorRuns.map(({ output, chain }) => ({ output, chain }))).toEqual([
+      {
+        output: "src/a.d.ts",
+        chain: { commands: [], scripts: ["postgenerate"], rerun: { kind: "script", name: "generate" } },
+      },
+      { output: "src/b.d.ts", chain: undefined },
+    ]);
+    expect(result.generatorRuns[1]).not.toHaveProperty("chain");
   });
 
   test("keeps an output absolute when the platform reads it as absolute", () => {

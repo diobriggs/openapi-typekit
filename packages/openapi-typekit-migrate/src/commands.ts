@@ -2,7 +2,7 @@ import { commandRun, type PackageArgument } from "./command-invocation.ts";
 import { commandText, runAfterSuccess } from "./command-sequence.ts";
 import { runOutput } from "./generator-args.ts";
 import { mentions } from "./mentions.ts";
-import type { GeneratorRun, ScriptRerun, UpstreamName } from "./model.ts";
+import type { GeneratorRun, ScriptChain, ScriptRerun, UpstreamName } from "./model.ts";
 import {
   FIRST_MIGRATED_GENERATOR,
   HELPERS,
@@ -136,15 +136,14 @@ export function rewriteCommandLine(line: string, migrating: ReadonlySet<Upstream
 }
 
 /**
- * The run of a generator call from `cwd` (relative to the project root), for the command written at `source`, with the
- * `commands` its script runs after it and how the person reruns that script.
+ * The run of a generator call from `cwd` (relative to the project root), for the command written at `source`, with
+ * what its script runs after it (`chain`), when anything does.
  */
 export function generatorRun(
   call: GeneratorCall,
   cwd: string,
   source: GeneratorRun["source"],
-  commands: readonly string[],
-  rerun: ScriptRerun,
+  chain: ScriptChain | undefined,
 ): GeneratorRun {
   const { args, baselineArgs } = call;
   return {
@@ -153,8 +152,17 @@ export function generatorRun(
     ...(baselineArgs === undefined ? {} : { baselineArgs }),
     output: runOutput(cwd, args),
     source,
-    ...(commands.length === 0 ? {} : { chain: { commands, rerun } }),
+    ...(chain === undefined ? {} : { chain }),
   };
+}
+
+/** What a script runs after a generator call: the `commands` and package.json `scripts`; none when neither has any. */
+export function chainOf(
+  commands: readonly string[],
+  scripts: readonly string[],
+  rerun: ScriptRerun,
+): ScriptChain | undefined {
+  return commands.length === 0 && scripts.length === 0 ? undefined : { commands, scripts, rerun };
 }
 
 function isGenerator(value: string): boolean {

@@ -17,7 +17,10 @@ export function chainedMessage(
   output: string,
   manager: PackageManager | undefined,
 ): string {
-  const commands = listOf(chain.commands.map((command) => `\`${command}\``));
+  const commands = listOf([
+    ...chain.commands.map((command) => `\`${command}\``),
+    ...chain.scripts.map((script) => `its ${JSON.stringify(script)} script`),
+  ]);
   return `The ${scriptName(chain.rerun)} also runs ${commands} after the generator, so the tool leaves ${output} as it is. Regenerate it ${rerunWith(run, chain.rerun, manager)}.`;
 }
 

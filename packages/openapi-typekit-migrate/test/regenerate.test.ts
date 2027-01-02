@@ -356,7 +356,11 @@ describe.skipIf(!HAS_REFERENCE)(
       const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
       const run: GeneratorRun = {
         ...RUN,
-        chain: { commands: ["prettier --write src/api.d.ts"], rerun: { kind: "script", name: "generate" } },
+        chain: {
+          commands: ["prettier --write src/api.d.ts"],
+          scripts: [],
+          rerun: { kind: "script", name: "generate" },
+        },
       };
 
       const [result] = await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI, packageManager: "yarn" });
@@ -507,7 +511,7 @@ describe.skipIf(!HAS_REFERENCE)(
       const make: GeneratorRun = {
         ...RUN,
         source: { file: "Makefile", line: 2 },
-        chain: { commands: ["prettier -w src"], rerun: { kind: "make", target: "types" } },
+        chain: { commands: ["prettier -w src"], scripts: [], rerun: { kind: "make", target: "types" } },
       };
 
       const [result] = await regenerate(root, [RUN, make], { write: true, typekitCli: TYPEKIT_CLI });

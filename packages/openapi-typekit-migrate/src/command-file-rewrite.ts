@@ -1,6 +1,6 @@
 import path from "node:path";
 import { applyCommandEdits, commandFileKind, commandLines, type CommandLocation } from "./command-files.ts";
-import { generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { chainOf, generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { attachedOutputFlag } from "./generator-args.ts";
 import { listOf, mentions } from "./mentions.ts";
 import type { Finding, GeneratorRun, ScriptRerun, UpstreamName } from "./model.ts";
@@ -171,7 +171,8 @@ function recordRuns(
       );
     } else {
       const source = { file: rewrite.file, line: location.line };
-      rewrite.generatorRuns.push(generatorRun(call, place.folder, source, [...call.followedBy, ...later], rerun));
+      const chain = chainOf([...call.followedBy, ...later], [], rerun);
+      rewrite.generatorRuns.push(generatorRun(call, place.folder, source, chain));
     }
   }
 }

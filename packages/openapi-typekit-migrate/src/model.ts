@@ -42,9 +42,12 @@ export interface GeneratorRun {
   readonly chain?: ScriptChain;
 }
 
-/** The commands a script runs after a generator call, as written, and how the person reruns the whole script. */
+/** What a script runs after a generator call, and how the person reruns the whole script. */
 export interface ScriptChain {
+  /** The commands after the generator, as written. */
   readonly commands: readonly string[];
+  /** The package.json scripts that run after the generator's own, such as `postgenerate` after `generate`. */
+  readonly scripts: readonly string[];
   readonly rerun: ScriptRerun;
 }
 

@@ -1,4 +1,4 @@
-import { generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
+import { chainOf, generatorRun, rewriteCommandLine, type CommandLineResult } from "./commands.ts";
 import { attachedOutputFlag } from "./generator-args.ts";
 import { valueAt, type JsonMember, type JsonString } from "./json-edit.ts";
 import { report, touchesDuplicate, type ManifestRewrite } from "./manifest-rewrite.ts";
@@ -24,10 +24,21 @@ export function rewriteScripts(rewrite: ManifestRewrite): void {
   );
   const changed = rewritten.filter(({ result }) => result.changed).map(({ member }) => member.key.value);
   if (touchesDuplicate(rewrite, ["scripts"], changed)) return;
-  for (const script of rewritten) recordScript(rewrite, script);
+  const names = new Set(rewritten.map(({ member }) => member.key.value));
+  for (const script of rewritten) recordScript(rewrite, script, names);
 }
 
-function recordScript(rewrite: ManifestRewrite, { member, command, result }: ScriptRewrite): void {
+/**
+ * Records what rewriting one script gives. A `post<name>` script runs after the script, as npm and bun run it, so it
+ * counts as running after the script's generator calls: it may format their output. A script that calls this one
+ * (`npm run generate && npm run format`) doesn't: this script runs the generator alone, which is one way the project
+ * makes the file, and the caller's other steps run after it whenever the person runs the caller.
+ */
+function recordScript(
+  rewrite: ManifestRewrite,
+  { member, command, result }: ScriptRewrite,
+  names: ReadonlySet<string>,
+): void {
   const { workspace, migrating } = rewrite;
   const script = `${JSON.stringify(member.key.value)} script`;
   for (const call of result.generatorCalls) {
@@ -49,8 +60,10 @@ function recordScript(rewrite: ManifestRewrite, { member, command, result }: Scr
       continue;
     }
     const source = { file: workspace.manifestPath, line: lineAt(rewrite.lines, member.start) };
+    const post = `post${member.key.value}`;
     const rerun: ScriptRerun = { kind: "script", name: member.key.value };
-    rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source, call.followedBy, rerun));
+    const chain = chainOf(call.followedBy, names.has(post) ? [post] : [], rerun);
+    rewrite.generatorRuns.push(generatorRun(call, workspace.dir, source, chain));
   }
   if (!result.readable) {
     const names = [...new Set(mentions(command.value, migrating).map((mention) => mention.name))];
