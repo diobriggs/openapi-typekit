@@ -3,9 +3,11 @@ import { applyCommandEdits, commandLines, otherMentions } from "../src/command-f
 import { rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
+import { majorOf } from "./support/versions.ts";
 
 const ALL: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES);
 const GENERATOR_ONLY: ReadonlySet<UpstreamName> = new Set(["openapi-typescript"]);
+const TYPEKIT_MAJOR = majorOf("openapi-typekit");
 
 /** Applies each command line's rewrite to the file, the way the command does: last first, so offsets stay put. */
 function rewriteFile(file: string, text: string): string {
@@ -283,7 +285,7 @@ describe("applyCommandEdits", () => {
   const scriptAfter = [
     "#!/bin/sh",
     "set -e",
-    "npx openapi-typekit@2 api.yaml \\",
+    `npx openapi-typekit@${TYPEKIT_MAJOR} api.yaml \\`,
     "    -o src/api.d.ts",
     "\topenapi-typekit b.yaml \\",
     "\t  -o b.ts",
@@ -305,7 +307,7 @@ describe("applyCommandEdits", () => {
     "  types:",
     "    steps:",
     "      - run: >",
-    "          npx openapi-typekit@2 c.yaml",
+    `          npx openapi-typekit@${TYPEKIT_MAJOR} c.yaml`,
     "          -o c.ts",
     "        name: Generate",
     "      - run: npm test",

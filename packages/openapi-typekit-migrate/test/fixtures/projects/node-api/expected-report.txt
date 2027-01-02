@@ -4,7 +4,7 @@ Would change
   Makefile
     Rewrote 1 command for the openapi-typekit packages.
   package.json
-    Replaced openapi-typescript with openapi-typekit ^2.0.1 in devDependencies.
+    Replaced openapi-typescript with openapi-typekit ^{{openapi-typekit}} in devDependencies.
   scripts/gen.sh
     Rewrote 1 command for the openapi-typekit packages.
   scripts/generate.ts

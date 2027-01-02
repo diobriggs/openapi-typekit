@@ -9,9 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save openapi-typekit@2 typescript
+      - run: npm install --no-save openapi-typekit@{{openapi-typekit major}} typescript
       - name: Generate the types
         run: |
-          npx openapi-typekit@2 ./openapi.yaml \
+          npx openapi-typekit@{{openapi-typekit major}} ./openapi.yaml \
             --output ./src/api.d.ts
       - run: git diff --exit-code

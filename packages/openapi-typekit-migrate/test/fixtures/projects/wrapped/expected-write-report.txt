@@ -1,6 +1,6 @@
 Changed
   apps/admin/package.json
-    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in dependencies.
+    Replaced openapi-fetch with openapi-typekit-fetch ^{{openapi-typekit-fetch}} in dependencies.
     Removed openapi-typescript-helpers from dependencies, because dependencies lists openapi-typekit-fetch, which now holds its types.
     Replaced openapi-fetch with openapi-typekit-fetch in peerDependencies.
   apps/admin/src/api.ts
@@ -9,7 +9,7 @@ Changed
 
 Needs you
   apps/admin/package.json:8
-    openapi-typekit-fetch's range >=0.13 <0.18 doesn't allow 1.1.0. Change it to one that does.
+    openapi-typekit-fetch's range >=0.13 <0.18 doesn't allow {{openapi-typekit-fetch}}. Change it to one that does.
   apps/web/package.json
     swr-openapi wraps openapi-fetch, so openapi-fetch and openapi-typescript-helpers stay as they are in this workspace.
   package.json:8

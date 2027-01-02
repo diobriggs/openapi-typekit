@@ -1,7 +1,7 @@
 Would change
   package.json
-    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in dependencies.
-    Replaced openapi-typescript with openapi-typekit ^2.0.1 in devDependencies.
+    Replaced openapi-fetch with openapi-typekit-fetch ^{{openapi-typekit-fetch}} in dependencies.
+    Replaced openapi-typescript with openapi-typekit ^{{openapi-typekit}} in devDependencies.
     Removed openapi-typescript-helpers from devDependencies, because dependencies lists openapi-typekit-fetch, which now holds its types.
     Removed "openapi-typescript" from overrides, because it only affects openapi-typescript, which openapi-typekit replaces.
     Rewrote the "generate" script for the openapi-typekit packages.

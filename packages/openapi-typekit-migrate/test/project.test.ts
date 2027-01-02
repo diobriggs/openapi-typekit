@@ -121,9 +121,10 @@ describe("workspaces", () => {
       "test/array/package.json",
       "test/fixture/package.json",
     ]);
-    for (const finding of project.findings) {
-      expect(finding.message).toMatch(/^couldn't read this package\.json, so it was left out: .+/);
-    }
+    expect(project.findings[0]?.message).toBe(
+      "Couldn't read this package.json (the file does not hold a JSON object), so it was left out.",
+    );
+    expect(project.findings[1]?.message).toMatch(/^Couldn't read this package\.json \(.+\), so it was left out\.$/);
   });
 
   it("does not list a tracked file deleted from disk, so a deleted manifest is no workspace", async () => {
@@ -165,7 +166,7 @@ describe("workspaces", () => {
     const project = await loadProject(root);
     expect(project.workspaces.map((workspace) => workspace.dir)).toEqual(["."]);
     expect(project.findings.map((finding) => finding.file)).toEqual(["a/package.json"]);
-    expect(project.findings[0]?.message).toMatch(/^couldn't read this package\.json, so it was left out: /);
+    expect(project.findings[0]?.message).toMatch(/^Couldn't read this package\.json \(.+\), so it was left out\.$/);
   });
 
   it("has no owner when there is no manifest above the file", async () => {

@@ -24,7 +24,7 @@ bunx openapi-typekit-migrate
 It needs Node.js 22.20 or later, or 24.11 or later.
 
 1. Run it without `--write` and read the report.
-2. Commit your work, then run it with `--write`. It refuses to write over uncommitted changes, so the whole migration is one diff you can review.
+2. Commit your work, new files included, then run it with `--write`. It refuses to run while tracked files have uncommitted changes, so the whole migration is one diff you can review.
 3. Run your type check, which the report's last line names, and work through what it finds and what the report lists under "Needs you".
 
 ## What it changes
@@ -56,6 +56,8 @@ Would change
   src/client.ts
     Replaced openapi-fetch with openapi-typekit-fetch.
     Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
+  src/headers.ts
+    Replaced openapi-fetch with openapi-typekit-fetch.
 
 Regenerated
   src/api.d.ts, from the command at package.json:6
@@ -97,6 +99,7 @@ Progress lines, such as `Regenerating src/api.d.ts`, go to standard error, so yo
 
 - Without `--write` it changes nothing in your project. To compare the types, it does run your openapi-typescript and its own openapi-typekit, writing to temporary files outside the project.
 - `--write` needs a git work tree with no uncommitted changes to tracked files in the folder it migrates. With `--cwd` on a folder inside a larger repository, only that folder has to be clean. `--allow-dirty` goes ahead anyway, and also outside git.
+- Untracked files aren't checked, but the command can still rewrite an untracked source or regenerate an untracked types file, and git can't undo those changes. Commit new files before you run it with `--write`.
 - It reads the files git lists, so `.gitignore` applies. Outside git it walks the folder, skipping `node_modules`, `.git`, `dist`, `build`, `coverage` and `.cache`. It never writes through a symbolic link, or to a file outside the project.
 - Every change is worked out before the first write. It writes your sources first, then the command files, and the files the package manager reads last, so if a write fails, it stops, says how far it got, and running it again with `--allow-dirty` finishes the rest.
 - Running it again after `--write` changes nothing. It repeats what is still left for you, or says "Nothing to change."

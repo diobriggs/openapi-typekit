@@ -1,7 +1,7 @@
 /*
  * Writes src/versions.generated.ts: the versions of the openapi-typekit packages in this workspace, which the tool
  * writes into the dependencies of the projects it migrates. Run it with `npm run generate:versions -w
- * openapi-typekit-migrate` after a release changes one of them; a test fails while the file is behind.
+ * openapi-typekit-migrate` in the pull request that changes one of them; a test fails while the file is behind.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";

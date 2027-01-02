@@ -47,13 +47,14 @@ function pathOnly(folder: string): NodeJS.ProcessEnv {
 const json = (value: Readonly<Record<string, unknown>>): string => `${JSON.stringify(value, null, 2)}\n`;
 
 describe("openapi-typekit-migrate", () => {
-  it("--help lists the options", async () => {
+  it("--help lists the options and the exit codes", async () => {
     const { code, stdout } = await cli(["--help"]);
 
     expect(code).toBe(0);
     for (const option of ["--write", "--no-install", "--allow-dirty", "--cwd <dir>", "--help", "--version"]) {
       expect(stdout).toContain(option);
     }
+    expect(stdout).toContain("2  Some items need you, and the report lists them, or the install failed\n");
   });
 
   it("--version prints the package's version", async () => {

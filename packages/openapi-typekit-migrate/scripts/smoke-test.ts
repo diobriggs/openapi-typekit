@@ -82,15 +82,15 @@ interface Run {
 }
 
 /** Runs a program with the arguments in `cwd`, and returns its exit code and what it printed. */
-function run(file: string, args: readonly string[], cwd: string): Run {
-  const result = spawnSync(file, args, { cwd, encoding: "utf8", env: environment });
+function run(file: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = environment): Run {
+  const result = spawnSync(file, args, { cwd, encoding: "utf8", env });
   if (result.error !== undefined) throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** Runs a program, and returns standard output; fails on an exit code. */
-function succeed(file: string, args: readonly string[], cwd: string): string {
-  const result = run(file, args, cwd);
+function succeed(file: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv = environment): string {
+  const result = run(file, args, cwd, env);
   if (result.status !== 0) {
     throw new Error(
       `${file} ${args.join(" ")} failed (exit ${String(result.status)}):\n${result.stdout}${result.stderr}`,
@@ -103,10 +103,13 @@ function npm(args: readonly string[], cwd: string): string {
   return succeed(process.execPath, [npmEntry, ...args], cwd);
 }
 
-/** Runs git with the settings a commit needs, whatever the machine's own git configuration holds. */
+/**
+ * Runs git in the project with no system or user configuration, as the package's tests do, so the machine's hooks,
+ * signing or line-ending settings can't change the project it sets up.
+ */
 function git(args: readonly string[], cwd: string): string {
-  const settings = ["-c", "user.name=Smoke", "-c", "user.email=smoke@example.com", "-c", "commit.gpgsign=false"];
-  return succeed("git", [...settings, ...args], cwd);
+  const isolated = { ...environment, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", HOME: cwd };
+  return succeed("git", ["-c", "user.name=Smoke", "-c", "user.email=smoke@example.com", ...args], cwd, isolated);
 }
 
 /** The lines of the report's section with this title, without the title; none when the report has no such section. */
@@ -179,7 +182,7 @@ try {
   writeFileSync(path.join(project, "src", "client.ts"), CLIENT);
   git(["init", "--quiet"], project);
   git(["add", "--all"], project);
-  git(["commit", "--quiet", "--no-verify", "--message", "Set up openapi-typescript and openapi-fetch"], project);
+  git(["commit", "--quiet", "--message", "Set up openapi-typescript and openapi-fetch"], project);
 
   const reported = migrate(["--version"]);
   check(
@@ -195,15 +198,16 @@ try {
   // With no lockfile the tool skips the install anyway; --no-install keeps this run off the registry whatever the
   // project holds.
   checkReport(migrate(["--write", "--no-install", "--cwd", project]), "Changed", "--write");
-  const manifest: unknown = JSON.parse(readFileSync(path.join(project, "package.json"), "utf8"));
+  // The keys keep their order and the file its formatting, so the text compares whole.
+  const migrated = {
+    ...MANIFEST,
+    scripts: { generate: "openapi-typekit openapi.yaml -o src/api.d.ts" },
+    dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}` },
+    devDependencies: { "openapi-typekit": `^${VERSIONS["openapi-typekit"]}` },
+  };
   check(
-    isDeepStrictEqual(manifest, {
-      ...MANIFEST,
-      scripts: { generate: "openapi-typekit openapi.yaml -o src/api.d.ts" },
-      dependencies: { "openapi-typekit-fetch": `^${VERSIONS["openapi-typekit-fetch"]}` },
-      devDependencies: { "openapi-typekit": `^${VERSIONS["openapi-typekit"]}` },
-    }),
-    "--write moves package.json's dependencies and script to the openapi-typekit packages",
+    readFileSync(path.join(project, "package.json"), "utf8") === `${JSON.stringify(migrated, null, 2)}\n`,
+    "--write moves package.json's dependencies and script to the openapi-typekit packages, in place",
   );
   const client = readFileSync(path.join(project, "src", "client.ts"), "utf8");
   check(

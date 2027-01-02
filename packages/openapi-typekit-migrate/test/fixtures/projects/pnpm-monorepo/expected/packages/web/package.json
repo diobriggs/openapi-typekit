@@ -10,7 +10,7 @@
     "@acme/api": "workspace:*",
     "@tanstack/react-query": "^5.90.0",
     "openapi-typekit-fetch": "catalog:",
-    "openapi-typekit-react-query": "^1.0.0",
+    "openapi-typekit-react-query": "^{{openapi-typekit-react-query}}",
     "react": "catalog:"
   },
   "devDependencies": {

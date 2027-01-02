@@ -49,7 +49,7 @@ const FIXTURES: readonly Fixture[] = [
   { name: "pnpm-monorepo", reference: ["packages/api"], complete: false },
   { name: "vue-app", reference: [], complete: false },
   { name: "node-api", reference: ["."], complete: false },
-  // apps/admin's peer range >=0.13 <0.18 can't install openapi-typekit-fetch 1.1.0, so it is reported on every run: on
+  // apps/admin's peer range >=0.13 <0.18 can't install openapi-typekit-fetch 1.x, so it is reported on every run: on
   // line 9 before --write, and on line 8 once the helpers above it are gone. A range the new version satisfies, such
   // as "*", needs nothing from the person, so it would be reported on neither run.
   { name: "wrapped", reference: [], complete: false },

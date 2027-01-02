@@ -2,21 +2,21 @@ Would change
   .github/workflows/ci.yml
     Rewrote 1 command for the openapi-typekit packages.
   packages/api/package.json
-    Replaced openapi-typescript-helpers with openapi-typekit-fetch ^1.1.0 in dependencies, because openapi-typekit-fetch now holds its types.
-    Replaced openapi-typescript with openapi-typekit ^2.0.1 in devDependencies.
+    Replaced openapi-typescript-helpers with openapi-typekit-fetch ^{{openapi-typekit-fetch}} in dependencies, because openapi-typekit-fetch now holds its types.
+    Replaced openapi-typescript with openapi-typekit ^{{openapi-typekit}} in devDependencies.
     Rewrote the "generate" script for the openapi-typekit packages.
   packages/api/src/index.ts
     Replaced openapi-typescript-helpers with openapi-typekit-fetch/helpers, because openapi-typekit-fetch now holds its types.
   packages/web/package.json
     Replaced openapi-fetch with openapi-typekit-fetch in dependencies.
-    Replaced openapi-react-query with openapi-typekit-react-query ^1.0.0 in dependencies.
+    Replaced openapi-react-query with openapi-typekit-react-query ^{{openapi-typekit-react-query}} in dependencies.
   packages/web/src/api.ts
     Replaced openapi-fetch with openapi-typekit-fetch.
     Used createClient in place of openapi-fetch's default export, because openapi-typekit-fetch exports it by name.
     Replaced openapi-react-query with openapi-typekit-react-query.
     Used createClient in place of openapi-react-query's default export, because openapi-typekit-react-query exports it by name.
   pnpm-workspace.yaml
-    Replaced openapi-fetch with openapi-typekit-fetch ^1.1.0 in the catalog.
+    Replaced openapi-fetch with openapi-typekit-fetch ^{{openapi-typekit-fetch}} in the catalog.
     Removed "openapi-typescript>typescript" from overrides, because it only affects openapi-typescript, which openapi-typekit replaces.
 
 Regenerated

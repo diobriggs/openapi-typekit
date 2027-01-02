@@ -7,10 +7,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "openapi-typekit-fetch": "^1.1.0"
+    "openapi-typekit-fetch": "^{{openapi-typekit-fetch}}"
   },
   "devDependencies": {
-    "openapi-typekit": "^2.0.1",
+    "openapi-typekit": "^{{openapi-typekit}}",
     "typescript": "^5.9.3"
   }
 }

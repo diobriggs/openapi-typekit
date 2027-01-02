@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile, symlink } from "node:fs/promises";
 import path from "node:path";
 import { createProject, storedName } from "./temp-project.ts";
+import { withVersions } from "./versions.ts";
 
 const PACKAGES = path.resolve(import.meta.dirname, "../../..");
 const PROJECTS = path.resolve(import.meta.dirname, "../fixtures/projects");
@@ -97,9 +98,10 @@ export async function storedFiles(root: string): Promise<Record<string, string>>
   );
 }
 
-/** The files a fixture project should have after `--write`. */
+/** The files a fixture project should have after `--write`, its version placeholders filled in (`withVersions`). */
 export async function expectedFiles(name: string): Promise<Record<string, string>> {
-  return readTree(path.join(PROJECTS, name, "expected"), true);
+  const files = await readTree(path.join(PROJECTS, name, "expected"), true);
+  return Object.fromEntries(Object.entries(files).map(([file, text]) => [file, withVersions(text)]));
 }
 
 /** The reports a fixture stores: without `--write`, with it, and from a run without it once `--write` is done. */
@@ -109,7 +111,7 @@ const REPORTS = {
   rerun: "expected-rerun-report.txt",
 };
 
-/** A report a fixture project should give. */
+/** A report a fixture project should give, its version placeholders filled in (`withVersions`). */
 export async function expectedReport(name: string, run: keyof typeof REPORTS): Promise<string> {
-  return readFile(path.join(PROJECTS, name, REPORTS[run]), "utf8");
+  return withVersions(await readFile(path.join(PROJECTS, name, REPORTS[run]), "utf8"));
 }

@@ -38,7 +38,10 @@ describe("versions", () => {
   test("versions match the workspace packages", () => {
     for (const [name, version] of Object.entries(VERSIONS)) {
       const manifest = JSON.parse(readFileSync(packageFile(name, "package.json"), "utf8")) as { version: string };
-      expect(version, name).toBe(manifest.version);
+      expect(
+        version,
+        `src/versions.generated.ts is behind ${name}'s package.json. Run npm run generate:versions -w openapi-typekit-migrate`,
+      ).toBe(manifest.version);
     }
   });
 });

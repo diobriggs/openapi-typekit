@@ -27,7 +27,6 @@
   "files": [
     "dist"
   ],
-  "sideEffects": false,
   "engines": {
     "node": "^22.20.0 || >=24.11.0"
   },

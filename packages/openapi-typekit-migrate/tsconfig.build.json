@@ -4,7 +4,6 @@
     "noEmit": false,
     "rootDir": "src",
     "outDir": "dist",
-    "declaration": true,
     "types": ["node"]
   },
   "include": ["src"]

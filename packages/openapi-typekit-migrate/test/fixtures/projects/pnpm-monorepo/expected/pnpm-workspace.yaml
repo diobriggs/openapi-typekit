@@ -3,5 +3,5 @@ packages:
 
 catalog:
   # The client every app uses
-  openapi-typekit-fetch: ^1.1.0
+  openapi-typekit-fetch: ^{{openapi-typekit-fetch}}
   react: ^19.2.0

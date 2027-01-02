@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "openapi-typekit": "^2.0.1",
+    "openapi-typekit": "^{{openapi-typekit}}",
     "typescript": "^5.9.3"
   }
 }

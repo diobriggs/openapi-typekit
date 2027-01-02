@@ -250,7 +250,7 @@ async function readWorkspace(root: string, lockfiles: Lockfiles, manifestPath: s
 }
 
 function unreadable(file: string, reason: string): Finding {
-  return { file, message: `couldn't read this package.json, so it was left out: ${reason}` };
+  return { file, message: `Couldn't read this package.json (${reason}), so it was left out.` };
 }
 
 /** Says which package manager decides, and complains when lockfiles of several managers are present. */

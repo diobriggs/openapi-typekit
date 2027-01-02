@@ -200,8 +200,8 @@ describe("rewriteManifest", () => {
     ],
     [
       "already there, which keeps its own range",
-      { dependencies: { "openapi-typekit-fetch": "^1.0.0", "openapi-typescript-helpers": "^0.1.0" } },
-      { dependencies: { "openapi-typekit-fetch": "^1.0.0" } },
+      { dependencies: { "openapi-typekit-fetch": `^${FETCH}`, "openapi-typescript-helpers": "^0.1.0" } },
+      { dependencies: { "openapi-typekit-fetch": `^${FETCH}` } },
       [
         "Removed openapi-typescript-helpers from dependencies, because dependencies lists openapi-typekit-fetch, which now holds its types.",
       ],
@@ -360,12 +360,12 @@ describe("rewriteManifest", () => {
 
   test("drops an old package whose replacement is listed already", () => {
     const result = rewriteManifest(
-      workspaceOf(json({ dependencies: { "openapi-fetch": "^0.17.0", "openapi-typekit-fetch": "^1.0.0" } })),
+      workspaceOf(json({ dependencies: { "openapi-fetch": "^0.17.0", "openapi-typekit-fetch": `^${FETCH}` } })),
       ALL,
       scope(ALL),
     );
 
-    expect(result.after).toBe(json({ dependencies: { "openapi-typekit-fetch": "^1.0.0" } }));
+    expect(result.after).toBe(json({ dependencies: { "openapi-typekit-fetch": `^${FETCH}` } }));
     expect(result.reasons).toEqual([
       "Removed openapi-fetch from dependencies, because dependencies lists openapi-typekit-fetch.",
     ]);

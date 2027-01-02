@@ -23,7 +23,7 @@ Options
 Exit codes
   0  Nothing is left for you to do
   1  An error, or --write refused to run
-  2  Some items need you, and the report lists them
+  2  Some items need you, and the report lists them, or the install failed
 `;
 
 const OPTIONS = {

@@ -2,16 +2,20 @@ import { describe, expect, it, test } from "vitest";
 import { rewriteCommandLine } from "../src/commands.ts";
 import type { UpstreamName } from "../src/model.ts";
 import { UPSTREAM_NAMES } from "../src/packages.ts";
+import { majorOf } from "./support/versions.ts";
 
 const ALL: ReadonlySet<UpstreamName> = new Set(UPSTREAM_NAMES);
 const GENERATOR_ONLY: ReadonlySet<UpstreamName> = new Set(["openapi-typescript"]);
+const TYPEKIT_MAJOR = majorOf("openapi-typekit");
+const FETCH_MAJOR = majorOf("openapi-typekit-fetch");
+const REACT_QUERY_MAJOR = majorOf("openapi-typekit-react-query");
 
 describe("rewriteCommandLine", () => {
   it.each<[string, string, boolean]>([
     ["openapi-typescript api.yaml -o src/api.d.ts", "openapi-typekit api.yaml -o src/api.d.ts", true],
     [
       "npx openapi-typescript@7.13.0 ./a.yaml -o b.ts --default-non-nullable false",
-      "npx openapi-typekit@2 ./a.yaml -o b.ts",
+      `npx openapi-typekit@${TYPEKIT_MAJOR} ./a.yaml -o b.ts`,
       true,
     ],
     [
@@ -36,7 +40,7 @@ describe("rewriteCommandLine", () => {
     ["npx --yes openapi-typescript a.yaml", "npx --yes openapi-typekit a.yaml", true],
     ["npx -y openapi-typescript a.yaml", "npx -y openapi-typekit a.yaml", true],
     ["npm exec -- openapi-typescript a.yaml", "npm exec -- openapi-typekit a.yaml", true],
-    ["pnpm dlx openapi-typescript@latest a.yaml", "pnpm dlx openapi-typekit@2 a.yaml", true],
+    ["pnpm dlx openapi-typescript@latest a.yaml", `pnpm dlx openapi-typekit@${TYPEKIT_MAJOR} a.yaml`, true],
     ["yarn openapi-typescript a.yaml", "yarn openapi-typekit a.yaml", true],
     ["yarn dlx openapi-typescript a.yaml", "yarn dlx openapi-typekit a.yaml", true],
     ["bunx openapi-typescript a.yaml", "bunx openapi-typekit a.yaml", true],
@@ -58,17 +62,17 @@ describe("rewriteCommandLine", () => {
     ["openapi-typescript a.yaml > b.ts --default-non-nullable", "openapi-typekit a.yaml > b.ts", true],
 
     // Install commands.
-    ["pnpm add openapi-fetch@0.17.0", "pnpm add openapi-typekit-fetch@1", true],
+    ["pnpm add openapi-fetch@0.17.0", `pnpm add openapi-typekit-fetch@${FETCH_MAJOR}`, true],
     ["yarn add openapi-typescript-helpers", "yarn add openapi-typekit-fetch", true],
     ["yarn add -D openapi-typescript-helpers@0.1.0 openapi-typekit-fetch", "yarn add -D openapi-typekit-fetch", true],
     ["npm add openapi-typescript-helpers openapi-typescript-helpers", "npm add openapi-typekit-fetch", true],
-    ["bun add openapi-react-query@^0.5.0", "bun add openapi-typekit-react-query@1", true],
-    ["npm install --save-dev openapi-typescript@7", "npm install --save-dev openapi-typekit@2", true],
-    ["npm i 'openapi-fetch@^0.17.0' left-pad", "npm i 'openapi-typekit-fetch@1' left-pad", true],
+    ["bun add openapi-react-query@^0.5.0", `bun add openapi-typekit-react-query@${REACT_QUERY_MAJOR}`, true],
+    ["npm install --save-dev openapi-typescript@7", `npm install --save-dev openapi-typekit@${TYPEKIT_MAJOR}`, true],
+    ["npm i 'openapi-fetch@^0.17.0' left-pad", `npm i 'openapi-typekit-fetch@${FETCH_MAJOR}' left-pad`, true],
     ["npx -p openapi-typescript openapi-typescript a.yaml", "npx -p openapi-typekit openapi-typekit a.yaml", true],
     [
       "npx --package=openapi-typescript@7 openapi-typescript a.yaml",
-      "npx --package=openapi-typekit@2 openapi-typekit a.yaml",
+      `npx --package=openapi-typekit@${TYPEKIT_MAJOR} openapi-typekit a.yaml`,
       true,
     ],
     ["npx -p openapi-fetch -p openapi-typescript-helpers tsx", "npx -p openapi-typekit-fetch tsx", true],
@@ -101,7 +105,7 @@ describe("rewriteCommandLine", () => {
     ["npm i -D openapi-typescript@6 openapi-fetch", "npm i -D openapi-typescript@6 openapi-fetch", false],
     ["npx openapi-typescript@v6 a.yaml", "npx openapi-typescript@v6 a.yaml", false],
     ["npm i -D openapi-typescript@^v6.7.6", "npm i -D openapi-typescript@^v6.7.6", false],
-    ["npx openapi-typescript@v7 a.yaml", "npx openapi-typekit@2 a.yaml", true],
+    ["npx openapi-typescript@v7 a.yaml", `npx openapi-typekit@${TYPEKIT_MAJOR} a.yaml`, true],
     // An `npm:` alias installs some other package, so the tool can't tell what it is.
     [
       "npx openapi-typescript@npm:openapi-typescript@6 a.yaml",
@@ -111,9 +115,9 @@ describe("rewriteCommandLine", () => {
     ["npm i openapi-typescript@npm:openapi-typescript@7", "npm i openapi-typescript@npm:openapi-typescript@7", false],
     ["npm i openapi-fetch@npm:@acme/fetch@1", "npm i openapi-fetch@npm:@acme/fetch@1", false],
     // A version that isn't a number is a dist-tag, which becomes the new major.
-    ["npx openapi-typescript@next a.yaml", "npx openapi-typekit@2 a.yaml", true],
-    ["npm i -D openapi-typescript@beta", "npm i -D openapi-typekit@2", true],
-    ["npx openapi-typescript@7.0.0-rc.1 a.yaml", "npx openapi-typekit@2 a.yaml", true],
+    ["npx openapi-typescript@next a.yaml", `npx openapi-typekit@${TYPEKIT_MAJOR} a.yaml`, true],
+    ["npm i -D openapi-typescript@beta", `npm i -D openapi-typekit@${TYPEKIT_MAJOR}`, true],
+    ["npx openapi-typescript@7.0.0-rc.1 a.yaml", `npx openapi-typekit@${TYPEKIT_MAJOR} a.yaml`, true],
 
     // A name in a parameter's default, after `-`, is still a name.
     ["${GEN:-openapi-typescript} a.yaml", "${GEN:-openapi-typescript} a.yaml", false],
@@ -236,7 +240,7 @@ describe("rewriteCommandLine", () => {
     const generatorAt = line.indexOf("openapi-typescript");
 
     expect(rewriteCommandLine(line, ALL).edits).toEqual([
-      { start: fetchAt, end: fetchAt + "openapi-fetch@^0.17.0".length, text: "openapi-typekit-fetch@1" },
+      { start: fetchAt, end: fetchAt + "openapi-fetch@^0.17.0".length, text: `openapi-typekit-fetch@${FETCH_MAJOR}` },
       { start: generatorAt, end: generatorAt + "openapi-typescript".length, text: "openapi-typekit" },
       { start: line.indexOf(" --default-non-nullable"), end: line.length, text: "" },
     ]);
