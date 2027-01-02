@@ -27,7 +27,16 @@ const RUN: GeneratorRun = {
 const COMPARISON: GeneratedComparison = { headerOnly: false, becameOptional: [], otherChangedLines: 0, exact: true };
 
 function regenerated(overrides: Partial<RegenerationResult> = {}): RegenerationResult {
-  return { run: RUN, ran: true, baseline: "fresh", comparison: COMPARISON, written: false, findings: [], ...overrides };
+  return {
+    run: RUN,
+    sources: [RUN.source],
+    ran: true,
+    baseline: "fresh",
+    comparison: COMPARISON,
+    written: false,
+    findings: [],
+    ...overrides,
+  };
 }
 
 const lines = (text: readonly string[]): string => `${text.join("\n")}\n`;
@@ -93,6 +102,7 @@ describe("renderReport", () => {
       regenerated: [
         regenerated({
           run: { ...RUN, output: "src/z.d.ts", source: { file: "Makefile", line: 4 } },
+          sources: [{ file: "Makefile", line: 4 }],
           comparison: { ...COMPARISON, headerOnly: true },
         }),
         regenerated({
@@ -166,6 +176,22 @@ describe("renderReport", () => {
         "",
         "Next",
         "  Run npm run typecheck to find the code the changes break.",
+      ]),
+    );
+  });
+
+  it("names every command that regenerates one output", () => {
+    const sources = [RUN.source, { file: "Makefile", line: 4 }, { file: ".github/workflows/types.yml", line: 9 }];
+    const outcome: MigrationOutcome = {
+      ...NOTHING,
+      regenerated: [regenerated({ sources, comparison: { ...COMPARISON, headerOnly: true } })],
+    };
+
+    expect(renderReport(outcome, false)).toContain(
+      lines([
+        "Regenerated",
+        "  src/api.d.ts, from the commands at package.json:5, Makefile:4, and .github/workflows/types.yml:9",
+        "    Same apart from the header.",
       ]),
     );
   });

@@ -1,6 +1,7 @@
 import type { GeneratedComparison } from "./generated-diff.ts";
 import type { InstallOutcome, MigrationOutcome } from "./migrate.ts";
 import type { FileChange, Finding } from "./model.ts";
+import { listOf } from "./mentions.ts";
 import { DOCS } from "./packages.ts";
 import type { RegenerationResult } from "./regenerate.ts";
 
@@ -65,13 +66,16 @@ function byOutput(a: Shown, b: Shown): number {
 }
 
 /**
- * What regenerating one output gave. With `write`, an output that wasn't written (git ignores it, or the write failed)
- * says so next to its name, so it doesn't read as done; its finding says why.
+ * What regenerating one output gave, under its name and every command that writes it. With `write`, an output that
+ * wasn't written (git ignores it, or the write failed) says so next to its name, so it doesn't read as done; its
+ * finding says why.
  */
 function regenerationLines(result: Shown, write: boolean): string[] {
-  const { output, source } = result.run;
+  const { output } = result.run;
   const unwritten = write && !result.written ? " (not written, see Needs you)" : "";
-  const heading = indent(1, `${output}, from the command at ${source.file}:${String(source.line)}${unwritten}`);
+  const commands = result.sources.map(({ file, line }) => `${file}:${String(line)}`);
+  const from = `from the ${commands.length === 1 ? "command" : "commands"} at ${listOf(commands)}`;
+  const heading = indent(1, `${output}, ${from}${unwritten}`);
   const { comparison } = result;
   if (comparison === undefined) {
     return [

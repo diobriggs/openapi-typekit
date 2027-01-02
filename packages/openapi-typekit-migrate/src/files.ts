@@ -108,6 +108,11 @@ export async function isDirectory(file: string): Promise<boolean> {
   }
 }
 
+/** A path relative to the project root, with `/` separators, as the report names files. */
+export function relativePath(root: string, file: string): string {
+  return path.relative(root, file).split(path.sep).join("/");
+}
+
 function isInside(folder: string, target: string): boolean {
   const relative = path.relative(folder, target);
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);

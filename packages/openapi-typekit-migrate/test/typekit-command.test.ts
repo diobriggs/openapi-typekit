@@ -11,10 +11,12 @@ afterEach(removeProjects);
  * Inside this repository openapi-typekit always resolves, so this file stands in a resolution that fails the way
  * Node's does when the package is missing: a message whose first line names the module, then the require stack.
  */
-vi.mock(import("../src/regenerate.ts"), async (importOriginal) => ({
+vi.mock(import("../src/generator-scripts.ts"), async (importOriginal) => ({
   ...(await importOriginal()),
   defaultTypekitCli: (): string => {
-    throw new Error("Cannot find module 'openapi-typekit/package.json'\nRequire stack:\n- /somewhere/regenerate.js");
+    throw new Error(
+      "Cannot find module 'openapi-typekit/package.json'\nRequire stack:\n- /somewhere/generator-scripts.js",
+    );
   },
 }));
 

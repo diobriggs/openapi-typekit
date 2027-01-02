@@ -9,7 +9,8 @@ import { listOf } from "./mentions.ts";
 import type { FileChange, Finding, GeneratorRun } from "./model.ts";
 import { planMigration } from "./plan.ts";
 import { loadProject, type Project } from "./project.ts";
-import { defaultTypekitCli, regenerate, type RegenerationResult } from "./regenerate.ts";
+import { defaultTypekitCli } from "./generator-scripts.ts";
+import { regenerate, type RegenerationResult } from "./regenerate.ts";
 import { planScope } from "./scope.ts";
 import { typeCheckCommand } from "./type-check.ts";
 
@@ -89,30 +90,35 @@ export async function migrate(options: MigrateOptions): Promise<MigrationOutcome
   const plan = await planMigration(project, scope);
   const typekitCli = plan.generatorRuns.length === 0 ? undefined : await typekitCommand(options);
   if (options.write) await writeChanges(root, plan.changes, plan.generatorRuns);
+  // With `write`, findings name lines as the files are now. The runs are renumbered before they run, so what the
+  // regenerations say, such as the lines of commands that conflict, is numbered that way already.
+  const lineNow = options.write ? lineRenumbering(plan.changes) : undefined;
+  const runs = lineNow === undefined ? plan.generatorRuns : plan.generatorRuns.map((run) => renumberRun(run, lineNow));
   const regenerated =
     typekitCli === undefined
       ? []
-      : await regenerate(root, plan.generatorRuns, {
+      : await regenerate(root, runs, {
           write: options.write,
           typekitCli,
           packageManager: project.packageManager,
           onRegenerate: (output) => options.onProgress?.(`Regenerating ${output}`),
         });
   const install = options.write && plan.changes.length > 0 ? await installAfter(project, options) : undefined;
-  const findings = distinct([
+  const planned = [
     // A manifest the tool couldn't read may hide a workspace that uses the old packages, which matters only while
     // something moves, and the lockfiles of several managers only when the install runs.
     ...(plan.changes.length > 0 || plan.generatorRuns.length > 0 ? project.findings : []),
     ...(install?.kind === "installed" || install?.kind === "failed" ? installFindings(project) : []),
     ...scope.findings,
     ...plan.findings,
-    ...regenerated.flatMap((result) => result.findings),
-  ]);
-  const lineNow = options.write ? lineRenumbering(plan.changes) : undefined;
+  ];
   return {
     changes: plan.changes,
-    regenerated: lineNow === undefined ? regenerated : regenerated.map((result) => renumberRun(result, lineNow)),
-    findings: lineNow === undefined ? findings : findings.map((finding) => renumber(finding, lineNow)),
+    regenerated,
+    findings: distinct([
+      ...(lineNow === undefined ? planned : planned.map((finding) => renumber(finding, lineNow))),
+      ...regenerated.flatMap((result) => result.findings),
+    ]),
     notes: scope.notes,
     install,
     nextStep: await typeCheckCommand(project),
@@ -243,11 +249,6 @@ function renumber(finding: Finding, lineNow: (file: string, line: number) => num
   return finding.line === undefined ? finding : { ...finding, line: lineNow(finding.file, finding.line) };
 }
 
-function renumberRun(result: RegenerationResult, lineNow: (file: string, line: number) => number): RegenerationResult {
-  const { source } = result.run;
-  return {
-    ...result,
-    run: { ...result.run, source: { ...source, line: lineNow(source.file, source.line) } },
-    findings: result.findings.map((finding) => renumber(finding, lineNow)),
-  };
+function renumberRun(run: GeneratorRun, lineNow: (file: string, line: number) => number): GeneratorRun {
+  return { ...run, source: { ...run.source, line: lineNow(run.source.file, run.source.line) } };
 }

@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GeneratorRun } from "../src/model.ts";
-import { defaultTypekitCli, regenerate, type RegenerationResult } from "../src/regenerate.ts";
+import { defaultTypekitCli } from "../src/generator-scripts.ts";
+import { regenerate, type RegenerationResult } from "../src/regenerate.ts";
 import { createProject, removeProjects } from "./support/temp-project.ts";
 
 afterEach(removeProjects);
@@ -53,6 +54,7 @@ async function typesFrom(script: string, root: string, args: readonly string[]):
 function notRun(run: GeneratorRun, message: string): RegenerationResult {
   return {
     run,
+    sources: [run.source],
     ran: false,
     baseline: "none",
     comparison: undefined,
@@ -112,6 +114,36 @@ describe("regenerate, commands it doesn't run", () => {
     const run: GeneratorRun = { ...RUN, ...change };
 
     expect(await regenerate(root, [run], { write: true, typekitCli: TYPEKIT_CLI })).toEqual([notRun(run, message)]);
+  });
+
+  it("commands that write one output with different arguments, naming each", async () => {
+    const root = await projectWith({ "src/api.d.ts": "// stale\n" }, { upstream: false });
+    const workflow: GeneratorRun = {
+      ...RUN,
+      args: ["./openapi.yaml", "--output", "./src/api.d.ts"],
+      source: { file: ".github/workflows/types.yml", line: 15 },
+    };
+    const make: GeneratorRun = { ...RUN, cwd: ".", output: "./src/api.d.ts", source: { file: "Makefile", line: 4 } };
+
+    expect(await regenerate(root, [workflow, RUN, make], { write: true, typekitCli: TYPEKIT_CLI })).toEqual([
+      {
+        run: workflow,
+        sources: [workflow.source, RUN.source, make.source],
+        ran: false,
+        baseline: "none",
+        comparison: undefined,
+        written: false,
+        findings: [
+          {
+            file: ".github/workflows/types.yml",
+            line: 15,
+            message:
+              "The commands at .github/workflows/types.yml:15, package.json:3, and Makefile:4 write src/api.d.ts with different arguments, so the tool didn't run them. Make them agree, then regenerate it yourself.",
+          },
+        ],
+      },
+    ]);
+    expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// stale\n");
   });
 
   it("an output reached through a link out of the project", async () => {
@@ -259,6 +291,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          sources: [RUN.source],
           ran: true,
           baseline: "fresh",
           comparison: DEFAULTS_COMPARISON,
@@ -276,6 +309,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await regenerate(root, [RUN], { write, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          sources: [RUN.source],
           ran: true,
           baseline: "fresh",
           comparison: DEFAULTS_COMPARISON,
@@ -329,6 +363,7 @@ describe.skipIf(!HAS_REFERENCE)(
 
       expect(result).toEqual({
         run,
+        sources: [run.source],
         ran: true,
         baseline: "fresh",
         comparison: DEFAULTS_COMPARISON,
@@ -353,6 +388,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          sources: [RUN.source],
           ran: true,
           baseline: "file",
           comparison: DEFAULTS_COMPARISON,
@@ -368,6 +404,7 @@ describe.skipIf(!HAS_REFERENCE)(
       expect(await regenerate(root, [RUN], { write: false, typekitCli: TYPEKIT_CLI })).toEqual([
         {
           run: RUN,
+          sources: [RUN.source],
           ran: true,
           baseline: "none",
           comparison: undefined,
@@ -389,6 +426,7 @@ describe.skipIf(!HAS_REFERENCE)(
 
       expect(result).toEqual({
         run: RUN,
+        sources: [RUN.source],
         ran: true,
         baseline: "fresh",
         comparison: DEFAULTS_COMPARISON,
@@ -419,17 +457,69 @@ describe.skipIf(!HAS_REFERENCE)(
       ]);
     });
 
-    it("takes every baseline before it writes any output", async () => {
+    it("takes every baseline before it writes any output, so a file reached by two names compares as it was", async () => {
       const root = await projectWith({}, { upstream: false });
       await mkdir(path.join(root, "src"));
       await execFileAsync(process.execPath, [UPSTREAM_CLI, ...RUN.args], { cwd: root });
-      const again: GeneratorRun = { ...RUN, source: { file: "Makefile", line: 2 } };
-      const results = await regenerate(root, [RUN, again], { write: true, typekitCli: TYPEKIT_CLI });
+      await link(path.join(root, "src", "api.d.ts"), path.join(root, "src", "same.d.ts"));
+      const same: GeneratorRun = {
+        ...RUN,
+        args: ["openapi.yaml", "-o", "src/same.d.ts"],
+        output: "src/same.d.ts",
+        source: { file: "Makefile", line: 2 },
+      };
+      const results = await regenerate(root, [RUN, same], { write: true, typekitCli: TYPEKIT_CLI });
 
       // Had the first command's output been written first, the second would compare openapi-typekit with itself.
       expect(results.map(({ baseline, comparison, written }) => ({ baseline, comparison, written }))).toEqual([
         { baseline: "file", comparison: DEFAULTS_COMPARISON, written: true },
         { baseline: "file", comparison: DEFAULTS_COMPARISON, written: true },
+      ]);
+    });
+
+    it("runs the commands that write one output with the same arguments once, listing each", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// stale\n" });
+      const make: GeneratorRun = { ...RUN, source: { file: "Makefile", line: 2 } };
+      const started: string[] = [];
+
+      const results = await regenerate(root, [RUN, make], {
+        write: true,
+        typekitCli: TYPEKIT_CLI,
+        onRegenerate: (output) => started.push(output),
+      });
+
+      expect(results).toEqual([
+        {
+          run: RUN,
+          sources: [RUN.source, make.source],
+          ran: true,
+          baseline: "fresh",
+          comparison: DEFAULTS_COMPARISON,
+          written: true,
+          findings: [],
+        },
+      ]);
+      expect(started).toEqual(["src/api.d.ts"]);
+    });
+
+    it("lets a command whose script runs more after the generator speak for the commands that match it", async () => {
+      const root = await projectWith({ "src/api.d.ts": "// formatted\n" });
+      const make: GeneratorRun = {
+        ...RUN,
+        source: { file: "Makefile", line: 2 },
+        chain: { commands: ["prettier -w src"], rerun: { kind: "make", target: "types" } },
+      };
+
+      const [result] = await regenerate(root, [RUN, make], { write: true, typekitCli: TYPEKIT_CLI });
+
+      expect(result).toMatchObject({ run: make, sources: [RUN.source, make.source], written: false });
+      expect(result?.findings).toEqual([
+        {
+          file: "Makefile",
+          line: 2,
+          message:
+            "The recipe also runs `prettier -w src` after the generator, so the tool leaves src/api.d.ts as it is. Regenerate it with `make types`.",
+        },
       ]);
     });
 

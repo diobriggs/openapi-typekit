@@ -323,6 +323,48 @@ describe("migrate", () => {
     );
   });
 
+  it("names the commands that write one output with different arguments by their lines as rewritten", async () => {
+    const manifest = [
+      "{",
+      '  "devDependencies": {',
+      '    "openapi-typescript-helpers": "^0.1.0",',
+      '    "openapi-fetch": "^0.17.0",',
+      '    "openapi-typescript": "^7.13.0"',
+      "  },",
+      '  "scripts": {',
+      '    "generate": "openapi-typescript openapi.yaml -o src/api.d.ts"',
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const files = {
+      "package.json": manifest,
+      "openapi.yaml": GENERATING["openapi.yaml"] ?? "",
+      "src/api.d.ts": "// generated\n",
+      Makefile: "types:\n\topenapi-typescript ./openapi.yaml -o src/api.d.ts\n",
+    };
+    const conflict = (line: number) => ({
+      file: "Makefile",
+      line: 2,
+      message: `The commands at Makefile:2 and package.json:${String(line)} write src/api.d.ts with different arguments, so the tool didn't run them. Make them agree, then regenerate it yourself.`,
+    });
+
+    const reported = await migrate(options(await createProject(files, { git: true, commit: true })));
+    const root = await createProject(files, { git: true, commit: true });
+    const written = await migrate(options(root, { write: true }));
+
+    expect(reported.findings).toContainEqual(conflict(8));
+    // The helpers' line is gone once written, so the script moves up a line.
+    expect(written.findings).toContainEqual(conflict(7));
+    expect(written.regenerated.map((result) => result.sources)).toEqual([
+      [
+        { file: "Makefile", line: 2 },
+        { file: "package.json", line: 7 },
+      ],
+    ]);
+    expect(await readFile(path.join(root, "src", "api.d.ts"), "utf8")).toBe("// generated\n");
+  });
+
   it("names a finding's line in the file as it is without write, and as rewritten with write", async () => {
     const manifest = [
       "{",
